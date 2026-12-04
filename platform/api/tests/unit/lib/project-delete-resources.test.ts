@@ -17,8 +17,9 @@ jest.mock('@kubernetes/client-node', () => {
   };
 });
 const mockSecrets: any[] = [];
+const mockEnvs: any[] = [];
 jest.mock('../../../src/config/database', () => ({
-  getDb: jest.fn(async () => ({ getRepository: () => ({ find: async () => mockSecrets }) })),
+  getDb: jest.fn(async () => ({ getRepository: (e: any) => ({ find: async () => (e?.name === 'Environment' ? mockEnvs : mockSecrets) }) })),
 }));
 jest.mock('../../../src/lib/project-db-ensure', () => ({ decryptStoredSecret: (v: string) => v }));
 
@@ -89,6 +90,28 @@ it('lists only id-derived MongoDB / Redis identities and never the platform Post
     `mongo:production:plat_${id}_${env}`, `postgres:production:plat_${id}_${env}`, `redis:production:plat_${id}_${env}`,
   ].sort());
   expect(dbs.find((d) => d.kind === 'redis')!.keyPrefix).toBe(`plat:${id}:${env}:`);
+});
+
+it('lists MongoDB / Redis credentials stored under the environment id by their environment name', async () => {
+  const ENV_ID = 'eeeeeeee-0000-4000-8000-0000000000aa';
+  const { id, env } = projectDbIdentity(P, 'production');
+  mockSecrets.length = 0;
+  mockEnvs.push({ id: ENV_ID, name: 'production', projectId: P });
+  mockSecrets.push(
+    { environmentId: ENV_ID, key: 'MONGO_DB', encryptedValue: `plat_${id}_${env}` },
+    { environmentId: ENV_ID, key: 'MONGO_USER', encryptedValue: `plat_${id}_${env}_user` },
+    { environmentId: ENV_ID, key: 'REDIS_USERNAME', encryptedValue: `plat_${id}_${env}` },
+    { environmentId: ENV_ID, key: 'REDIS_KEY_PREFIX', encryptedValue: `plat:${id}:${env}:` },
+  );
+  try {
+    const dbs = await listProjectDatabases({ id: P, databaseResources: {} } as any);
+    expect(dbs.map((d) => `${d.kind}:${d.environment}:${d.name}`).sort()).toEqual([
+      `mongo:production:plat_${id}_${env}`, `redis:production:plat_${id}_${env}`,
+    ]);
+  } finally {
+    mockEnvs.length = 0;
+    mockSecrets.length = 0;
+  }
 });
 
 it('guards namespace and Argo CD Application deletes with fail-closed admission policies', () => {

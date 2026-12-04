@@ -7,6 +7,7 @@ import {
 } from './database-service';
 import { Pool } from 'pg';
 import { Project } from '../entities/Project';
+import { Environment } from '../entities/Environment';
 import { projectDbIdentity } from './project-db-identity';
 export { projectDbIdentity } from './project-db-identity';
 
@@ -38,6 +39,23 @@ export function decryptStoredSecret(payload: string, env: NodeJS.ProcessEnv = pr
   throw lastErr;
 }
 
+/**
+ * Keys the secrets of a project environment are stored under, least specific first. When the
+ * project has an Environment row of that name, secrets are written under its id (what
+ * GET /sdk/config and the portal resolve to); earlier releases wrote them under the name, and
+ * those rows are still read and are moved to the id on their next write.
+ */
+async function secretEnvironmentKeys(projectId: string, environment: string): Promise<string[]> {
+  try {
+    const ds = await getDb();
+    const env = await ds.getRepository(Environment).findOne({ where: { projectId, name: environment as any } });
+    if (env?.id && env.id !== environment) return [environment, env.id];
+  } catch {
+    // No readable Environment row: keep the name.
+  }
+  return [environment];
+}
+
 async function upsertSecret(
   projectId: string,
   environment: string,
@@ -47,9 +65,18 @@ async function upsertSecret(
   const ds = await getDb();
   const repo = ds.getRepository(Secret);
   const encrypted = encryptValue(String(value), secretWriteKey());
+  const keys = await secretEnvironmentKeys(projectId, environment);
+  const target = keys[keys.length - 1];
   let secret = await repo.findOne({
-    where: { projectId, environmentId: environment, key, isActive: true },
+    where: { projectId, environmentId: target, key, isActive: true },
   });
+  if (!secret && target !== environment) {
+    // A row saved under the environment name by an earlier release: move it to the id.
+    secret = await repo.findOne({
+      where: { projectId, environmentId: environment, key, isActive: true },
+    });
+    if (secret) secret.environmentId = target;
+  }
   if (secret) {
     secret.encryptedValue = encrypted;
     secret.version = (secret.version || 1) + 1;
@@ -57,7 +84,7 @@ async function upsertSecret(
   } else {
     secret = repo.create({
       projectId,
-      environmentId: environment,
+      environmentId: target,
       key,
       encryptedValue: encrypted,
       version: 1,
@@ -71,14 +98,17 @@ async function upsertSecret(
 async function readSecrets(projectId: string, environment: string): Promise<Record<string, string>> {
   try {
     const ds = await getDb();
-    const secrets = await ds.getRepository(Secret).find({
-      where: { projectId, environmentId: environment, isActive: true },
-    });
     const out: Record<string, string> = {};
-    for (const s of secrets) {
-      try {
-        out[s.key] = decryptStoredSecret(s.encryptedValue);
-      } catch {}
+    // Name-keyed rows first, so a value stored under the environment id wins.
+    for (const environmentId of await secretEnvironmentKeys(projectId, environment)) {
+      const secrets = await ds.getRepository(Secret).find({
+        where: { projectId, environmentId, isActive: true },
+      });
+      for (const s of secrets) {
+        try {
+          out[s.key] = decryptStoredSecret(s.encryptedValue);
+        } catch {}
+      }
     }
     return out;
   } catch {
