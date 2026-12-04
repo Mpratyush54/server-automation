@@ -50,3 +50,31 @@ export async function actOnArgoApp(client: k8s.CustomObjectsApi, name: string, a
   }
   await client.patchNamespacedCustomObject({ ...argoResource, name, body: patch });
 }
+
+/**
+ * Merge-patch body that asks Argo CD to sync an Application now (sets `.operation`).
+ */
+export function argoSyncOperationPatch(revision: string, username = 'platform-ui') {
+  return {
+    operation: {
+      initiatedBy: { username },
+      sync: {
+        revision: revision || 'HEAD',
+        syncStrategy: { apply: { force: false } },
+      },
+    },
+  };
+}
+
+/**
+ * Trigger a sync of `appName`. The body is an object, so it must go out as
+ * application/merge-patch+json: client-node 1.x sends patch calls as
+ * application/json-patch+json by default, and the API server rejects an object
+ * body there (it expects a JSON Patch array).
+ */
+export async function triggerArgoSync(client: k8s.CustomObjectsApi, appName: string, revision: string, username = 'platform-ui'): Promise<void> {
+  await client.patchNamespacedCustomObject(
+    { ...argoResource, name: appName, body: argoSyncOperationPatch(revision, username) },
+    k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.MergePatch),
+  );
+}

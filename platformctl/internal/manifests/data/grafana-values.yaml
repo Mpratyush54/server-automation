@@ -23,6 +23,22 @@ grafana:
       role_attribute_path: "contains(groups[*], 'admin') && 'Admin' || contains(groups[*], 'devops') && 'Admin' || contains(groups[*], 'tech_lead') && 'Editor' || 'Viewer'"
   ingress:
     enabled: false
+  # The chart's default Alertmanager data source (type alertmanager) shows
+  # "Plugin unavailable" in Grafana 13. That core plugin is frontend-only (no
+  # backend), so every backend call for it (/api/datasources/uid/<uid>/health,
+  # /api/ds/query, Explore, panels) fails with plugin.unavailable. Setting
+  # jsonData.implementation (the chart already sets prometheus) or
+  # handleGrafanaManagedAlerts does not change this, so no config can fix it.
+  # Cairn routes and silences alerts through its own API and portal, so the
+  # data source is not provisioned. deleteDatasources removes the copy that
+  # earlier installs already put in Grafana's database.
+  sidecar:
+    datasources:
+      alertmanager:
+        enabled: false
+  deleteDatasources:
+    - name: Alertmanager
+      orgId: 1
 prometheus-node-exporter:
   # Chart defaults, plus the textfile collector that publishes
   # `platformctl backup` metrics (written to /var/lib/platform/metrics on the

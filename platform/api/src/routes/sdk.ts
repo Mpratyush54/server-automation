@@ -26,6 +26,7 @@ import { ensureProjectIngress } from '../lib/k8s';
 import { gitUrlsMatch, normalizeGitUrl } from '../lib/git-url';
 import { assignedNamespace, projectSlug as makeProjectSlug } from '../lib/project-namespace';
 import { loadKubeConfig } from '../lib/kube-config';
+import { syncProjectRepoCredential } from '../lib/argocd-repo-creds';
 
 const router = Router();
 
@@ -335,6 +336,8 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
     if (useGitops) {
       try {
         await ensureProjectNamespace(project.id, env);
+        // Private GitHub repositories: give Argo CD the App credential before it clones.
+        await syncProjectRepoCredential(project);
         const customApi = new k8s.KubeConfig();
         loadKubeConfig(customApi);
         const apiClient = customApi.makeApiClient(k8s.CustomObjectsApi);

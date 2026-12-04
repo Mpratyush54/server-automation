@@ -124,6 +124,8 @@ describe('GitHub manifest endpoints', () => {
     const done = await connectGithub();
     expect(done.status).toBe(200);
     expect(done.body.installUrl).toBe('https://github.com/apps/platform-routes/installations/new');
+    // Least access: the response tells the person to pick only the repositories Cairn deploys.
+    expect(done.body.installGuidance).toContain("'Only select repositories'");
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'settings.git.github.connected' }));
 
     const status = await request(app()).get('/api/settings/integrations/git').set(as('devops'));

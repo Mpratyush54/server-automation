@@ -17,7 +17,7 @@ import { ProjectOverviewComponent } from './project-overview.component';
 import { DeleteProjectDialogComponent, DeleteDialogResult } from './delete-project-dialog.component';
 import { ProjectSettingsSectionComponent } from './project-settings-section.component';
 import {
-  PROJECT_SECTIONS, ProjectSection, StatusView, anchorForTab, currentDeployment, deploymentStatus,
+  PROJECT_SECTIONS, ProjectSection, StatusView, anchorForTab, currentDeployment, deploymentNeverRan, deploymentStatus,
   monitoringViewForTab, projectStatus, sectionForTab, statusClass,
 } from './project-sections';
 import { ObsProjectComponent } from '../observability/obs-project.component';
@@ -866,6 +866,16 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   depStatus(status: string): StatusView {
     return deploymentStatus(status);
+  }
+
+  /** Status shown in the deployment history; records that never ran read "Skipped". */
+  depRowStatus(dep: any): StatusView {
+    return deploymentNeverRan(dep) ? { label: 'Skipped', tone: 'neutral' } : deploymentStatus(dep?.status);
+  }
+
+  /** A record that never ran has no image to roll back to or restart. */
+  depNeverRan(dep: any): boolean {
+    return deploymentNeverRan(dep);
   }
 
   /** Newest live deployment for an environment (else the newest attempt). */
