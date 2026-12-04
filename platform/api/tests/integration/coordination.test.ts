@@ -233,7 +233,7 @@ describe('webhook delivery dedupe', () => {
       .send(payload);
   }
 
-  it('replaying the same GitHub delivery id does not create a second deployment', async () => {
+  it('replaying the same GitHub delivery id is processed once', async () => {
     const first = await githubPush('delivery-1');
     expect(first.status).toBe(200);
     expect(first.body.duplicate).toBeUndefined();
@@ -242,11 +242,13 @@ describe('webhook delivery dedupe', () => {
       expect(r.status).toBe(200);
       expect(r.body.duplicate).toBe(true);
     }
-    expect(deployments).toHaveLength(1);
     expect(triggerPipeline).toHaveBeenCalledTimes(1);
     // a new delivery is processed
     await githubPush('delivery-2').expect(200);
-    expect(deployments).toHaveLength(2);
+    expect(triggerPipeline).toHaveBeenCalledTimes(2);
+    // Builds are off here: a push records why it was not deployed, never a Pending deployment.
+    expect(first.body).toMatchObject({ success: true, deployed: false });
+    expect(deployments).toHaveLength(0);
   });
 
   it('dedupes GitLab deliveries by Idempotency-Key / X-Gitlab-Event-UUID', async () => {
@@ -258,7 +260,8 @@ describe('webhook delivery dedupe', () => {
     await send('evt-1').expect(200);
     const dup = await send('evt-1');
     expect(dup.body.duplicate).toBe(true);
-    expect(deployments).toHaveLength(1);
+    expect(triggerPipeline).toHaveBeenCalledTimes(1);
+    expect(deployments).toHaveLength(0);
   });
 
   it('a delivery whose processing failed is processed again on retry', async () => {

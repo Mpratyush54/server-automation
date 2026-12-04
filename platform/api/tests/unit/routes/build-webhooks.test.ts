@@ -3,13 +3,21 @@ import request from 'supertest';
 const mockPush = jest.fn(async (..._args: any[]): Promise<string> => 'queued');
 const mockClaim = jest.fn(async () => true);
 const mockVerify = jest.fn(async () => true);
+const mockBuildsEnabled = jest.fn(() => false);
+const mockEnvironments = jest.fn(async (): Promise<any[]> => []);
+const mockSave = jest.fn(async (row: any) => row);
 jest.mock('../../../src/lib/build-op', () => {
   class BuildProviderUnavailableError extends Error {}
-  return { BuildProviderUnavailableError, queuePushBuilds: (...args: any[]) => mockPush(...args) };
+  return { BuildProviderUnavailableError, buildsEnabled: () => mockBuildsEnabled(), queuePushBuilds: (...args: any[]) => mockPush(...args) };
 });
 const mockRelease = jest.fn();
 const mockFindProject = jest.fn(async (..._a: any[]): Promise<any> => ({ id: 'p' }));
-jest.mock('../../../src/config/database', () => ({ getDb: async () => ({ getRepository: () => ({ findOne: (...a: any[]) => mockFindProject(...a) }) }) }));
+jest.mock('../../../src/config/database', () => ({ getDb: async () => ({ getRepository: (entity: any) => ({
+  findOne: (...a: any[]) => mockFindProject(...a),
+  find: async () => (entity?.name === 'Environment' ? mockEnvironments() : []),
+  create: (row: any) => ({ ...row, entity: entity?.name }),
+  save: (row: any) => mockSave(row),
+}) }) }));
 jest.mock('../../../src/lib/webhook-dedupe', () => ({
   webhookDeliveryId: () => 'delivery', claimWebhookDelivery: () => mockClaim(), releaseWebhookDelivery: (...a: any[]) => mockRelease(...a),
 }));
@@ -20,7 +28,7 @@ jest.mock('../../../src/lib/gitlab', () => ({ triggerPipeline: jest.fn() }));
 jest.mock('../../../src/lib/clickup', () => ({}));
 import router from '../../../src/routes/webhooks';
 const app = express(); app.use(express.json(), router);
-beforeEach(() => { jest.clearAllMocks(); mockFindProject.mockResolvedValue({ id: 'p' }); mockClaim.mockResolvedValue(true); mockVerify.mockResolvedValue(true); mockPush.mockResolvedValue('queued'); });
+beforeEach(() => { jest.clearAllMocks(); jest.spyOn(console, 'log').mockImplementation(() => {}); mockBuildsEnabled.mockReturnValue(false); mockEnvironments.mockResolvedValue([]); mockFindProject.mockResolvedValue({ id: 'p' }); mockClaim.mockResolvedValue(true); mockVerify.mockResolvedValue(true); mockPush.mockResolvedValue('queued'); });
 
 it.each(['github', 'gitlab'])('routes authenticated %s pushes to source builds before the legacy deploy flow', async provider => {
   const event = provider === 'github' ? 'push' : 'Push Hook';
@@ -96,4 +104,39 @@ it('reports a push of a commit that is no longer the branch head as skipped', as
   const result = await request(app).post('/webhooks/github').set('x-github-event', 'push')
     .send({ ref: 'refs/heads/main', after: 'a'.repeat(40), repository: { clone_url: 'https://github.com/acme/app.git' } });
   expect(result.status).toBe(200); expect(result.body.message).toContain('a newer commit exists');
+});
+
+describe('pushes no build picks up (bug: Pending deployments that never run)', () => {
+  const push = (provider: string, branch = 'main') => request(app).post(`/webhooks/${provider}`)
+    .set(provider === 'github' ? 'x-github-event' : 'x-gitlab-event', provider === 'github' ? 'push' : 'Push Hook')
+    .send({ ref: `refs/heads/${branch}`, after: 'a'.repeat(40), repository: { clone_url: 'https://github.com/acme/app.git' }, project: { http_url: 'https://gitlab.com/acme/app.git' } });
+
+  it.each(['github', 'gitlab'])('creates no deployment for a %s push to main while builds are off', async provider => {
+    mockPush.mockResolvedValueOnce('none');
+    const result = await push(provider);
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ success: true, deployed: false, message: 'Push received, not deployed: builds are turned off on this server' });
+    const saved = mockSave.mock.calls.map(c => c[0]);
+    expect(saved.filter(r => r.entity === 'Deployment')).toHaveLength(0);
+    expect(saved).toEqual([expect.objectContaining({ entity: 'AuditLog', action: 'webhook.push_ignored', targetId: 'p',
+      metadata: expect.objectContaining({ provider, branch: 'main', reason: 'builds are turned off on this server' }) })]);
+  });
+
+  it('names the deploy branch when a push to main does not match it', async () => {
+    mockPush.mockResolvedValueOnce('none');
+    mockBuildsEnabled.mockReturnValue(true);
+    mockEnvironments.mockResolvedValue([{ isActive: true, buildOnPush: true, buildBranch: 'production' }]);
+    const result = await push('github');
+    expect(result.body.deployed).toBe(false);
+    expect(result.body.message).toBe('Push received, not deployed: branch "main" is not a deploy branch (deploy branches: production)');
+    expect(mockSave.mock.calls.map(c => c[0]).filter(r => r.entity === 'Deployment')).toHaveLength(0);
+  });
+
+  it('still answers when the audit log cannot be written', async () => {
+    mockPush.mockResolvedValueOnce('none');
+    mockSave.mockRejectedValueOnce(new Error('db down'));
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const result = await push('github');
+    expect(result.status).toBe(200); expect(result.body.deployed).toBe(false);
+  });
 });

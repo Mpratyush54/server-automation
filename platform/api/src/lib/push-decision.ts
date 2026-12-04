@@ -1,0 +1,87 @@
+import { getDb } from '../config/database';
+import { AuditLog } from '../entities/AuditLog';
+import { Deployment, DeploymentStatus } from '../entities/Deployment';
+import { Environment } from '../entities/Environment';
+import { Project } from '../entities/Project';
+
+/**
+ * Pushes to a project's main branch that no source build picks up.
+ *
+ * Earlier versions saved a PENDING deployment for every such push (version `v-<timestamp>`,
+ * image `<project>:latest`). Nothing ever built or rolled out that row, so it stayed pending
+ * forever, showed an image that does not exist and offered Rollback/Restart. A push now creates a
+ * deployment only when a build actually runs (`queuePushBuilds`); an ignored push is written to
+ * the audit log with the reason instead.
+ */
+
+export interface PushEnvironmentView {
+  name?: string;
+  isActive: boolean;
+  buildOnPush: boolean;
+  buildBranch: string | null;
+}
+
+/** Why a push to `branch` does not build or deploy anything. */
+export function ignoredPushReason(input: { buildsEnabled: boolean; branch: string; environments: PushEnvironmentView[] }): string {
+  if (!input.buildsEnabled) return 'builds are turned off on this server';
+  const auto = input.environments.filter(e => e.isActive && e.buildOnPush);
+  if (!auto.length) return 'no environment of this project builds on push';
+  const branches = [...new Set(auto.map(e => e.buildBranch).filter((b): b is string => !!b))];
+  if (!branches.includes(input.branch)) {
+    return branches.length
+      ? `branch "${input.branch}" is not a deploy branch (deploy branches: ${branches.join(', ')})`
+      : `no environment has a deploy branch set`;
+  }
+  return 'no build was queued for this push';
+}
+
+export async function explainIgnoredPush(project: Project, branch: string, buildsEnabled: boolean): Promise<string> {
+  const environments = await (await getDb()).getRepository(Environment).find({ where: { projectId: project.id } });
+  return ignoredPushReason({ buildsEnabled, branch, environments: environments || [] });
+}
+
+/** Lightweight "push received, not deployed" event; never fails the webhook. */
+export async function recordIgnoredPush(project: Project, provider: string, branch: string, commit: string, reason: string): Promise<void> {
+  console.log(`[webhook] ${provider} push to ${branch} for project ${project.id} not deployed: ${reason}`);
+  try {
+    const audit = (await getDb()).getRepository(AuditLog);
+    await audit.save(audit.create({
+      userId: null, action: 'webhook.push_ignored', targetType: 'project', targetId: project.id, ipAddress: null,
+      metadata: { provider, branch, commit: String(commit).slice(0, 40), reason },
+    }));
+  } catch {
+    console.warn('[webhook] could not record an ignored push in the audit log');
+  }
+}
+
+export const NEVER_RAN_REASON = 'Push received, but no build or deploy ran for it';
+
+/**
+ * A deployment row that never ran: no rollout happened, so there is no image to restart or roll
+ * back to. Covers rows marked skipped and the PENDING rows older webhook handlers left behind
+ * (no environment, no metadata, never deployed).
+ */
+export function deploymentNeverRan(dep: Pick<Deployment, 'status' | 'environmentId' | 'metadata' | 'deployedAt'>): boolean {
+  if (dep.deployedAt) return false;
+  if (dep.metadata && (dep.metadata as Record<string, unknown>).neverRan === true) return true;
+  return dep.status === DeploymentStatus.PENDING && !dep.environmentId && !dep.metadata;
+}
+
+/** Leftover webhook rows older than this are marked skipped by the recovery job. */
+export const STALE_WEBHOOK_DEPLOYMENT_MS = 10 * 60 * 1000;
+
+/** Marks PENDING rows left by older webhook handlers as skipped (terminated, never ran). */
+export async function skipStaleWebhookDeployments(now: number = Date.now()): Promise<number> {
+  const repo = (await getDb()).getRepository(Deployment);
+  const rows = await repo.find({ where: { status: DeploymentStatus.PENDING }, take: 500 });
+  let skipped = 0;
+  for (const dep of rows || []) {
+    if (!deploymentNeverRan(dep)) continue;
+    if (dep.createdAt && new Date(dep.createdAt).getTime() > now - STALE_WEBHOOK_DEPLOYMENT_MS) continue;
+    dep.status = DeploymentStatus.TERMINATED;
+    dep.metadata = { neverRan: true, skipped: true, skippedReason: NEVER_RAN_REASON };
+    await repo.save(dep);
+    skipped++;
+  }
+  return skipped;
+}

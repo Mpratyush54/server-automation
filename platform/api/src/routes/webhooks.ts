@@ -1,4 +1,5 @@
-import { BuildProviderUnavailableError, PushBuildResult, queuePushBuilds } from '../lib/build-op';
+import { BuildProviderUnavailableError, PushBuildResult, buildsEnabled, queuePushBuilds } from '../lib/build-op';
+import { explainIgnoredPush, recordIgnoredPush } from '../lib/push-decision';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
@@ -56,6 +57,16 @@ function pushBuildResponse(result: PushBuildResult) {
   return { success: false, message: 'Source build rejected: commit is not on the linked branch' };
 }
 
+/**
+ * A push to main/master that no source build picked up. No deployment row is created: nothing
+ * would ever build or roll it out (such rows used to stay Pending forever with a made-up image).
+ */
+async function ignoredMainPush(project: Project, provider: string, branch: string, commit: string) {
+  const reason = await explainIgnoredPush(project, branch, buildsEnabled());
+  await recordIgnoredPush(project, provider, branch, commit, reason);
+  return { success: true, deployed: false, message: `Push received, not deployed: ${reason}` };
+}
+
 const router = Router();
 
 router.post('/webhooks/github', async (req: Request, res: Response) => {
@@ -92,17 +103,10 @@ router.post('/webhooks/github', async (req: Request, res: Response) => {
       if (sourceBuild !== 'none') return res.json(pushBuildResponse(sourceBuild));
 
       if (branch === 'main' || branch === 'master') {
-        const deployment = ds.getRepository(Deployment).create({
-          projectId: project.id,
-          branch,
-          commitSha,
-          version: `v-${Date.now()}`,
-          imageTag: `${project.name}:latest`,
-          status: DeploymentStatus.PENDING,
-        });
-        await ds.getRepository(Deployment).save(deployment);
-        await triggerPipeline(project.id, branch);
-        return res.json({ success: true, message: 'Staging deploy triggered' });
+        // No source build runs for this push: record why instead of a deployment that never runs.
+        const ignored = await ignoredMainPush(project, 'github', branch, commitSha);
+        await triggerPipeline(project.id, branch); // legacy external CI hook; no-op without a GitLab token
+        return res.json(ignored);
       }
 
       const previewUrl = generatePreviewUrl(branch);
@@ -236,17 +240,10 @@ router.post('/webhooks/gitlab', async (req: Request, res: Response) => {
       if (sourceBuild !== 'none') return res.json(pushBuildResponse(sourceBuild));
 
       if (branch === 'main' || branch === 'master') {
-        const deployment = ds.getRepository(Deployment).create({
-          projectId: project.id,
-          branch,
-          commitSha,
-          version: `v-${Date.now()}`,
-          imageTag: `${project.name}:latest`,
-          status: DeploymentStatus.PENDING,
-        });
-        await ds.getRepository(Deployment).save(deployment);
-        await triggerPipeline(project.id, branch);
-        return res.json({ success: true, message: 'Staging deploy triggered' });
+        // No source build runs for this push: record why instead of a deployment that never runs.
+        const ignored = await ignoredMainPush(project, 'gitlab', branch, commitSha);
+        await triggerPipeline(project.id, branch); // legacy external CI hook; no-op without a GitLab token
+        return res.json(ignored);
       }
 
       const projectSlug = project.name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
