@@ -77,11 +77,11 @@ Security-only unattended upgrades, including Ubuntu ESM security pockets where t
 
 ### SSH
 
-- Settings are in `/etc/ssh/sshd_config.d/60-platform.conf`.
+- Settings are in `/etc/ssh/sshd_config.d/00-cairn-hardening.conf`. sshd keeps the first value it reads, and the name sorts before cloud-image files such as `50-cloud-init.conf`, so those cannot turn password sign-in back on. If `sshd_config` has no `Include /etc/ssh/sshd_config.d/*.conf` line (older images), platformctl adds it at the top. A `60-platform.conf` left by an older release is removed.
 - Password and keyboard-interactive sign-in are turned off only when root's or `SUDO_USER`'s standard `authorized_keys` holds an unrestricted key that parses. Keys or `~/.ssh` folders writable by group or others do not count. Keys with forced commands or restrictions do not count. With no usable key you get a warning and sign-in stays as it was.
 - Root uses `PermitRootLogin prohibit-password`.
 - `sshd -t` and the effective `sshd -T` settings must pass before SSH reloads. If they fail, the previous file is restored (or the new one removed).
-- If earlier cloud-init or SSH settings override this policy, platformctl stops with an error. It does not rewrite vendor files. Custom key locations or multi-factor `AuthenticationMethods` need SSH managed by you.
+- If other SSH settings still override this policy (for example a line in `sshd_config` above the `Include`), platformctl restores the previous files and stops with an error naming each conflicting file and line. It does not edit vendor files. Custom key locations or multi-factor `AuthenticationMethods` need SSH managed by you.
 
 ### Brute-force protection
 

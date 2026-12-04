@@ -140,31 +140,51 @@ func (h Host) Prepare() error {
 func (h Host) SSH() error {
 	key := h.HasLoginKey()
 	if !key {
+		// Never lock the operator out: without a usable key for root or the
+		// sudo user, password sign-in stays exactly as it was.
 		if h.Warn != nil {
 			h.Warn("No unrestricted root/SUDO_USER authorized key: SSH password authentication will NOT be disabled. Add a login key and rerun platformctl harden.")
 		}
 		return nil
 	}
-	previous, err := h.read(SSHPath)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := h.write(SSHPath, SSHConfig(true), 0644); err != nil {
-		return err
+	// Snapshot every file we may change so any failure restores it exactly.
+	snapshot := map[string][]byte{}
+	for _, p := range []string{SSHPath, LegacySSHPath, SSHDConfigPath} {
+		data, err := h.read(p)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		snapshot[p] = data
 	}
 	restore := func() {
-		if previous == nil {
-			_ = os.Remove(h.Path(SSHPath))
-		} else {
-			_ = h.write(SSHPath, string(previous), 0644)
+		for p, data := range snapshot {
+			if data == nil {
+				_ = os.Remove(h.Path(p))
+			} else {
+				_ = h.write(p, string(data), 0644)
+			}
+		}
+	}
+	// SSHPath sorts before cloud-image drop-ins, so sshd reads it first.
+	if err := h.write(SSHPath, SSHConfig(true), 0644); err != nil {
+		restore()
+		return err
+	}
+	// Older images lack the drop-in Include; without it our file is ignored.
+	// Only that line is added: vendor drop-ins are never edited.
+	if main := snapshot[SSHDConfigPath]; main != nil {
+		if updated, changed := WithDropinInclude(string(main)); changed {
+			if err := h.write(SSHDConfigPath, updated, 0644); err != nil {
+				restore()
+				return err
+			}
 		}
 	}
 	if err := h.run("sshd", "-t"); err != nil {
 		restore()
 		return err
 	}
-	// OpenSSH uses the first value, so a pre-existing cloud-init drop-in can
-	// override ours. Never report success when password auth remains enabled.
+	// Never report success when password auth remains enabled.
 	out, err := h.Run("sshd", "-T")
 	if err != nil {
 		restore()
@@ -189,17 +209,34 @@ func (h Host) SSH() error {
 		}
 	}
 	effective := "\n" + strings.ReplaceAll(out, "\r", "") + "\n"
+	missing := ""
 	for _, want := range []string{"passwordauthentication no", "kbdinteractiveauthentication no", "pubkeyauthentication yes"} {
 		if !strings.Contains(effective, "\n"+want+"\n") {
-			restore()
-			return fmt.Errorf("effective sshd setting missing %q; review earlier sshd configuration", want)
+			missing = want
+			break
 		}
 	}
 	// `sshd -T` prints prohibit-password as "without-password" in some OpenSSH
 	// builds and "prohibit-password" in others; both mean key-only root login.
-	if !strings.Contains(effective, "\npermitrootlogin without-password\n") && !strings.Contains(effective, "\npermitrootlogin prohibit-password\n") {
+	if missing == "" && !strings.Contains(effective, "\npermitrootlogin without-password\n") && !strings.Contains(effective, "\npermitrootlogin prohibit-password\n") {
+		missing = "permitrootlogin prohibit-password"
+	}
+	if missing != "" {
+		// Name the file and line that still wins, so the operator can fix it.
+		// Scan after restoring so line numbers match the files on disk.
 		restore()
-		return fmt.Errorf("effective sshd setting missing \"permitrootlogin prohibit-password\"; review earlier sshd configuration")
+		conflicts, scanErr := h.SSHConflicts(SSHPath, LegacySSHPath)
+		if scanErr != nil {
+			return fmt.Errorf("effective sshd setting missing %q (scanning sshd configuration: %v)", missing, scanErr)
+		}
+		return sshConflictError(missing, conflicts)
+	}
+	// The legacy drop-in is ours and now redundant.
+	if snapshot[LegacySSHPath] != nil {
+		if err := os.Remove(h.Path(LegacySSHPath)); err != nil && !os.IsNotExist(err) {
+			restore()
+			return err
+		}
 	}
 	// Ubuntu 24.04 socket-activates ssh: ssh.service may not be running, and
 	// `reload` then fails. try-reload-or-restart reloads a running daemon and
