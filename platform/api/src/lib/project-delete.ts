@@ -32,6 +32,7 @@ import { createOperation, defineOperation, newOperationId, publicOperation, reso
 import type { OperationRecord } from './operation-store';
 import { In, Not } from 'typeorm';
 import * as resources from './project-delete-resources';
+import { deleteArgoRepoSecret } from './argocd-repo-creds';
 import type { DatabaseBackup, ProjectDatabase, RemoveOutcome } from './project-delete-resources';
 
 export const PROJECT_DELETE_OPERATION = 'project.delete';
@@ -63,6 +64,8 @@ export type ProjectDeleteDeps = {
   backupDatabase: typeof resources.backupDatabase;
   dropDatabase: typeof resources.dropDatabase;
   removeArgoApplications: typeof resources.removeArgoApplications;
+  /** Argo CD repository credential (GitHub App) of the project. */
+  removeRepoCredential: (projectId: string) => Promise<'deleted' | 'absent'>;
   removeNamespaces: typeof resources.removeNamespaces;
   removeLegacyPreviews: typeof resources.removeLegacyPreviews;
   removeRegistryImages: typeof resources.removeRegistryImages;
@@ -82,6 +85,7 @@ const realDeps: ProjectDeleteDeps = {
   backupDatabase: resources.backupDatabase,
   dropDatabase: resources.dropDatabase,
   removeArgoApplications: resources.removeArgoApplications,
+  removeRepoCredential: (projectId: string) => deleteArgoRepoSecret(projectId),
   removeNamespaces: resources.removeNamespaces,
   removeLegacyPreviews: resources.removeLegacyPreviews,
   removeRegistryImages: resources.removeRegistryImages,
@@ -271,10 +275,11 @@ export const projectDeleteOperation = defineOperation<ProjectDeleteState>({
           await audit(s, 'project.delete.removal_started', { operationId: ctx.operationId, deleteDatabases: !!ctx.input.deleteDatabases });
         }
         const apps = await deps.removeArgoApplications(s.projectId, s.namespaces || []);
+        const repoCredential = await deps.removeRepoCredential(s.projectId);
         const previews = await deps.removeLegacyPreviews(s.projectId);
         const images = await deps.removeRegistryImages(s.projectId);
         ctx.setOutput({ argoApplications: Object.keys(apps).length, previews, images });
-        await audit(s, 'project.delete.apps_removed', { operationId: ctx.operationId, argoApplications: apps, legacyPreviews: previews, registryImages: images });
+        await audit(s, 'project.delete.apps_removed', { operationId: ctx.operationId, argoApplications: apps, repoCredential, legacyPreviews: previews, registryImages: images });
       },
     },
     {

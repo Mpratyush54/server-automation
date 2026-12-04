@@ -28,7 +28,9 @@ func TestAPIRBACIsDedicatedAndResourceScoped(t *testing.T) {
 		// #55: the project-namespace "secrets: create" grant is limited to the named pull Secret.
 		"name: platform-project-secrets", "object.metadata.name == 'source-registry'", "object.type == 'kubernetes.io/dockerconfigjson'", "key: platform.io/project, operator: Exists",
 		// Project deletion: namespace and Argo CD Application deletes are confined by admission.
-		"name: platform-project-namespace-delete", "operations: [\"DELETE\"]", "name: platform-argocd-application-delete", "['platform', 'platform-sdk']"} {
+		"name: platform-project-namespace-delete", "operations: [\"DELETE\"]", "name: platform-argocd-application-delete", "['platform', 'platform-sdk']",
+		// Argo CD repository credentials: argocd Secret writes are confined to cairn-repo-* repository Secrets.
+		"name: platform-argocd-repo-secrets", "startsWith('cairn-repo-')", "labels['argocd.argoproj.io/secret-type'] == 'repository'"} {
 		if !strings.Contains(rbac, required) {
 			t.Fatalf("missing scoped permission %s", required)
 		}
@@ -177,6 +179,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 	})
 	expect("Role", "platform-api", "argocd", []rbacRule{
 		{`[""]`, `["secrets"]`, `["argocd-secret","argocd-initial-admin-secret"]`, `["get", "update"]`},
+		{`[""]`, `["secrets"]`, "", `["create", "update", "delete"]`}, // repository credentials (admission-guarded: cairn-repo-* only)
 		{`["argoproj.io"]`, `["applications"]`, "", `["get", "list", "create", "update", "patch", "delete"]`}, // list/delete: project deletion (admission-guarded)
 	})
 	expect("ClusterRole", "platform-namespace-baseline", "", []rbacRule{
