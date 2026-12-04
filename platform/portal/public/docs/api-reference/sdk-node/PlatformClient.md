@@ -19,9 +19,25 @@ Requires **Node.js >= 18**.
 ```typescript
 import { PlatformClient } from '@mpratyush54/sdk-node';
 
-// Or use the default singleton export
+// Or use the shared client (one per process)
 import platform from '@mpratyush54/sdk-node';
+// or: import { platform } from '@mpratyush54/sdk-node';
 ```
+
+From CommonJS, `require` returns the shared client itself:
+
+```js
+const platform = require('@mpratyush54/sdk-node');
+// require('@mpratyush54/sdk-node').default and .platform are the same object.
+```
+
+A dynamic import from an ES module gives the client as `default` and as `platform`:
+
+```js
+const { default: platform } = await import('@mpratyush54/sdk-node');
+```
+
+`import` and `require` share the same client.
 
 ---
 
@@ -71,7 +87,8 @@ await client.init(options: PlatformOptions): Promise<void>
 4. Loads remote config values and starts a background refresh (every 30 s).
 5. Starts a **heartbeat** (every 15 s) sending CPU %, memory, uptime, and DB health.
 6. Starts **CPU sampling** (every 10 s) for real-time CPU utilisation.
-7. Connects to each database type listed in `databases` using credentials fetched via registration.
+7. Connects to each database type listed in `databases` using credentials from `GET /api/sdk/db-credentials`. Cairn creates a missing database during this request.
+8. When `databases` is set, loads remote config again, so the database settings saved in step 7 are available through `config()` as soon as `init()` resolves (see [Database settings](#database-settings)).
 
 ---
 
@@ -84,6 +101,24 @@ client.config(key: string, defaultValue?: any): any
 Synchronously reads a config value from the in-memory cache (populated by `init()` and refreshed every 30 s). Returns the cached value, or `defaultValue` if the key is absent.
 
 Config values of `'true'` / `'false'` are automatically coerced to booleans.
+
+### Database settings
+
+After `init({ databases: [...] })` resolves, `config()` returns the settings of each database the SDK asked for:
+
+| Database | Keys |
+|---|---|
+| PostgreSQL | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` |
+| MongoDB | `MONGO_URI`, `MONGO_DB`, `MONGO_USER` |
+| Redis | `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_KEY_PREFIX` (plus `REDIS_SENTINELS`, `REDIS_SENTINEL_MASTER`, `REDIS_SENTINEL_USERNAME`, `REDIS_SENTINEL_PASSWORD` on an `ha` install) |
+
+```typescript
+await platform.init({ projectName: 'shop', platformUrl, databases: ['mongo'] });
+const uri = platform.config('MONGO_URI');   // mongodb://...
+const dbName = platform.config('MONGO_DB'); // plat_shop_development
+```
+
+A value in the project's configuration takes precedence. When the configuration does not list a key, the SDK serves the value it received with the database credentials. Port numbers are returned as strings. `MONGO_PASSWORD` is returned only when the project configuration provides it; the password is already part of `MONGO_URI`.
 
 ---
 

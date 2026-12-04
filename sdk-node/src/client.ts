@@ -43,6 +43,48 @@ export interface PlatformOptions {
   servicePort?: number;
 }
 
+/**
+ * Maps the credentials returned by GET /api/sdk/db-credentials to the setting names the
+ * platform saves them under (see docs/guides/databases.md). Failed types are skipped.
+ */
+export function credentialSettings(issued: Record<string, any>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const put = (key: string, value: unknown) => {
+    if (value !== undefined && value !== null && value !== '') out[key] = String(value);
+  };
+  const ok = (c: any) => c && typeof c === 'object' && c.status !== 'error';
+
+  const pg = issued.postgres;
+  if (ok(pg)) {
+    put('POSTGRES_HOST', pg.host);
+    put('POSTGRES_PORT', pg.port);
+    put('POSTGRES_USER', pg.user);
+    put('POSTGRES_PASSWORD', pg.password);
+    put('POSTGRES_DB', pg.database);
+  }
+  const mongo = issued.mongo;
+  if (ok(mongo)) {
+    put('MONGO_URI', mongo.uri);
+    put('MONGO_DB', mongo.database);
+    put('MONGO_USER', mongo.user);
+  }
+  const redis = issued.redis;
+  if (ok(redis)) {
+    put('REDIS_HOST', redis.host);
+    put('REDIS_PORT', redis.port);
+    put('REDIS_USERNAME', redis.username);
+    put('REDIS_PASSWORD', redis.password);
+    put('REDIS_KEY_PREFIX', redis.keyPrefix);
+    if (Array.isArray(redis.sentinels) && redis.sentinels.length) {
+      put('REDIS_SENTINELS', redis.sentinels
+        .map((s: any) => (typeof s === 'string' ? s : `${s.host}:${s.port}`)).join(','));
+      put('REDIS_SENTINEL_MASTER', redis.masterName);
+      put('REDIS_SENTINEL_USERNAME', redis.sentinelUsername);
+      put('REDIS_SENTINEL_PASSWORD', redis.sentinelPassword);
+    }
+  }
+  return out;
+}
 
 export class PlatformClient {
   private http: AxiosInstance;
@@ -221,6 +263,7 @@ export class PlatformClient {
     (this.cpuSampleInterval as any).unref?.();
 
     // Setup DB manager pools (ensure/init via platform if missing)
+    const issued: Record<string, any> = {};
     if (this.options.databases!.includes('postgres')) {
       try {
         const creds = await this.registration.getDbCredentials(
@@ -228,6 +271,7 @@ export class PlatformClient {
           ['postgres'],
           this.options.environmentName,
         );
+        issued.postgres = creds.postgres;
         this.db.postgres = new PostgresManager(creds.postgres || {});
         await this.db.postgres.connect();
       } catch (err: any) {
@@ -243,6 +287,7 @@ export class PlatformClient {
           ['mongo'],
           this.options.environmentName,
         );
+        issued.mongo = creds.mongo;
         this.db.mongo = new MongoManager(creds.mongo || {});
         await this.db.mongo.connect();
       } catch (err: any) {
@@ -258,12 +303,21 @@ export class PlatformClient {
           ['redis'],
           this.options.environmentName,
         );
+        issued.redis = creds.redis;
         this.db.redis = new RedisManager(creds.redis || {});
         await this.db.redis.connect();
       } catch (err: any) {
         console.error('[platform] Redis setup failed:', err.message);
         if (!this.db.redis) this.db.redis = new RedisManager({});
       }
+    }
+
+    // The credentials request is what creates the databases and saves their settings
+    // (MONGO_URI, POSTGRES_DB, ...), so the config loaded above predates them. Reload it, and
+    // serve the issued credentials under the same keys when the server config does not have them.
+    if (this.options.databases!.length) {
+      await this.configClient.loadAll();
+      this.configClient.setFallbacks(credentialSettings(issued));
     }
 
     this.initialized = true;

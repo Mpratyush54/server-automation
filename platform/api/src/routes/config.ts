@@ -2,7 +2,6 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
 import { Project } from '../entities/Project';
-import { Environment } from '../entities/Environment';
 import { ProjectConfig } from '../entities/ProjectConfig';
 import { Secret } from '../entities/Secret';
 import { UserRole } from '../entities/User';
@@ -10,6 +9,7 @@ import { ProjectAccessRole } from '../entities/ProjectMember';
 import { expressAuthenticate, expressRequireRole, getUserPermissions, hasRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
 import { resolveProjectRef } from '../lib/project-resolve';
+import { resolveEnvironmentScope, rowsInScope } from '../lib/env-scope';
 import { decryptValue } from '../lib/secrets-encryption';
 import { affectsTelemetryOrigins, requestTelemetryOriginsSync } from '../lib/telemetry-origins';
 import { FeatureFlagModel } from '../schemas/FeatureFlag';
@@ -40,19 +40,16 @@ router.get('/config', expressAuthenticate, async (req: Request, res: Response) =
     const access = await requireProjectAccess(authReq, projectId, ProjectAccessRole.VIEWER);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
 
-    // Resolve environment name to UUID if needed
-    if (environmentId && !environmentId.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)) {
-      const envRepo = ds.getRepository(Environment);
-      const env = await envRepo.findOne({ where: { name: environmentId as any, projectId } });
-      if (env) environmentId = env.id;
-    }
+    // Rows are keyed by the environment id or (database credentials saved by earlier
+    // releases) by its name: accept both, id-keyed values win.
+    const scope = await resolveEnvironmentScope(ds, projectId, environmentId);
+    if (scope.environmentId) environmentId = scope.environmentId;
 
     const configRepo = ds.getRepository(ProjectConfig);
     const configs = await configRepo.find({ where: { projectId } });
     const result: Record<string, string> = {};
-    for (const c of configs) {
+    for (const c of rowsInScope(configs, scope)) {
       if (c.projectId && c.projectId !== projectId) continue;
-      if (c.environmentId && environmentId && c.environmentId !== environmentId) continue;
       result[c.key] = c.isSecret ? '***' : c.value;
     }
 
@@ -61,9 +58,8 @@ router.get('/config', expressAuthenticate, async (req: Request, res: Response) =
     // POST /projects/:id/secrets/reveal). Without step-up the request still succeeds with
     // secrets masked, since SDK/CLI/portal clients read this endpoint for plain config.
     const secretRepo = ds.getRepository(Secret);
-    const secrets = (await secretRepo.find({ where: { isActive: true, projectId } }))
-      .filter((s) => !s.projectId || s.projectId === projectId)
-      .filter((s) => !(s.environmentId && environmentId && s.environmentId !== environmentId));
+    const secrets = rowsInScope(await secretRepo.find({ where: { isActive: true, projectId } }), scope)
+      .filter((s) => !s.projectId || s.projectId === projectId);
 
     let canReveal = false;
     let stepUpRequired = false;

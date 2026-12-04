@@ -3,10 +3,13 @@
  */
 const store: any[] = [];
 const project: any = { id: 'proj-1', name: 'demo', databaseResources: null };
+const mockEnvRows: any[] = [];
 
 jest.mock('../../src/config/database', () => ({
   getDb: jest.fn(async () => ({
-    getRepository: (entity: any) => entity.name === 'Project' ? { findOne: jest.fn(async () => project), save: jest.fn(async (x: any) => x) } : ({
+    getRepository: (entity: any) => entity.name === 'Project' ? { findOne: jest.fn(async () => project), save: jest.fn(async (x: any) => x) } : entity.name === 'Environment' ? {
+      findOne: jest.fn(async ({ where }: any) => mockEnvRows.find((e) => e.projectId === where.projectId && e.name === where.name) || null),
+    } : ({
       find: jest.fn(async ({ where }: any) =>
         store.filter(
           (s) =>
@@ -86,6 +89,7 @@ jest.mock('ioredis', () => {
 describe('project-db-ensure', () => {
   beforeEach(() => {
     store.length = 0;
+    mockEnvRows.length = 0;
     project.databaseResources = null;
     process.env.POSTGRES_HOST = 'postgres.databases.svc';
     process.env.POSTGRES_PORT = '5432';
@@ -213,6 +217,32 @@ describe('project-db-ensure', () => {
     const { ensurePostgresForProject } = require('../../src/lib/project-db-ensure');
     expect((await ensurePostgresForProject('proj-1', 'demo', 'development')).status).toBe('error');
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it('stores credentials under the Environment id and moves rows saved under the name', async () => {
+    const ENV_ID = 'eeeeeeee-0000-4000-8000-0000000000aa';
+    mockEnvRows.push({ id: ENV_ID, projectId: 'proj-1', name: 'production' });
+    process.env.MONGODB_URI = 'mongodb://root:platform-password@mongo:27017/plat_platform';
+    const { projectDbIdentity } = require('../../src/lib/project-db-identity');
+    const { id, env } = projectDbIdentity('proj-1', 'production');
+    // Saved by an earlier release under the environment name.
+    store.push(
+      { projectId: 'proj-1', environmentId: 'production', key: 'MONGO_USER', encryptedValue: `enc:plat_${id}_${env}_user`, isActive: true },
+      { projectId: 'proj-1', environmentId: 'production', key: 'MONGO_PASSWORD', encryptedValue: 'enc:kept-password', isActive: true },
+    );
+    const { resolveProjectDbCredentials } = require('../../src/lib/project-db-ensure');
+    const creds = await resolveProjectDbCredentials('proj-1', 'demo', 'production', ['mongo']);
+    expect(creds.mongo.uri).toContain('kept-password'); // the name-keyed password is still read and reused
+    expect(store.filter((s) => s.environmentId === 'production')).toEqual([]);
+    expect(store.filter((s) => s.environmentId === ENV_ID).map((s) => s.key).sort())
+      .toEqual(['MONGO_DB', 'MONGO_PASSWORD', 'MONGO_URI', 'MONGO_USER']);
+  });
+
+  it('keeps the environment name as the key when the project has no Environment row of that name', async () => {
+    const { ensurePostgresForProject } = require('../../src/lib/project-db-ensure');
+    expect((await ensurePostgresForProject('proj-1', 'demo', 'development')).status).toBe('ready');
+    expect(store.length).toBeGreaterThan(0);
+    expect(store.every((s) => s.environmentId === 'development')).toBe(true);
   });
 
   it('quotes an injected password as a literal using the pg client', async () => {
