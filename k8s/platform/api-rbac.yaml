@@ -128,6 +128,48 @@ spec:
   policyName: platform-argocd-application-delete
   validationActions: [Deny]
 ---
+# Argo CD repository credentials (GitHub App) for private project repositories.
+# RBAC cannot restrict names on create, so the argocd-namespace Secret
+# create/update/delete grant is confined here to the per-project cairn-repo-*
+# repository Secrets the API manages, plus the existing argocd admin Secret
+# updates (password rotation). No get/list: the API never reads them back.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-argocd-repo-secrets
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: argocd
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["secrets"]
+  matchConditions:
+  - name: platform-api-only
+    expression: "request.userInfo.username == 'system:serviceaccount:platform:platform-api'"
+  variables:
+  - name: target
+    expression: "request.operation == 'DELETE' ? oldObject : object"
+  - name: adminSecret
+    expression: "request.operation == 'UPDATE' && variables.target.metadata.name in ['argocd-secret', 'argocd-initial-admin-secret']"
+  validations:
+  - expression: "variables.adminSecret || (variables.target.metadata.name.startsWith('cairn-repo-') && has(variables.target.metadata.labels) && 'argocd.argoproj.io/secret-type' in variables.target.metadata.labels && variables.target.metadata.labels['argocd.argoproj.io/secret-type'] == 'repository' && 'app.kubernetes.io/managed-by' in variables.target.metadata.labels && variables.target.metadata.labels['app.kubernetes.io/managed-by'] == 'platform')"
+    message: "The platform API may only write its cairn-repo-* Argo CD repository Secrets in argocd"
+  - expression: "variables.adminSecret || request.operation != 'UPDATE' || (has(oldObject.metadata.labels) && 'app.kubernetes.io/managed-by' in oldObject.metadata.labels && oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'platform')"
+    message: "The platform API may only replace Argo CD repository Secrets it created"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-argocd-repo-secrets
+spec:
+  policyName: platform-argocd-repo-secrets
+  validationActions: [Deny]
+---
 # Source builds (#55): RBAC cannot restrict the name of a created object, so
 # the baseline "secrets: create" grant is confined here to the single image-pull
 # Secret the API writes in project namespaces (pull-only, per project).
@@ -338,6 +380,11 @@ rules:
   resources: ["secrets"]
   resourceNames: ["argocd-secret","argocd-initial-admin-secret"]
   verbs: ["get", "update"]
+# Per-project Argo CD repository credentials (GitHub App); confined to
+# cairn-repo-* repository Secrets by platform-argocd-repo-secrets. No get/list.
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["create", "update", "delete"]
 # list/delete: project deletion; delete is guarded by platform-argocd-application-delete.
 - apiGroups: ["argoproj.io"]
   resources: ["applications"]

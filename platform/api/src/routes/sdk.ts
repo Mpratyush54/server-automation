@@ -15,6 +15,7 @@ import { decryptValue } from '../lib/secrets-encryption';
 import { ingestTelemetry, TelemetryBackpressureError, TelemetryPayloadTooLargeError } from '../lib/telemetry-queue';
 import type { ApiMetricDoc, HeartbeatEvent, LogDoc, TelemetryKind } from '../lib/telemetry-processors';
 import { buildTelemetryBlock } from '../lib/telemetry-sdk-config';
+import { resolveEnvironmentScope, rowsInScope } from '../lib/env-scope';
 import { SdkEventModel } from '../schemas/SdkEvent';
 import { BugReportModel } from '../schemas/BugReport';
 import * as k8s from '@kubernetes/client-node';
@@ -25,6 +26,7 @@ import { ensureProjectIngress } from '../lib/k8s';
 import { gitUrlsMatch, normalizeGitUrl } from '../lib/git-url';
 import { assignedNamespace, projectSlug as makeProjectSlug } from '../lib/project-namespace';
 import { loadKubeConfig } from '../lib/kube-config';
+import { syncProjectRepoCredential } from '../lib/argocd-repo-creds';
 
 const router = Router();
 
@@ -334,6 +336,8 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
     if (useGitops) {
       try {
         await ensureProjectNamespace(project.id, env);
+        // Private GitHub repositories: give Argo CD the App credential before it clones.
+        await syncProjectRepoCredential(project);
         const customApi = new k8s.KubeConfig();
         loadKubeConfig(customApi);
         const apiClient = customApi.makeApiClient(k8s.CustomObjectsApi);
@@ -561,7 +565,7 @@ router.get('/sdk/config', sdkTokenAuth, async (req: Request, res: Response) => {
     return res.status(403).json({ error: 'Forbidden: project config is only available to server SDK tokens' });
   }
   try {
-    let { projectId, environmentId } = req.query as Record<string, string>;
+    const { projectId, environmentId } = req.query as Record<string, string>;
     if (!projectId) {
       return res.status(400).json({ error: 'projectId is required' });
     }
@@ -574,13 +578,9 @@ router.get('/sdk/config', sdkTokenAuth, async (req: Request, res: Response) => {
 
     const ds = await getDb();
     const environmentRef = environmentId;
-
-    // Resolve environment name to UUID if needed
-    if (environmentId && !environmentId.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)) {
-      const envRepo = ds.getRepository(Environment);
-      const env = await envRepo.findOne({ where: { name: environmentId as any, projectId: resolvedProjectId } });
-      if (env) environmentId = env.id;
-    }
+    // Rows are keyed by the environment id or, for database credentials saved by earlier
+    // releases, by its name: serve both (id-keyed values win).
+    const scope = await resolveEnvironmentScope(ds, resolvedProjectId, environmentId);
 
     const repo = ds.getRepository(ProjectConfig);
     const allConfigs = await repo.find({
@@ -588,8 +588,7 @@ router.get('/sdk/config', sdkTokenAuth, async (req: Request, res: Response) => {
     });
 
     const result: Record<string, string> = {};
-    for (const cfg of allConfigs) {
-      if (cfg.environmentId && environmentId && cfg.environmentId !== environmentId) continue;
+    for (const cfg of rowsInScope(allConfigs, scope)) {
       result[cfg.key] = cfg.isSecret ? '***' : cfg.value;
     }
 
@@ -600,8 +599,7 @@ router.get('/sdk/config', sdkTokenAuth, async (req: Request, res: Response) => {
     });
     const masterKey = process.env.SECRETS_ENCRYPTION_KEY;
     if (masterKey) {
-      for (const s of allSecrets) {
-        if (s.environmentId && environmentId && s.environmentId !== environmentId) continue;
+      for (const s of rowsInScope(allSecrets, scope)) {
         try {
           const value = decryptValue(s.encryptedValue, masterKey);
           // Platform-owned credentials copied into project secrets are never served to SDKs.

@@ -13,7 +13,7 @@ import { GitAppInstallation } from '../entities/GitAppInstallation';
 import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { apiBase, portalBase } from '../lib/oauth-login';
 import { applyIntegrationsToEnv, resolveIntegrations } from '../lib/integrations';
-import { deleteProviderApp, loadProviderApp, publicAppView } from '../lib/git-app-store';
+import { GITHUB_INSTALL_GUIDANCE, deleteProviderApp, loadProviderApp, publicAppView } from '../lib/git-app-store';
 import {
   GithubAppError, checkGithubAppHealth, clearInstallationTokenCache, completeManifestFlow,
   fetchInstallationRepositories, listInstallations, loadGithubApp, projectsForInstallation,
@@ -21,6 +21,7 @@ import {
 } from '../lib/github-app';
 import { GitlabAppError, checkGitlabAppHealth, connectGitlab } from '../lib/gitlab-app';
 import { StateStoreUnavailableError } from '../lib/redis';
+import { requestAllRepoCredentialsSync, syncAllRepoCredentials } from '../lib/argocd-repo-creds';
 
 const router = Router();
 
@@ -141,7 +142,7 @@ router.post('/settings/integrations/github/manifest/complete', expressAuthentica
       metadata: { appId: row.appId, slug: row.slug, owner: row.owner, ownerType: row.ownerType },
       ip: req.ip,
     });
-    return res.json({ ok: true, installUrl, github: publicAppView(row) });
+    return res.json({ ok: true, installUrl, installGuidance: GITHUB_INSTALL_GUIDANCE, github: publicAppView(row) });
   } catch (err) {
     return sendError(res, err);
   }
@@ -175,6 +176,8 @@ router.get('/settings/integrations/github/installations', expressAuthenticate, d
 router.post('/settings/integrations/github/installations/sync', expressAuthenticate, adminOnly, async (req: Request, res: Response) => {
   try {
     const rows = await syncInstallations();
+    // Argo CD repository credentials follow the installations (added, moved or removed).
+    await syncAllRepoCredentials({ installations: rows });
     await logAudit({ userId: userId(req), action: 'settings.git.github.installations_synced', targetType: 'GitProviderApp', metadata: { count: rows.length }, ip: req.ip });
     return res.json({ installations: await installationsView() });
   } catch (err) {
@@ -259,6 +262,8 @@ router.delete('/settings/integrations/:provider/app', expressAuthenticate, admin
       const ds = await getDb();
       await ds.getRepository(GitAppInstallation).clear();
       await clearInstallationTokenCache();
+      // The App is gone: remove the Argo CD repository credentials made from its key.
+      requestAllRepoCredentialsSync();
     }
     await refreshEnv();
     await logAudit({ userId: userId(req), action: `settings.git.${provider}.disconnected`, targetType: 'GitProviderApp', metadata: { removed }, ip: req.ip });

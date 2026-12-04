@@ -12,7 +12,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const SSHPath = "/etc/ssh/sshd_config.d/60-platform.conf"
+// SSHPath sorts before cloud-image drop-ins (50-cloud-init.conf) so sshd,
+// which keeps the first value it reads, applies our policy.
+const SSHPath = "/etc/ssh/sshd_config.d/00-cairn-hardening.conf"
 
 func HasKey(data []byte) bool {
 	for _, line := range strings.Split(string(data), "\n") {

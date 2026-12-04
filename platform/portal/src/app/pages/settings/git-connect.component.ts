@@ -58,6 +58,7 @@ import { DialogService } from '../../shared/feedback/feedback.service';
           <button type="button" class="btn btn-sm btn-ghost" (click)="syncInstallations()" [disabled]="!isAdmin || busy">Refresh repositories</button>
           <button type="button" class="btn btn-sm btn-ghost st-danger-text" (click)="disconnect('github')" [disabled]="!isAdmin || busy">Disconnect</button>
         </div>
+        <p class="st-intro" data-testid="gh-install-guidance">On GitHub, choose <strong>Only select repositories</strong> and pick the repositories Cairn should deploy. Avoid <strong>All repositories</strong>: Cairn only needs the ones it deploys.</p>
       } @else {
         <p class="st-intro">Creates a private GitHub App on your account or organization. Nothing to copy or paste.</p>
       }
@@ -264,7 +265,9 @@ export class GitConnectComponent implements OnInit {
         () => firstValueFrom(this.http.post<any>('/api/settings/integrations/github/manifest/complete', { code, state })),
         'Save the new GitHub App',
       );
-      this.say('GitHub connected. Now choose the repositories Cairn may deploy.');
+      this.say(res?.installGuidance
+        ? `GitHub connected. ${res.installGuidance}`
+        : "GitHub connected. On GitHub, choose 'Only select repositories' and pick the repositories Cairn should deploy.");
       await this.load();
       if (res?.installUrl) window.open(res.installUrl, '_blank', 'noopener');
     } catch (err) {

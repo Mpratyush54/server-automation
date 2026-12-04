@@ -8,6 +8,7 @@ import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { Environment, EnvironmentName } from '../entities/Environment';
 import { Project } from '../entities/Project';
 import { argoAppName, deployK8sPreview, ensureAndSyncArgoApp, ensureProjectIngress, previewNamespace } from './k8s';
+import { syncProjectRepoCredential } from './argocd-repo-creds';
 import { reportNamespaceBaseline } from './namespace-backfill';
 import { ensureProjectNamespace } from './namespace-baseline';
 import { defineOperation } from './operations';
@@ -152,6 +153,8 @@ export const deployOperation = defineOperation<DeployState>({
           (project.repositoryUrl.includes('server-automation') ? 'examples/sdk-demo/k8s' : 'k8s');
         const revision = dep.commitSha && dep.commitSha !== 'unknown' ? dep.commitSha : (dep.branch || 'HEAD');
 
+        // Private GitHub repositories: give Argo CD the App credential before it clones.
+        await syncProjectRepoCredential(project);
         const argo = await ensureAndSyncArgoApp({
           projectId: project.id, environmentName: String(env.name),
           appName,

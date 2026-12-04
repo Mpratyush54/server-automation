@@ -182,3 +182,54 @@ it('/sdk/config never serves platform-owned secret values copied into the projec
   const foreign = await request(app).get('/api/sdk/config?projectId=another').set(auth);
   expect(foreign.status).toBe(403);
 });
+
+describe('/sdk/config environment scoping (rows keyed by environment id or name)', () => {
+  const ENV_PROD = 'eeeeeeee-0000-4000-8000-000000000001';
+  const ENV_STAGING = 'eeeeeeee-0000-4000-8000-000000000002';
+  const envs = [
+    { id: ENV_PROD, name: 'production', projectId: PROJ },
+    { id: ENV_STAGING, name: 'staging', projectId: PROJ },
+  ];
+  const key = 'd'.repeat(64);
+  const secret = (k: string, value: string, environmentId: string | null) =>
+    ({ projectId: PROJ, key: k, encryptedValue: encryptValue(value, key), environmentId, isActive: true });
+
+  beforeEach(() => {
+    process.env.SECRETS_ENCRYPTION_KEY = key;
+    repos.Environment.findOne.mockImplementation(async ({ where }: any) =>
+      envs.find((e) => e.projectId === where.projectId && (where.id ? e.id === where.id : e.name === where.name)) || null);
+    mockSecrets = [
+      secret('MONGO_URI', 'mongodb://by-id', ENV_PROD),           // current releases: environment id
+      secret('MONGO_DB', 'db-by-name', 'production'),             // earlier releases: environment name
+      secret('MONGO_USER', 'user-by-name', 'production'),
+      secret('MONGO_USER', 'user-by-id', ENV_PROD),               // both: the id-keyed row wins
+      secret('SHARED', 'global', null),
+      secret('STAGING_ONLY', 'x', 'staging'),
+      secret('STAGING_ID_ONLY', 'y', ENV_STAGING),
+    ];
+  });
+  afterEach(() => {
+    repos.Environment.findOne.mockImplementation(async () => null);
+    mockSecrets = [];
+  });
+
+  it.each([['production'], [ENV_PROD]])('serves id-keyed and name-keyed rows for environmentId=%s', async (ref) => {
+    const r = await request(app).get(`/api/sdk/config?projectId=${PROJ}&environmentId=${ref}`).set(auth);
+    expect(r.status).toBe(200);
+    expect(r.body.MONGO_URI).toBe('mongodb://by-id');
+    expect(r.body.MONGO_DB).toBe('db-by-name');
+    expect(r.body.MONGO_USER).toBe('user-by-id');
+    expect(r.body.SHARED).toBe('global');
+    expect(r.body).not.toHaveProperty('STAGING_ONLY');
+    expect(r.body).not.toHaveProperty('STAGING_ID_ONLY');
+  });
+
+  it('serves name-keyed rows when the project has no Environment row of that name', async () => {
+    repos.Environment.findOne.mockImplementation(async () => null);
+    const r = await request(app).get(`/api/sdk/config?projectId=${PROJ}&environmentId=production`).set(auth);
+    expect(r.status).toBe(200);
+    expect(r.body.MONGO_DB).toBe('db-by-name');
+    expect(r.body).not.toHaveProperty('MONGO_URI'); // keyed by an id that did not resolve
+    expect(r.body).not.toHaveProperty('STAGING_ONLY');
+  });
+});

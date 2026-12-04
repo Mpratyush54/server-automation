@@ -65,6 +65,16 @@ Closes the Mongoose connection.
 
 When `databases: ['mongo']` is passed to `init()`, credentials are fetched automatically from the Cairn API (`GET /api/sdk/db-credentials`), and the manager is available at `client.db.mongo` immediately after `init()` resolves.
 
+The connection settings are also readable through `config()` once `init()` resolves, for code that opens its own client (for example the MongoDB driver or another ODM):
+
+```typescript
+const uri = client.config('MONGO_URI');   // includes the project user and password
+const dbName = client.config('MONGO_DB');
+const user = client.config('MONGO_USER');
+```
+
+The manager does not expose its URI as a property; read it with `config('MONGO_URI')`.
+
 ---
 
 ## Full Example

@@ -10,7 +10,7 @@
 
 services:
   postgres:
-    image: postgres:18.4-alpine3.24
+    image: postgres:18.7-alpine3.24
     environment:
       POSTGRES_USER: platform
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -28,7 +28,7 @@ services:
       retries: 5
 
   mongodb:
-    image: mongo:7.0.45
+    image: mongo:7.0.48
     environment:
       MONGO_INITDB_ROOT_USERNAME: platform
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
@@ -60,7 +60,7 @@ services:
       - miniodata:/bitnami/minio/data
 
   loki:
-    image: grafana/loki:3.7.9
+    image: grafana/loki:3.7.10
     ports:
       - "127.0.0.1:3100:3100"
     command: -config.file=/etc/loki/local-config.yaml
@@ -73,7 +73,7 @@ services:
       - promdata:/prometheus
 
   grafana:
-    image: grafana/grafana:13.3.0
+    image: grafana/grafana:13.3.2
     ports:
       - "127.0.0.1:3001:3000"
     environment:

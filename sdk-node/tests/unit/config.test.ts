@@ -82,6 +82,27 @@ describe('ConfigClient', () => {
     });
   });
 
+  describe('setFallbacks', () => {
+    it('serves fallbacks for keys the remote config does not have', () => {
+      configClient.setFallbacks({ MONGO_URI: 'mongodb://u:p@db/app', MONGO_DB: 'app', SKIP: undefined });
+      expect(configClient.get('MONGO_URI')).toBe('mongodb://u:p@db/app');
+      expect(configClient.get('MONGO_DB')).toBe('app');
+      expect(configClient.get('SKIP', 'd')).toBe('d');
+    });
+
+    it('lets remote config win and survives a refresh', async () => {
+      configClient.configure('p', 'e');
+      configClient.setFallbacks({ MONGO_URI: 'from-credentials', MONGO_DB: 'app' });
+      mockHttp.get.mockResolvedValue({ data: { MONGO_URI: 'from-config' } });
+      await configClient.loadAll();
+      expect(configClient.get('MONGO_URI')).toBe('from-config');
+      mockHttp.get.mockResolvedValue({ data: {} });
+      await configClient.loadAll();
+      expect(configClient.get('MONGO_URI')).toBe('from-credentials');
+      expect(configClient.get('MONGO_DB')).toBe('app');
+    });
+  });
+
   describe('startBackgroundRefresh / stopBackgroundRefresh', () => {
     beforeEach(() => {
       jest.useFakeTimers();

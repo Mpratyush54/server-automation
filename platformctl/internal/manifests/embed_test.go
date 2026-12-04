@@ -91,6 +91,40 @@ func TestManifestContentIsYAML(t *testing.T) {
 	}
 }
 
+// Grafana 13's core Alertmanager data source is frontend-only and shows
+// "Plugin unavailable"; the chart default must stay off and the copy left by
+// earlier installs must be deleted.
+func TestGrafanaAlertmanagerDatasourceDisabled(t *testing.T) {
+	data, err := Read("grafana-values.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(data), "\r", "")
+	for _, want := range []string{
+		"\n  sidecar:\n    datasources:\n      alertmanager:\n        enabled: false\n",
+		"\n  deleteDatasources:\n    - name: Alertmanager\n      orgId: 1\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("grafana-values.yaml must contain %q", want)
+		}
+	}
+	// Both must sit under the top-level grafana: key.
+	grafana := strings.Index(text, "grafana:\n")
+	next := strings.Index(text, "\nprometheus-node-exporter:")
+	if grafana != 0 || next < 0 || strings.Index(text, "deleteDatasources:") > next || strings.Index(text, "alertmanager:") > next {
+		t.Error("Alertmanager data source settings are not under grafana:")
+	}
+	// The full profile layers telemetry-grafana-values.yaml on top; it must
+	// not turn the data source back on.
+	full, err := Read("telemetry-grafana-values.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(full), "type: alertmanager") || strings.Contains(string(full), "\n      alertmanager:") {
+		t.Error("telemetry-grafana-values.yaml must not provision an Alertmanager data source")
+	}
+}
+
 func TestGrafanaRoleMappingMatchesOIDCGroups(t *testing.T) {
 	data, err := Read("grafana-values.yaml")
 	if err != nil {

@@ -14,6 +14,9 @@ npm install @mpratyush54/sdk-node
 
 ```js
 import platform from '@mpratyush54/sdk-node';
+// or: import { platform } from '@mpratyush54/sdk-node';
+// or (CommonJS): const platform = require('@mpratyush54/sdk-node');
+// or: const { default: platform } = await import('@mpratyush54/sdk-node');
 // or: import { PlatformClient } from '@mpratyush54/sdk-node'; const platform = new PlatformClient();
 
 await platform.init({
@@ -34,10 +37,10 @@ platform.logger.info('ready');
 
 1. **Register** the service (`POST /api/sdk/register`)
 2. Optionally wire **GitOps** (ArgoCD) when `repositoryUrl` is set — SDK git origin must match the project repo
-3. **Ensure** Postgres / Mongo / Redis credentials for the project environment
+3. Load **remote config** and refresh it in the background
 4. Start **heartbeats** (CPU, memory, uptime, DB health)
-5. Load **remote config** and refresh in the background
-6. Connect DB managers listed in `databases`
+5. **Ensure** Postgres / Mongo / Redis for the project environment and connect the managers listed in `databases`
+6. Load remote config again when `databases` is set, so `platform.config('MONGO_URI')`, `config('MONGO_DB')`, `config('POSTGRES_DB')`, `config('REDIS_HOST')` and the other database settings are set as soon as `init()` resolves
 
 The Kubernetes **namespace is assigned by the server** (`{project}-{environment}`). Client `namespace` is ignored.
 
@@ -102,6 +105,7 @@ Managers: `PostgresManager`, `MongoManager`, `RedisManager` (also exported).
 
 ```js
 const flag = platform.config('FEATURE_X', false);
+const mongoUri = platform.config('MONGO_URI'); // after init({ databases: ['mongo'] })
 await platform.storage.upload(/* … */);
 ```
 

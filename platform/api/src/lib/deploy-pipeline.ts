@@ -91,7 +91,7 @@ export async function failOrphanedDeployments(): Promise<number> {
     .where('d.status IN (:...statuses)', { statuses: NON_TERMINAL })
     .andWhere('d.createdAt < :cutoff', { cutoff: new Date(Date.now() - ORPHAN_AGE_MS) })
     // Only rollouts started by POST /deploy (they always carry pullFromGit);
-    // webhook "staging" rows stay pending while an external CI pipeline runs.
+    // leftover webhook rows are marked skipped by skipStaleWebhookDeployments.
     .andWhere(`(d.metadata ->> 'pullFromGit') IS NOT NULL`)
     .andWhere('NOT EXISTS (SELECT 1 FROM background_jobs j WHERE j.target_id = d.id)')
     .andWhere(`NOT EXISTS (SELECT 1 FROM operations o WHERE o.type = 'deployment.deploy' AND o.input ->> 'deploymentId' = d.id::text)`)
@@ -109,7 +109,10 @@ export async function failOrphanedDeployments(): Promise<number> {
 export async function runDeployRecovery(): Promise<void> {
   const { resumed, failed } = await recoverStaleJobs(getJobStore(), jobHandlers);
   const orphans = await failOrphanedDeployments();
-  if (resumed.length || failed.length || orphans) {
-    console.log(`[deploy-recovery] resumed=${resumed.length} failed=${failed.length} orphaned=${orphans}`);
+  // Webhook rows from older versions that no build or rollout will ever pick up.
+  const { skipStaleWebhookDeployments } = await import('./push-decision');
+  const skipped = await skipStaleWebhookDeployments();
+  if (resumed.length || failed.length || orphans || skipped) {
+    console.log(`[deploy-recovery] resumed=${resumed.length} failed=${failed.length} orphaned=${orphans} skipped=${skipped}`);
   }
 }

@@ -47,7 +47,7 @@ stateDiagram-v2
 | Event | Action | Result |
 |---|---|---|
 | `push` (non-main branch) | Preview created/updated | New preview deployment |
-| `push` (main/master) | Staging deployment triggered | GitLab pipeline + ArgoCD sync |
+| `push` (main/master) | Source build queued when an environment builds on push from that branch | Build + rollout; otherwise no deployment is created |
 | `pull_request` opened/synchronized | Preview created/updated | Preview + ClickUp comment |
 | `pull_request` closed (not merged) | Preview terminated | K8s resources cleaned up |
 | `merge_request` open/update (GitLab) | Preview created/updated | Preview + ClickUp comment |

@@ -6,6 +6,7 @@ import * as k8s from '@kubernetes/client-node';
 import { PassThrough } from 'stream';
 import { deploymentRestartAnnotationsPatch, deploymentRestartJsonPatch } from './deployment-restart-patch';
 import { loadKubeConfig } from './kube-config';
+import { triggerArgoSync } from './argocd';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
 
 export type { NodeResourceMetrics } from './node-metrics';
@@ -566,24 +567,9 @@ export async function ensureAndSyncArgoApp(opts: {
       });
     }
 
-    // Trigger an explicit sync
+    // Trigger an explicit sync (merge-patch content type; see triggerArgoSync)
     try {
-      await customApi.patchNamespacedCustomObject({
-        group: 'argoproj.io',
-        version: 'v1alpha1',
-        namespace: 'argocd',
-        plural: 'applications',
-        name: appName,
-        body: {
-          operation: {
-            initiatedBy: { username: 'platform-ui' },
-            sync: {
-              revision: targetRevision || 'HEAD',
-              syncStrategy: { apply: { force: false } },
-            },
-          },
-        },
-      } as any);
+      await triggerArgoSync(customApi, appName, targetRevision || 'HEAD');
     } catch (syncErr: any) {
       console.warn(`[argo] sync trigger warning for ${appName}:`, syncErr.message);
     }
