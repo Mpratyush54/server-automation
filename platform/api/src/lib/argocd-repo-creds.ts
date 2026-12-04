@@ -16,7 +16,6 @@
  * only, and the platform-argocd-repo-secrets admission policy confines those writes to Secrets
  * named `cairn-repo-*` with the repository label (see platform-api-rbac.yaml).
  */
-import * as k8s from '@kubernetes/client-node';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
 import type { GitAppInstallation } from '../entities/GitAppInstallation';
@@ -44,8 +43,10 @@ export function setRepoSecretApiForTests(api: RepoSecretApi | null): void {
   apiOverride = api;
 }
 
-function secretApi(): RepoSecretApi {
+/** Built lazily: client-node is ESM-only, so importing this module must not load it. */
+async function secretApi(): Promise<RepoSecretApi> {
   if (apiOverride) return apiOverride;
+  const k8s = await import('@kubernetes/client-node');
   const kc = new k8s.KubeConfig();
   loadKubeConfig(kc);
   return kc.makeApiClient(k8s.CoreV1Api) as unknown as RepoSecretApi;
@@ -122,7 +123,8 @@ export function buildArgoRepoSecret(input: ArgoRepoSecretInput) {
 }
 
 /** Create the Secret, or replace it when it already exists. */
-export async function upsertArgoRepoSecret(body: ReturnType<typeof buildArgoRepoSecret>, api: RepoSecretApi = secretApi()): Promise<'created' | 'updated'> {
+export async function upsertArgoRepoSecret(body: ReturnType<typeof buildArgoRepoSecret>, client?: RepoSecretApi): Promise<'created' | 'updated'> {
+  const api = client ?? (await secretApi());
   try {
     await api.createNamespacedSecret({ namespace: ARGO_NAMESPACE, body });
     return 'created';
@@ -134,7 +136,8 @@ export async function upsertArgoRepoSecret(body: ReturnType<typeof buildArgoRepo
 }
 
 /** Delete the project's repository Secret; an absent Secret is not an error. */
-export async function deleteArgoRepoSecret(projectId: string, api: RepoSecretApi = secretApi()): Promise<'deleted' | 'absent'> {
+export async function deleteArgoRepoSecret(projectId: string, client?: RepoSecretApi): Promise<'deleted' | 'absent'> {
+  const api = client ?? (await secretApi());
   try {
     await api.deleteNamespacedSecret({ name: argoRepoSecretName(projectId), namespace: ARGO_NAMESPACE });
     return 'deleted';
@@ -166,7 +169,7 @@ export interface RepoCredentialContext {
  */
 export async function syncProjectRepoCredential(project: RepoCredentialProject, ctx: RepoCredentialContext = {}): Promise<RepoCredentialOutcome> {
   try {
-    const api = ctx.api ?? secretApi();
+    const api = ctx.api ?? (await secretApi());
     const repoUrl = project.isActive === false || project.deletedAt ? null : argoRepoUrl(project.repositoryUrl);
     const remote = repoUrl ? parseGitRemote(repoUrl) : null;
     if (!repoUrl || !remote) return await deleteArgoRepoSecret(project.id, api);
@@ -195,7 +198,8 @@ export async function syncAllRepoCredentials(ctx: RepoCredentialContext = {}): P
   const projects = await ds.getRepository(Project).find({ select: ['id', 'repositoryUrl', 'isActive', 'deletedAt'] as any });
   const app = ctx.app !== undefined ? ctx.app : await loadGithubApp();
   const installations = ctx.installations ?? (app ? await listInstallations() : []);
-  const api = ctx.api ?? secretApi();
+  // A client that cannot be built is reported per project by syncProjectRepoCredential.
+  const api = ctx.api ?? (await secretApi().catch(() => undefined));
   for (const p of projects as RepoCredentialProject[]) {
     out[p.id] = await syncProjectRepoCredential(p, { app, installations, api });
   }
