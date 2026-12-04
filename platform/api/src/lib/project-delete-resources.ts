@@ -99,17 +99,17 @@ export async function listProjectDatabases(project: Pick<Project, 'id' | 'databa
   });
   // Credentials are stored under the environment id (current releases) or its name (earlier
   // ones); the database identity is derived from the name.
-  const nameById = new Map<string, string>();
+  const nameById: Record<string, string> = Object.create(null);
   try {
     for (const e of await ds.getRepository(Environment).find({ where: { projectId: project.id } })) {
-      if (e?.id && e?.name) nameById.set(e.id, String(e.name));
+      if (e?.id && e?.name) nameById[e.id] = String(e.name);
     }
   } catch {
     // Name-keyed rows still resolve without the Environment rows.
   }
   const byEnv: Record<string, Record<string, string>> = {};
   for (const s of secrets) {
-    const env = (s.environmentId && nameById.get(s.environmentId)) || s.environmentId || '';
+    const env = (s.environmentId && nameById[s.environmentId]) || s.environmentId || '';
     if (!env) continue;
     const value = decrypt(s.encryptedValue);
     if (value === null) continue;
