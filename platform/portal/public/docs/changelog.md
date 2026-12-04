@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.0.3 (2026-12-05)
+
+### Fixed
+- **Connecting GitHub.** After GitHub created the App, the portal mistook GitHub's one-time code for a sign-in code: it signed the admin out ("Sign-in link expired") and the App was never saved, so each retry created another App on GitHub. The settings page now finishes the connection.
+- **Private repositories in Argo CD.** Projects whose repository is covered by the connected GitHub App now get an Argo CD repository credential built from the App, so the first deploy of a private repository no longer fails with "could not read Username". The credential is removed when the project is unlinked or deleted, or the App no longer covers the repository.
+- **"Sync now".** The request Cairn sends to start an Argo CD sync used the wrong patch format and was rejected (HTTP 400), so deploys waited for Argo CD's own polling.
+- **Database settings in the Node SDK.** After `platform.init({ databases: [...] })`, `platform.config('MONGO_URI')`, `MONGO_DB` and the `POSTGRES_*` / `REDIS_*` settings are filled in. The API also returns database settings saved under either the environment's name or its id.
+- **Node SDK from ES modules.** `import platform from '@mpratyush54/sdk-node'`, `import { platform } from …` and `(await import(…)).default` now give the client directly (SDK 2.8.0). `require()` keeps working.
+- **Deploy history.** A push that does not start a build or deploy no longer adds a "Pending" entry that never runs. Old stuck entries are marked as never run, and Rollback/Restart are hidden for them.
+- **Host hardening on providers that enable SSH passwords.** Cairn's SSH settings are written to `/etc/ssh/sshd_config.d/00-cairn-hardening.conf`, which sshd reads first, so a provider file such as Hostinger's `50-cloud-init.conf` can no longer turn password sign-in back on. Provider files are not edited. If a setting still loses, the error names the file and line.
+- **Grafana.** The provisioned Alertmanager data source showed "Plugin unavailable" (Grafana 12+ has no server-side support for it). It is no longer provisioned, and existing installs have it removed. Alert routing and silences stay in the portal.
+
+### Changed
+- Connecting a GitHub App now tells you to choose "Only select repositories" when installing it.
+- Security updates: mongoose, cross-spawn, ws, react-router and dompurify; Node 22.23.5 base images; the API image's kubectl is built with patched Go network and text libraries.
+
 ## v2.0.2 (2026-11-21)
 
 Same product as v2.0.1. The release's end-to-end test retries a request when ingress-nginx closes an idle connection during a configuration reload, so the release can pass its checks and be promoted.
