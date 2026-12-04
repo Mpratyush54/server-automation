@@ -9,7 +9,7 @@ Handle incoming webhooks from GitHub and GitLab, and auto-register webhooks for 
 Receives GitHub webhook events. Supports `push` and `pull_request` events. Signature verification is performed using `x-hub-signature-256`.
 
 **Events handled:**
-- **Push to `main`/`master`:** Triggers a staging deployment via GitLab pipeline.
+- **Push to `main`/`master`:** Queues a source build when an environment builds on push from that branch; otherwise nothing is deployed.
 - **Push to other branches:** Creates a preview environment with K8s deployment and posts a ClickUp comment if the branch name contains a task ID.
 - **PR opened/synchronized:** Deploys a preview environment.
 - **PR closed (unmerged):** Terminates the preview environment.
@@ -33,11 +33,20 @@ x-github-event: push
 }
 ```
 
-**Response `200`:**
+**Response `200`** when an environment builds on push from this branch:
 ```json
 {
   "success": true,
-  "message": "Staging deploy triggered"
+  "message": "Source build queued"
+}
+```
+
+When no build runs for the push (builds are turned off, no environment builds on push, or the branch is not a deploy branch), no deployment is created. The push is recorded in the audit log as `webhook.push_ignored` with the reason:
+```json
+{
+  "success": true,
+  "deployed": false,
+  "message": "Push received, not deployed: builds are turned off on this server"
 }
 ```
 
@@ -48,7 +57,7 @@ x-github-event: push
 Receives GitLab webhook events. Supports `Push Hook` and `Merge Request Hook` events. Token verification is performed using `x-gitlab-token`.
 
 **Events handled:**
-- **Push to `main`/`master`:** Triggers a staging deployment.
+- **Push to `main`/`master`:** Queues a source build when an environment builds on push from that branch; otherwise nothing is deployed.
 - **Push to other branches:** Deploys a preview environment and posts a ClickUp comment.
 - **MR opened/updated:** Deploys a preview environment.
 - **MR closed/merged:** Terminates or marks the preview deployment.
@@ -72,11 +81,20 @@ x-gitlab-event: Push Hook
 }
 ```
 
-**Response `200`:**
+**Response `200`** when an environment builds on push from this branch:
 ```json
 {
   "success": true,
-  "message": "Staging deploy triggered"
+  "message": "Source build queued"
+}
+```
+
+When no build runs for the push (builds are turned off, no environment builds on push, or the branch is not a deploy branch), no deployment is created. The push is recorded in the audit log as `webhook.push_ignored` with the reason:
+```json
+{
+  "success": true,
+  "deployed": false,
+  "message": "Push received, not deployed: builds are turned off on this server"
 }
 ```
 

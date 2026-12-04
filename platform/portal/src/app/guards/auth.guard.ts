@@ -18,7 +18,11 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   }
 
   const urlParams = new URLSearchParams(window.location.search);
-  const loginCode = urlParams.get('code');
+  // Cairn's own login redirect is `?code=` alone. A `code` that comes with `state` belongs to
+  // a third party: GitHub's App Manifest flow returns to /settings?code=&state=, and that code
+  // must reach the page (git-connect) untouched, not be spent as a login code (which would
+  // also end the admin's session).
+  const loginCode = urlParams.has('state') ? null : urlParams.get('code');
   if (urlParams.has('token') || loginCode) {
     // Strip credentials from the address bar / history before anything else runs.
     const clean = new URL(window.location.href);

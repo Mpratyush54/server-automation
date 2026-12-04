@@ -18,6 +18,7 @@ import { acquireLock, getLockHolder, LockBusyError, LockHandle, lockBusyBody, pr
 import { createOperation, newOperationId, runOperation } from '../lib/operations';
 import { DEPLOY_OPERATION } from '../lib/deploy-op';
 import { idempotency } from '../middleware/idempotency';
+import { deploymentNeverRan } from '../lib/push-decision';
 
 /**
  * One mutating deployment operation per project environment at a time (issue #23):
@@ -233,6 +234,8 @@ router.post('/deployments/:id/restart', expressAuthenticate, expressRequireRole(
     if (!deployment) return res.status(404).json({ error: 'Deployment not found' });
     const access = await requireProjectAccess(req as AuthenticatedRequest, deployment.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
+    // A record that never ran has no workload or image to restart (and must not turn into "deployed").
+    if (deploymentNeverRan(deployment)) return res.status(409).json({ error: 'This deployment never ran, so there is nothing to restart' });
 
     const lock = await lockDeployTarget(deployment.projectId, deployment.environmentId, `restart:${newOperationId()}`);
     try {
