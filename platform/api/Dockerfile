@@ -2,7 +2,7 @@
 # Node 22 LTS, pinned in every FROM (literal tags so Dependabot can bump them).
 
 # ── build: full dependency tree (incl. devDependencies) + tsc ───────────────
-FROM node:22.23.4-alpine3.24 AS build
+FROM node:22.23.5-alpine3.24 AS build
 WORKDIR /app
 COPY package*.json ./
 # Reproducible install when a lockfile is committed; fall back until it is.
@@ -17,7 +17,7 @@ COPY src ./src
 RUN npm run build
 
 # ── deps: production dependencies only ──────────────────────────────────────
-FROM node:22.23.4-alpine3.24 AS deps
+FROM node:22.23.5-alpine3.24 AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN if [ -f package-lock.json ]; then \
@@ -28,31 +28,72 @@ RUN if [ -f package-lock.json ]; then \
     fi \
     && npm cache clean --force
 
-# ── kubectl: pinned, checksum-verified client for agent/MCP commands ────────
+# ── kubectl: pinned client for agent/MCP commands, built from source ────────
 # platform_run_command shells out to kubectl (argv only, guarded by
 # command-guard.ts). The version tracks the k3s minor the installer pins
 # (platformctl/internal/versions K3sVersion; a Go test keeps them in step).
-# Bump the version and both checksums together, from
-# https://dl.k8s.io/release/<version>/bin/linux/<arch>/kubectl.sha256
-FROM node:22.23.4-alpine3.24 AS kubectl
+#
+# Built from the published k8s.io/kubectl module (same main as upstream
+# cmd/kubectl) instead of downloading the release binary, so Go dependencies
+# with security fixes can be raised before the next Kubernetes patch release
+# picks them up (v1.37.3 still ships golang.org/x/net v0.57.0 and
+# golang.org/x/text v0.40.0). Module checksums are verified against
+# sum.golang.org. When a kubectl release already carries fixed versions, the
+# GO_X_* pins are no-ops (go get never downgrades below kubectl's own needs).
+# Cross-compiled on the build platform: no emulation for arm64.
+FROM --platform=$BUILDPLATFORM golang:1.26.11 AS kubectl
 ARG TARGETARCH
-ARG KUBECTL_VERSION=v1.37.2
-ARG KUBECTL_SHA256_AMD64=c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
-ARG KUBECTL_SHA256_ARM64=fcc16f63186659d9722014b7e02d5fdd2d4e669cb8c0ab66365d7d3b8ba03509
-RUN set -eu; \
-    arch="${TARGETARCH:-amd64}"; \
-    case "$arch" in \
-      amd64) sum="$KUBECTL_SHA256_AMD64" ;; \
-      arm64) sum="$KUBECTL_SHA256_ARM64" ;; \
-      *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -q -O /tmp/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"; \
-    echo "${sum}  /tmp/kubectl" | sha256sum -c -; \
-    install -m 0755 /tmp/kubectl /usr/local/bin/kubectl; \
-    /usr/local/bin/kubectl version --client >/dev/null
+ARG KUBECTL_VERSION=v1.37.3
+ARG GO_X_NET_VERSION=v0.62.0
+ARG GO_X_TEXT_VERSION=v0.43.0
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+WORKDIR /src
+COPY <<'EOF' main.go
+// Same entry point as kubernetes/cmd/kubectl/kubectl.go.
+package main
+
+import (
+	"os"
+
+	"k8s.io/component-base/cli"
+	"k8s.io/component-base/logs"
+	"k8s.io/kubectl/pkg/cmd"
+	"k8s.io/kubectl/pkg/cmd/util"
+
+	// Import to initialize client auth plugins.
+	_ "k8s.io/client-go/plugin/pkg/client/auth"
+)
+
+func main() {
+	logs.GlogSetter(cmd.GetLogVerbosity(os.Args)) // nolint:errcheck
+	command := cmd.NewDefaultKubectlCommand()
+	if err := cli.RunNoErrOutput(command); err != nil {
+		util.CheckErr(err)
+	}
+}
+EOF
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    set -eu; \
+    staging="v0.${KUBECTL_VERSION#v1.}"; \
+    minor="${KUBECTL_VERSION#v1.}"; minor="${minor%%.*}"; \
+    go mod init platform.local/kubectl; \
+    go get "k8s.io/kubectl@${staging}" "k8s.io/client-go@${staging}" \
+           "k8s.io/component-base@${staging}" \
+           "golang.org/x/net@${GO_X_NET_VERSION}" "golang.org/x/text@${GO_X_TEXT_VERSION}"; \
+    go mod tidy; \
+    for m in "k8s.io/kubectl ${staging}" "golang.org/x/net ${GO_X_NET_VERSION}" "golang.org/x/text ${GO_X_TEXT_VERSION}"; do \
+      got="$(go list -m ${m%% *})"; \
+      [ "$got" = "$m" ] || { echo "expected $m, resolved $got" >&2; exit 1; }; \
+    done; \
+    ld="-s -w"; \
+    for p in k8s.io/client-go/pkg/version k8s.io/component-base/version; do \
+      ld="$ld -X $p.gitVersion=${KUBECTL_VERSION} -X $p.gitMajor=1 -X $p.gitMinor=${minor} -X $p.gitTreeState=clean"; \
+    done; \
+    GOOS=linux GOARCH="${TARGETARCH:-amd64}" go build -trimpath -ldflags "$ld" -o /out/kubectl .; \
+    if [ "${TARGETARCH:-amd64}" = "$(go env GOHOSTARCH)" ]; then /out/kubectl version --client; fi
 
 # ── runtime: non-root, compiled output + prod deps only ─────────────────────
-FROM node:22.23.4-alpine3.24 AS runtime
+FROM node:22.23.5-alpine3.24 AS runtime
 ENV NODE_ENV=production
 # Apply Alpine security fixes released after the base image was built, and
 # drop npm/npx/corepack: the runtime only runs `node` (server and migrate
@@ -65,7 +106,7 @@ RUN apk upgrade --no-cache \
   && apk add --no-cache postgresql18-client \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
             /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
-COPY --from=kubectl /usr/local/bin/kubectl /usr/local/bin/kubectl
+COPY --from=kubectl /out/kubectl /usr/local/bin/kubectl
 WORKDIR /app
 # Application files stay root-owned, i.e. read-only for the app user.
 COPY package.json ./

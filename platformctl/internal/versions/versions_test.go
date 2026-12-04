@@ -144,9 +144,11 @@ func TestAPIKubectlMatchesK3sMinor(t *testing.T) {
 	if !strings.HasPrefix(K3sVersion, m[1]+".") {
 		t.Fatalf("API kubectl %s does not match k3s %s minor", m[1], K3sVersion)
 	}
-	for _, arch := range []string{"AMD64", "ARM64"} {
-		if !regexp.MustCompile(`(?m)^ARG KUBECTL_SHA256_` + arch + `=[0-9a-f]{64}\s*$`).Match(data) {
-			t.Errorf("platform/api/Dockerfile must pin a sha256 for kubectl %s", arch)
+	// kubectl is built from source with sum.golang.org-verified modules; the
+	// Go dependency pins must stay exact versions.
+	for _, arg := range []string{"GO_X_NET_VERSION", "GO_X_TEXT_VERSION"} {
+		if !regexp.MustCompile(`(?m)^ARG ` + arg + `=v\d+\.\d+\.\d+\s*$`).Match(data) {
+			t.Errorf("platform/api/Dockerfile must pin ARG %s=vX.Y.Z", arg)
 		}
 	}
 }
