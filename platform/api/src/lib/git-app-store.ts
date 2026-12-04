@@ -109,6 +109,13 @@ export function publicAppView(row: GitProviderApp | null) {
   };
 }
 
+/**
+ * Shown next to the install link. GitHub documents no install-URL parameter that preselects
+ * "Only select repositories" or specific repositories (only `state`), so least access is a choice
+ * the person makes on GitHub's page.
+ */
+export const GITHUB_INSTALL_GUIDANCE = "On GitHub, choose 'Only select repositories' and pick the repositories Cairn should deploy.";
+
 export function githubInstallUrl(slug: string): string {
   return `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
 }

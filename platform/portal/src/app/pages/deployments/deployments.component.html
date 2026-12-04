@@ -76,11 +76,15 @@
               <td>
                 <span class="status"
                   [class.status-ok]="d.status === 'active' || d.status === 'deployed'"
-                  [class.status-warn]="d.status === 'pending' || d.status === 'building'"
-                  [class.status-down]="d.status === 'failed'">{{ d.status | titlecase }}</span>
+                  [class.status-warn]="(d.status === 'pending' || d.status === 'building') && !neverRan(d)"
+                  [class.status-down]="d.status === 'failed'">{{ neverRan(d) ? 'Skipped' : (d.status | titlecase) }}</span>
               </td>
               <td class="muted dp-nowrap">{{ d.createdAt | date:'short' }}</td>
-              <td class="dp-right"><button type="button" class="btn btn-sm btn-ghost" (click)="restart(d.id)">Restart</button></td>
+              <td class="dp-right">
+                @if (!neverRan(d)) {
+                  <button type="button" class="btn btn-sm btn-ghost" (click)="restart(d.id)">Restart</button>
+                }
+              </td>
             </tr>
           }
         </tbody>

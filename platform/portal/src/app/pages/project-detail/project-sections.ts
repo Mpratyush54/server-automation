@@ -120,6 +120,17 @@ export function deploymentStatus(status: string | null | undefined): StatusView 
   }
 }
 
+/**
+ * True for a deployment record that never ran (no rollout, so no real image): rows the API marked
+ * `neverRan`, and Pending rows older webhook handlers created with no environment. Rollback and
+ * Restart are hidden for these.
+ */
+export function deploymentNeverRan(dep: any): boolean {
+  if (!dep || dep.deployedAt) return false;
+  if (dep.metadata?.neverRan === true) return true;
+  return String(dep.status ?? '').toLowerCase() === 'pending' && !dep.environmentId && !dep.metadata;
+}
+
 /** True for a deployment that is currently serving (the API's `deployed`, or legacy `active`). */
 export function isLive(dep: any): boolean {
   const s = String(dep?.status ?? '').toLowerCase();

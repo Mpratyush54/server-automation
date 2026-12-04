@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
+import { deploymentNeverRan } from '../project-detail/project-sections';
 
 @Component({
   selector: 'app-deployments',
@@ -23,6 +24,9 @@ export class DeploymentsComponent implements OnInit {
   private toast = inject(ToastService);
 
   constructor(private api: ApiService) {}
+
+  /** A record that never ran has nothing to restart. */
+  neverRan(d: any): boolean { return deploymentNeverRan(d); }
 
   async ngOnInit() {
     try {

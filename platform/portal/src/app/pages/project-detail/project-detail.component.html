@@ -197,7 +197,11 @@
                 <tr>
                   <td>
                     {{ dep.version }}
-                    <span class="cell-sub">Image <span class="mono">{{ dep.imageTag }}</span></span>
+                    @if (depNeverRan(dep)) {
+                      <span class="cell-sub">No build ran for this push</span>
+                    } @else {
+                      <span class="cell-sub">Image <span class="mono">{{ dep.imageTag }}</span></span>
+                    }
                   </td>
                   <td>
                     <span class="mono">{{ dep.branch }}</span>
@@ -207,7 +211,7 @@
                     }
                   </td>
                   <td>
-                    <span [class]="statusClass(depStatus(dep.status).tone)">{{ depStatus(dep.status).label }}</span>
+                    <span [class]="statusClass(depRowStatus(dep).tone)">{{ depRowStatus(dep).label }}</span>
                     @for (warning of dep.metadata?.namespaceWarnings; track $index) {
                       <span class="cell-sub warn">{{ warning }}</span>
                     }
@@ -218,11 +222,13 @@
                   <td class="secondary">{{ (dep.deployedAt || dep.createdAt) | date:'short' }}</td>
                   <td>
                     <div class="actions">
-                      @if (role !== 'developer') {
-                        <button type="button" class="btn btn-sm" (click)="rollback(dep.id)">Rollback</button>
-                      }
-                      @if (role === 'devops' || role === 'admin') {
-                        <button type="button" class="btn btn-sm" (click)="restartDeploy(dep.id)">Restart</button>
+                      @if (!depNeverRan(dep)) {
+                        @if (role !== 'developer') {
+                          <button type="button" class="btn btn-sm" (click)="rollback(dep.id)">Rollback</button>
+                        }
+                        @if (role === 'devops' || role === 'admin') {
+                          <button type="button" class="btn btn-sm" (click)="restartDeploy(dep.id)">Restart</button>
+                        }
                       }
                     </div>
                   </td>
