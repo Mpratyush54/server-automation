@@ -52,6 +52,18 @@ describe('authGuard', () => {
     expect(router.serializeUrl(result as UrlTree)).toBe('/dashboard');
   });
 
+  it('leaves a GitHub App Manifest ?code=&state= for the settings page and keeps the session', async () => {
+    auth.isAuthenticated.and.returnValue(true);
+    auth.mfaEnrollmentRequired.and.returnValue(false);
+    auth.loadProfile.and.resolveTo(true);
+    const result = await run('/settings?code=gh-manifest-code&state=s1');
+    expect(auth.exchangeLoginCode).not.toHaveBeenCalled();
+    expect(auth.clearSession).not.toHaveBeenCalled();
+    expect(window.location.search).toContain('code=gh-manifest-code');
+    expect(window.location.search).toContain('state=s1');
+    expect(result).toBeTrue();
+  });
+
   it('sends the user to login when the code exchange fails', async () => {
     auth.exchangeLoginCode.and.resolveTo(false);
     const result = await run('/dashboard?code=stale');
