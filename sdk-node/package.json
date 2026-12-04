@@ -1,9 +1,24 @@
 {
   "name": "@mpratyush54/sdk-node",
-  "version": "1.0.1",
+  "version": "2.8.0",
   "description": "Platform Node.js SDK - Auto-registration, metrics, logging, config, storage, DB connections",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./esm/index.d.mts",
+        "default": "./esm/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./dist/*.js": "./dist/*.js",
+    "./dist/*": "./dist/*.js",
+    "./package.json": "./package.json"
+  },
   "author": "Platform Team",
   "repository": {
     "type": "git",
@@ -21,6 +36,7 @@
     "test:unit": "jest --forceExit --detectOpenHandles --testPathPatterns=tests/unit",
     "test:integration": "jest --forceExit --detectOpenHandles --testPathPatterns=tests/integration",
     "test:coverage": "jest --coverage --forceExit --detectOpenHandles",
+    "test:esm": "npm run build && node tests/esm/package-shape.mjs",
     "test:telemetry-smoke": "node --experimental-vm-modules tests/telemetry-smoke.cjs"
   },
   "dependencies": {
@@ -40,7 +56,8 @@
     "typescript": "^5.3.0"
   },
   "files": [
-    "dist"
+    "dist",
+    "esm"
   ],
   "license": "SEE LICENSE IN LICENSE",
   "peerDependencies": {
