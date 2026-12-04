@@ -75,6 +75,7 @@ function makeDeps() {
     backupDatabase: rec('backup', (_p: string, db: ProjectDatabase) => ({ key: `${db.kind}:${db.environment}:${db.name}`, kind: db.kind, environment: db.environment, name: db.name, backupId: `b-${db.kind}`, status: 'completed', fileId: `backups/${db.kind}`, providerType: 'minio', sizeBytes: 10 })),
     dropDatabase: rec('drop', undefined),
     removeArgoApplications: rec('argo', {}),
+    removeRepoCredential: jest.fn(async () => 'absent'),
     removeNamespaces: rec('namespaces', {}),
     removeLegacyPreviews: rec('previews', 0),
     removeRegistryImages: rec('images', 0),
@@ -177,6 +178,7 @@ describe('delete', () => {
     // Backups strictly before anything is removed.
     expect(calls.findIndex((c) => c.startsWith('argo'))).toBeGreaterThan(calls.lastIndexOf('backup:redis'));
     expect(deps.removeNamespaces).toHaveBeenCalledWith(id, expect.arrayContaining(oldNamespaces));
+    expect(deps.removeRepoCredential).toHaveBeenCalledWith(id);
 
     const project = (await repo('Project').findOne({ where: { id } }))!;
     expect(project.isActive).toBe(false);

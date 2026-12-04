@@ -12,6 +12,7 @@ import { githubWebhookSecrets, handleInstallationWebhook, verifyHubSignature } f
 import { gitlabWebhookSecrets, verifyGitlabTokenAgainst } from '../lib/gitlab-app';
 import { claimWebhookDelivery, releaseWebhookDelivery, webhookDeliveryId, WebhookProvider } from '../lib/webhook-dedupe';
 import { repositoryKey } from '../lib/repository-binding';
+import { requestAllRepoCredentialsSync } from '../lib/argocd-repo-creds';
 
 /** The active project linked to a repository; the key is unique across active projects. */
 async function projectForRepository(url: unknown): Promise<Project | null> {
@@ -86,6 +87,8 @@ router.post('/webhooks/github', async (req: Request, res: Response) => {
     // GitHub App installation lifecycle (#35): keep installations -> repositories in sync.
     if (event === 'installation' || event === 'installation_repositories') {
       const result = await handleInstallationWebhook(event, payload);
+      // Argo CD repository credentials follow the installation's repositories.
+      if (result.handled) requestAllRepoCredentialsSync();
       return res.json({ success: true, ...result });
     }
 

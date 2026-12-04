@@ -1,5 +1,29 @@
-jest.mock('@kubernetes/client-node', () => ({ KubeConfig: jest.fn(), CustomObjectsApi: jest.fn() }));
-import { mapArgoStatus, actOnArgoApp } from '../../src/lib/argocd';
+jest.mock('@kubernetes/client-node', () => ({
+  KubeConfig: jest.fn(),
+  CustomObjectsApi: jest.fn(),
+  PatchStrategy: { MergePatch: 'application/merge-patch+json', JsonPatch: 'application/json-patch+json' },
+  setHeaderOptions: (key: string, value: string) => ({ headers: { [key]: value } }),
+}));
+import { mapArgoStatus, actOnArgoApp, triggerArgoSync } from '../../src/lib/argocd';
+
+it('triggers a sync as a merge patch: object body with the merge-patch content type', async () => {
+  const client: any = { patchNamespacedCustomObject: jest.fn().mockResolvedValue({}) };
+  await triggerArgoSync(client, 'workora-production', 'abc123');
+  expect(client.patchNamespacedCustomObject).toHaveBeenCalledTimes(1);
+  const [params, options] = client.patchNamespacedCustomObject.mock.calls[0];
+  expect(params).toMatchObject({ group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd', plural: 'applications', name: 'workora-production' });
+  // A JSON object, never a JSON Patch array (that would need application/json-patch+json).
+  expect(Array.isArray(params.body)).toBe(false);
+  expect(params.body).toEqual({
+    operation: { initiatedBy: { username: 'platform-ui' }, sync: { revision: 'abc123', syncStrategy: { apply: { force: false } } } },
+  });
+  expect(options).toEqual({ headers: { 'Content-Type': 'application/merge-patch+json' } });
+});
+it('defaults the sync revision to HEAD', async () => {
+  const client: any = { patchNamespacedCustomObject: jest.fn().mockResolvedValue({}) };
+  await triggerArgoSync(client, 'demo-dev', '');
+  expect(client.patchNamespacedCustomObject.mock.calls[0][0].body.operation.sync.revision).toBe('HEAD');
+});
 
 it('preserves Argo conditions and operation errors verbatim, revision and resource totals', () => {
   const conditions = [{ type: 'ComparisonError', message: 'path not found: k8s\ncheck repo' }];

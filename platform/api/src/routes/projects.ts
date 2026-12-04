@@ -26,6 +26,7 @@ import * as k8s from '@kubernetes/client-node';
 import { v4 as uuidv4 } from 'uuid';
 import { loadKubeConfig } from '../lib/kube-config';
 import { requestTelemetryOriginsSync } from '../lib/telemetry-origins';
+import { argoRepoUrl, requestRepoCredentialSync } from '../lib/argocd-repo-creds';
 import { RepositoryInUseError, isRepositoryConflict, repositoryKey, setProjectRepository } from '../lib/repository-binding';
 import { IsNull, Not } from 'typeorm';
 
@@ -146,6 +147,8 @@ router.post('/projects', expressAuthenticate, expressRequireRole([UserRole.ADMIN
       relations: ['environments', 'deployments'],
     });
     requestTelemetryOriginsSync(); // environment hosts are browser origins
+    // Argo CD needs the GitHub App credential to clone a private repository.
+    if (argoRepoUrl(saved.repositoryUrl)) requestRepoCredentialSync(saved);
     return res.status(201).json(withRelations || saved);
   } catch (err: any) {
     if (err instanceof RepositoryInUseError || isRepositoryConflict(err)) return res.status(409).json({ error: new RepositoryInUseError().message, code: 'repository_in_use' });
@@ -201,6 +204,7 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
     }
 
     if (body.gitRevision !== undefined) project.gitRevision = explicitRevision(body.gitRevision) || null;
+    const previousRepositoryUrl = project.repositoryUrl;
     if (body.repositoryUrl !== undefined) {
       if (body.repositoryUrl !== null && typeof body.repositoryUrl !== 'string') return res.status(400).json({ error: 'repositoryUrl must be a string' });
       if (repositoryKey(body.repositoryUrl) !== repositoryKey(project.repositoryUrl)) {
@@ -252,6 +256,10 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
     });
 
     requestTelemetryOriginsSync(); // the domain may have changed
+    // Linked, relinked or unlinked: add, move or remove the Argo CD repository credential.
+    if (updated.repositoryUrl !== previousRepositoryUrl && (argoRepoUrl(previousRepositoryUrl) || argoRepoUrl(updated.repositoryUrl))) {
+      requestRepoCredentialSync(updated);
+    }
     const fresh = await repo.findOne({ where: { id: updated.id }, relations: ['environments', 'deployments'] });
     return res.json(fresh || updated);
   } catch (err: any) {
