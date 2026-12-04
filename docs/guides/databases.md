@@ -21,6 +21,9 @@ await platform.init({
 
 const { rows } = await platform.db.postgres.query('SELECT 1 AS ok');
 await platform.db.redis.set('hello', 'world', 60); // expires after 60 seconds
+
+// The settings listed under "Where the credentials are" are readable once init() resolves:
+const mongoUri = platform.config('MONGO_URI');
 ```
 
 Python works the same way with `databases=["postgres", "mongo", "redis"]`. See the [Python quickstart](../getting-started/python-sdk-quickstart.md).

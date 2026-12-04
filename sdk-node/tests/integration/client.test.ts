@@ -107,6 +107,73 @@ describe('PlatformClient Integration', () => {
     });
   });
 
+  describe('database settings in config after init', () => {
+    const mongoCreds = { uri: 'mongodb://app_user:pw@mongo:27017/plat_shop_development', database: 'plat_shop_development', user: 'app_user', poolSize: 5 };
+
+    // The credentials request is what saves MONGO_URI/MONGO_DB on the server.
+    function serve(configAfterEnsure: Record<string, string>, creds: Record<string, any>) {
+      let ensured = false;
+      mockAxiosInstance.get.mockImplementation(async (url: string) => {
+        if (url === '/api/sdk/db-credentials') { ensured = true; return { data: creds }; }
+        if (url === '/api/sdk/config') return { data: ensured ? configAfterEnsure : {} };
+        return { data: {} };
+      });
+    }
+
+    it('reloads config after the databases are ensured', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: {} });
+      serve({ MONGO_URI: 'mongodb://from-config/db', MONGO_DB: 'db-from-config' }, { mongo: mongoCreds });
+
+      await client.init({ projectName: 'shop', platformUrl: 'http://localhost:3000', databases: ['mongo'] });
+
+      expect(client.config('MONGO_URI')).toBe('mongodb://from-config/db');
+      expect(client.config('MONGO_DB')).toBe('db-from-config');
+    });
+
+    it('serves the issued credentials when the config does not include them', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: {} });
+      serve({}, { mongo: mongoCreds });
+
+      await client.init({ projectName: 'shop', platformUrl: 'http://localhost:3000', databases: ['mongo'] });
+
+      expect(client.config('MONGO_URI')).toBe(mongoCreds.uri);
+      expect(client.config('MONGO_DB')).toBe('plat_shop_development');
+      expect(client.config('MONGO_USER')).toBe('app_user');
+    });
+
+    it('maps postgres and redis credentials and skips failed types', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: {} });
+      serve({}, {
+        postgres: { host: 'pg', port: 5432, user: 'pg_user', password: 'pg_pw', database: 'pg_db', poolSize: 10 },
+        mongo: { status: 'error', error: 'unavailable' },
+        redis: { host: 'redis', port: 6379, username: 'r_user', password: 'r_pw', keyPrefix: 'shop:', db: 0 },
+      });
+
+      await client.init({ projectName: 'shop', platformUrl: 'http://localhost:3000', databases: ['postgres', 'mongo', 'redis'] });
+
+      expect(client.config('POSTGRES_HOST')).toBe('pg');
+      expect(client.config('POSTGRES_PORT')).toBe('5432');
+      expect(client.config('POSTGRES_USER')).toBe('pg_user');
+      expect(client.config('POSTGRES_PASSWORD')).toBe('pg_pw');
+      expect(client.config('POSTGRES_DB')).toBe('pg_db');
+      expect(client.config('REDIS_HOST')).toBe('redis');
+      expect(client.config('REDIS_PORT')).toBe('6379');
+      expect(client.config('REDIS_USERNAME')).toBe('r_user');
+      expect(client.config('REDIS_KEY_PREFIX')).toBe('shop:');
+      expect(client.config('MONGO_URI')).toBeNull();
+    });
+
+    it('does not reload config when no databases are requested', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: {} });
+      mockAxiosInstance.get.mockResolvedValue({ data: {} });
+
+      await client.init({ projectName: 'shop', platformUrl: 'http://localhost:3000' });
+
+      const configCalls = mockAxiosInstance.get.mock.calls.filter((c: any[]) => c[0] === '/api/sdk/config');
+      expect(configCalls).toHaveLength(1);
+    });
+  });
+
   describe('config', () => {
     it('should delegate to configClient', async () => {
       mockAxiosInstance.post.mockResolvedValue({ data: {} });
