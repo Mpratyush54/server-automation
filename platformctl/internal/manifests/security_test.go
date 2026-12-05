@@ -31,6 +31,8 @@ func TestAPIRBACIsDedicatedAndResourceScoped(t *testing.T) {
 		// ServiceAccount may only gain or lose the cairn-registry pull secret.
 		"object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque'", "size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data",
 		"name: platform-project-serviceaccounts", "object.metadata.name == 'default'", "s.name != 'cairn-registry'",
+		// Registry aliases: unnamed secret update/delete only for Secrets the API labeled as its copies.
+		"operations: [\"CREATE\", \"UPDATE\", \"DELETE\"]", "oldObject.metadata.labels['platform.io/registry-alias'] == 'true'", "The platform API may only replace registry aliases it created",
 		// Project deletion: namespace and Argo CD Application deletes are confined by admission.
 		"name: platform-project-namespace-delete", "operations: [\"DELETE\"]", "name: platform-argocd-application-delete", "['platform', 'platform-sdk']",
 		// Argo CD repository credentials: argocd Secret writes are confined to cairn-repo-* repository Secrets.
@@ -206,6 +208,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`[""]`, `["secrets"]`, `["source-registry"]`, `["get", "update"]`},
 		{`[""]`, `["secrets"]`, "", `["create"]`},
 		{`[""]`, `["secrets"]`, `["cairn-sdk","cairn-registry"]`, `["get", "update", "delete"]`}, // environment secrets (admission-guarded)
+		{`[""]`, `["secrets"]`, "", `["update", "delete"]`},                                      // registry aliases (admission-guarded: labeled copies only)
 		{`[""]`, `["serviceaccounts"]`, `["default"]`, `["get", "update"]`},                      // cairn-registry imagePullSecrets (admission-guarded)
 	})
 	if strings.Contains(manifest, "kind: ClusterRoleBinding\nmetadata:\n  name: platform-namespace-baseline") {

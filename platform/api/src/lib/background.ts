@@ -18,6 +18,7 @@ import { startErrorRetention } from './error-retention';
 import { startLokiRetentionReconcile } from './loki-retention';
 import { startHeatmapRetention } from './heatmap-jobs';
 import { startUsageCollector } from './usage-collector';
+import { startEnvironmentBaselineReconcile } from './environment-baselines';
 
 /**
  * Background work inventory (every timer/loop in platform/api/src):
@@ -41,6 +42,7 @@ import { startUsageCollector } from './usage-collector';
  * | loki-retention-reconcile | leader loop (full profile) | 10 min: per-project logs retention -> Loki runtime overrides (#47) |
  * | heatmaps-retention | leader loop             | hourly (heatmaps)            |
  * | usage-collector | leader loop              | 6 h: Prometheus daily rollups + quota alerts (#57) |
+ * | namespace-baseline-reconcile | leader loop | 30 min (1 min after gain): baseline + env Secrets for environments missing them |
  *
  * Any leader-loop job can instead run as a Kubernetes CronJob
  * (`node dist/jobs/<name>.js`) by listing it in JOBS_EXTERNAL.
@@ -101,6 +103,8 @@ export function startBackgroundWork(): void {
   });
   startHeatmapRetention(); // heatmaps: prune aggregates past #47 `heatmaps` retention
   startUsageCollector(); // usage metering (#57): daily PromQL rollups + quota alerts
+  // Environments whose namespace baseline is missing (never deployed, or failed): apply it.
+  startEnvironmentBaselineReconcile();
 
   leadership.start();
   installReleaseOnShutdown();

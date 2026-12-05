@@ -3,6 +3,7 @@
  *
  *   GET    /projects/:projectId/registry-credential         host + username, never the token
  *   PUT    /projects/:projectId/registry-credential         store (encrypted) and write cairn-registry
+ *                                                          (+ extraSecretNames) into every environment now
  *   DELETE /projects/:projectId/registry-credential         remove the row, the Secrets and SA entries
  *   GET    /projects/:projectId/environments/:environmentId/sdk-secret         managed token metadata
  *   POST   /projects/:projectId/environments/:environmentId/sdk-secret/rotate  revoke + mint + write
@@ -21,19 +22,51 @@ import { UserRole } from '../entities/User';
 import { requireProjectAccess } from '../lib/project-access';
 import {
   SDK_SECRET_NAME,
+  type AliasOutcome,
   deleteRegistryCredential,
   findManagedSdkToken,
   publicRegistryView,
   rotateEnvironmentSdkSecret,
   saveRegistryCredential,
+  storedAliases,
   syncProjectRegistrySecrets,
   validateRegistryInput,
 } from '../lib/env-secrets';
+import { ensureProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit } from '../middleware/auth';
 
 const router = Router();
 const writers = expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Write the registry Secrets into every environment namespace now. An environment whose namespace
+ * cannot be written yet (`not-deployed`: no baseline, so no RoleBinding for the API) gets its
+ * baseline applied, which writes its environment Secrets, and is reported with that outcome.
+ */
+async function syncEverywhere(projectId: string, removeAliases: string[] = []) {
+  const aliasIssues: Record<string, Record<string, AliasOutcome>> = {};
+  const environments = await syncProjectRegistrySecrets(projectId, undefined, removeAliases, aliasIssues);
+  const pending = Object.keys(environments).filter((e) => environments[e] === 'not-deployed');
+  if (pending.length) {
+    for (const r of await ensureProjectEnvironmentBaselines(projectId, undefined, pending)) {
+      if (r.baseline === 'applied' && r.secrets?.registry) environments[r.environment] = r.secrets.registry;
+    }
+  }
+  return { environments, aliasIssues };
+}
+
+function aliasWarnings(issues: Record<string, Record<string, AliasOutcome>>): string[] {
+  const out: string[] = [];
+  for (const [env, names] of Object.entries(issues)) {
+    for (const [name, outcome] of Object.entries(names)) {
+      out.push(outcome === 'conflict'
+        ? `${env}: a Secret named ${name} already exists and was not created by Cairn, so it was left as it is.`
+        : `${env}: the Secret ${name} was not created by Cairn, so it was not deleted.`);
+    }
+  }
+  return out;
+}
 
 async function access(req: Request, res: Response): Promise<boolean> {
   if (!UUID_RE.test(req.params.projectId)) {
@@ -64,13 +97,17 @@ router.put('/projects/:projectId/registry-credential', expressAuthenticate, writ
     const input = validateRegistryInput(req.body);
     if (input.ok === false) return res.status(400).json({ error: input.error });
     const authReq = req as AuthenticatedRequest;
+    const before = await (await getDb()).getRepository(ProjectRegistryCredential).findOne({ where: { projectId: req.params.projectId } });
     const row = await saveRegistryCredential(req.params.projectId, input.value, authReq.user?.id ?? null);
-    const environments = await syncProjectRegistrySecrets(req.params.projectId);
+    const kept = new Set(storedAliases(row));
+    const removed = storedAliases(before).filter((n) => !kept.has(n));
+    const { environments, aliasIssues } = await syncEverywhere(req.params.projectId, removed);
     await logAudit({
       userId: authReq.user?.id, action: 'registry_credential.saved', targetType: 'Project', targetId: req.params.projectId,
-      metadata: { registryHost: row.registryHost }, ip: req.ip,
+      metadata: { registryHost: row.registryHost, extraSecretNames: storedAliases(row) }, ip: req.ip,
     });
-    return res.json({ ...publicRegistryView(row), environments });
+    const warnings = aliasWarnings(aliasIssues);
+    return res.json({ ...publicRegistryView(row), environments, ...(warnings.length ? { warnings } : {}) });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Could not save the registry credential' });
   }
@@ -79,10 +116,11 @@ router.put('/projects/:projectId/registry-credential', expressAuthenticate, writ
 router.delete('/projects/:projectId/registry-credential', expressAuthenticate, writers, async (req: Request, res: Response) => {
   try {
     if (!(await access(req, res))) return;
+    const before = await (await getDb()).getRepository(ProjectRegistryCredential).findOne({ where: { projectId: req.params.projectId } });
     const removed = await deleteRegistryCredential(req.params.projectId);
     if (!removed) return res.status(404).json({ error: 'No registry credential is stored for this project' });
-    // No credential any more: every namespace's cairn-registry Secret and SA entry go away.
-    const environments = await syncProjectRegistrySecrets(req.params.projectId);
+    // No credential any more: every namespace's cairn-registry Secret, its extra names and the SA entry go away.
+    const environments = await syncProjectRegistrySecrets(req.params.projectId, undefined, storedAliases(before));
     const authReq = req as AuthenticatedRequest;
     await logAudit({ userId: authReq.user?.id, action: 'registry_credential.deleted', targetType: 'Project', targetId: req.params.projectId, ip: req.ip });
     return res.json({ configured: false, environments });

@@ -9,6 +9,10 @@ const mockAccess = jest.fn();
 jest.mock('../../../src/lib/project-access', () => ({
   requireProjectAccess: (...a: any[]) => mockAccess(...a),
 }));
+const mockEnsureBaselines = jest.fn(async (..._a: any[]): Promise<any[]> => []);
+jest.mock('../../../src/lib/environment-baselines', () => ({
+  ensureProjectEnvironmentBaselines: (...a: any[]) => mockEnsureBaselines(...a),
+}));
 
 import { MemoryRepo } from '../../helpers/memory-repo';
 
@@ -147,6 +151,36 @@ describe('registry credential', () => {
     expect(sas.get(`${NS}/default`).imagePullSecrets).toEqual([]);
     expect((await request(app).delete(credUrl).set(as(devopsToken))).status).toBe(404);
     expect((await request(app).get(credUrl).set(as(devopsToken))).body).toMatchObject({ configured: false });
+  });
+
+  it('writes extra names right away, deletes a dropped one, and returns the list', async () => {
+    const res = await request(app).put(credUrl).set(as(devopsToken)).send({ username: 'octo', token: TOKEN, extraSecretNames: ['ghcr-pull', 'regcred'] });
+    expect(res.status).toBe(200);
+    expect(res.body.extraSecretNames).toEqual(['ghcr-pull', 'regcred']);
+    expect(secrets.get(`${NS}/ghcr-pull`).metadata.labels['platform.io/registry-alias']).toBe('true');
+    expect(secrets.has(`${NS}/regcred`)).toBe(true);
+    const next = await request(app).put(credUrl).set(as(devopsToken)).send({ username: 'octo', token: TOKEN, extraSecretNames: 'ghcr-pull' });
+    expect(next.body.extraSecretNames).toEqual(['ghcr-pull']);
+    expect(secrets.has(`${NS}/regcred`)).toBe(false);
+    expect(secrets.has(`${NS}/ghcr-pull`)).toBe(true);
+    expect((await request(app).put(credUrl).set(as(devopsToken)).send({ username: 'octo', token: TOKEN, extraSecretNames: ['cairn-sdk'] })).status).toBe(400);
+    await request(app).delete(credUrl).set(as(devopsToken));
+    expect(secrets.has(`${NS}/ghcr-pull`)).toBe(false);
+  });
+
+  it('applies the baseline of an environment whose namespace cannot be written yet, then reports its outcome', async () => {
+    const STAGING_NS = 'shop-staging-0123456789abcdef';
+    repo('Environment').rows.push({ id: 'env-staging', projectId: PROJECT, name: 'staging', namespace: STAGING_NS, isActive: true });
+    fake.readNamespacedSecret.mockImplementation(async ({ name, namespace }: any) => {
+      if (namespace === STAGING_NS) throw Object.assign(new Error('forbidden'), { code: 403 });
+      const s = secrets.get(`${namespace}/${name}`); if (!s) throw notFound(); return s;
+    });
+    mockEnsureBaselines.mockResolvedValueOnce([{ environment: 'staging', namespace: STAGING_NS, baseline: 'applied', secrets: { registry: 'created', warnings: [] } }]);
+    const res = await request(app).put(credUrl).set(as(devopsToken)).send({ username: 'octo', token: TOKEN });
+    expect(res.status).toBe(200);
+    expect(mockEnsureBaselines).toHaveBeenCalledWith(PROJECT, undefined, ['staging']);
+    expect(res.body.environments).toEqual({ development: 'created', staging: 'created' });
+    fake.readNamespacedSecret.mockImplementation(async ({ name, namespace }: any) => { const s = secrets.get(`${namespace}/${name}`); if (!s) throw notFound(); return s; });
   });
 
   it('rejects a malformed project id', async () => {
