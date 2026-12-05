@@ -101,6 +101,7 @@ export const routes: Routes = [
   { path: 'preview-urls', loadComponent: () => import('./pages/preview-urls/preview-urls.component').then(m => m.PreviewUrlsComponent), canActivate: [authGuard] },
   { path: 'clickup', loadComponent: () => import('./pages/clickup/clickup.component').then(m => m.ClickupComponent), canActivate: [authGuard] },
   { path: 'infrastructure', loadComponent: () => import('./pages/infrastructure/infrastructure.component').then(m => m.InfrastructureComponent), canActivate: [authGuard] },
+  { path: 'ai-agents', loadComponent: () => import('./pages/ai-agents/ai-agents.component').then(m => m.AiAgentsComponent), canActivate: [authGuard], title: 'AI agents (MCP) · Cairn' },
   { path: 'audit-logs', loadComponent: () => import('./pages/audit-logs/audit-logs.component').then(m => m.AuditLogsComponent), canActivate: [authGuard] },
   { path: 'users', loadComponent: () => import('./pages/users/users.component').then(m => m.UsersComponent), canActivate: [authGuard] },
   { path: 'playground', loadComponent: () => import('./pages/playground/playground.component').then(m => m.PlaygroundComponent), canActivate: [authGuard] },

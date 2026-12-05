@@ -1,0 +1,150 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">AI agents (MCP)</h1>
+    <p class="page-subtitle">Let an AI assistant read your apps and ask for changes. You approve every change.</p>
+  </div>
+  <a class="btn btn-sm" [href]="docsUrl" target="_blank" rel="noopener">Setup guide</a>
+</div>
+
+<div class="stack">
+  <section class="card" aria-labelledby="ag-what-title" data-testid="ai-agents-what">
+    <h2 id="ag-what-title" class="sr-only">What an agent can do</h2>
+    <ul class="ag-what">
+      <li>
+        <strong>Read</strong>
+        <span>Projects, logs, pods, deployments and the audit log.</span>
+      </li>
+      <li>
+        <strong>Ask for changes</strong>
+        <span>Deploy, roll back, set variables and secrets, change scaling. Each one waits for approval here.</span>
+      </li>
+      <li>
+        <strong>Run safe commands</strong>
+        <span>Allowlisted cluster commands. Risky ones wait for a person.</span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- Your own token -->
+  <section class="card card-flush" aria-labelledby="ag-token-title" data-testid="ai-agents-mine">
+    <div class="card-header">
+      <div class="pa-head">
+        <h2 id="ag-token-title">Your token</h2>
+        <p class="pa-sub">A token acts for you. The audit log shows each action as "agent <em>name</em> on behalf of {{ me.name || 'you' }}". Don't share it.</p>
+      </div>
+      @if (!showCreate) {
+        <button type="button" class="btn btn-sm btn-primary" (click)="openCreate()" data-testid="ai-agents-create">Create my token</button>
+      }
+    </div>
+
+    @if (createdToken) {
+      <div class="pa-body pa-created" data-testid="ai-agents-created">
+        <p><strong>Copy your token now.</strong> It is not shown again.</p>
+        <div class="pa-inline">
+          <code class="pa-secret mono" data-testid="ai-agents-created-token">{{ createdToken.token }}</code>
+          <button type="button" class="btn btn-sm btn-primary" (click)="copy(createdToken.token, 'Token')">Copy</button>
+          <button type="button" class="btn btn-sm btn-ghost" (click)="dismissCreated()">Done</button>
+        </div>
+        <p class="form-hint">The setup snippets below now include it.</p>
+      </div>
+    }
+
+    @if (showCreate) {
+      <form class="pa-body pa-form" (ngSubmit)="create()" data-testid="ai-agents-create-form">
+        <div class="form-group">
+          <label for="ag-name">Name</label>
+          <input id="ag-name" name="name" type="text" [(ngModel)]="newName" maxlength="200" placeholder="laptop-claude-code" required>
+          <p class="form-hint">Where you use it, so you recognise it later. It expires in 90 days.</p>
+        </div>
+        <fieldset class="pa-scopes">
+          <legend>Permissions</legend>
+          @for (s of scopeOptions; track s.id) {
+            <label class="checkbox">
+              <input type="checkbox" [name]="'scope-' + s.id" [(ngModel)]="s.checked">
+              <span>{{ s.label }} <span class="mono secondary pa-scope-id">{{ s.id }}</span></span>
+            </label>
+          }
+        </fieldset>
+        <p class="form-hint">Only permissions your role allows are listed. "Ask to ..." permissions still need approval for every change.</p>
+        @if (createError) { <p class="error" role="alert">{{ createError }}</p> }
+        <div class="pa-footer-row">
+          <button type="button" class="btn btn-sm btn-ghost" (click)="cancelCreate()">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary" [disabled]="creating" data-testid="ai-agents-create-submit">{{ creating ? 'Creating…' : 'Create token' }}</button>
+        </div>
+      </form>
+    }
+
+    @if (error) { <div class="pa-body"><p class="error" role="alert">{{ error }}</p></div> }
+    @if (loading && !tokens.length) {
+      <div class="pa-body"><p class="secondary">Loading…</p></div>
+    } @else if (!tokens.length) {
+      <div class="empty-state" data-testid="ai-agents-no-tokens">
+        <strong>No token yet</strong>
+        Create one, or sign in from your assistant with the connector URL below.
+      </div>
+    } @else {
+      <div class="table-scroll">
+        <table data-testid="ai-agents-tokens">
+          <thead>
+            <tr><th>Name</th><th>Status</th><th>Last used</th><th>Expires</th><th class="text-right"><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            @for (t of tokens; track t.id) {
+              <tr>
+                <td>{{ t.name }}<span class="cell-sub">{{ t.scopes.length }} permissions · acts for {{ me.name || 'you' }}</span></td>
+                <td>
+                  <span class="status" [class.status-ok]="state(t) === 'active'" [class.status-down]="state(t) !== 'active'">{{ state(t) }}</span>
+                </td>
+                <td class="pa-nowrap" data-testid="ai-agents-last-used">{{ t.lastUsedAt ? (t.lastUsedAt | date:'medium') : 'Never' }}</td>
+                <td class="pa-nowrap">{{ t.expiresAt ? (t.expiresAt | date:'mediumDate') : 'Never' }}</td>
+                <td class="text-right">
+                  @if (state(t) === 'active') {
+                    <button type="button" class="btn btn-sm btn-ghost" [disabled]="revokingId === t.id" (click)="revoke(t)">Revoke</button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <!-- Setup snippets -->
+  <section class="card card-flush" aria-labelledby="ag-setup-title" data-testid="ai-agents-setup">
+    <div class="card-header">
+      <div class="pa-head">
+        <h2 id="ag-setup-title">Set up your assistant</h2>
+        <p class="pa-sub">Connector URL: <span class="mono">{{ connectorUrl }}</span></p>
+      </div>
+      <button type="button" class="btn btn-sm" (click)="copy(connectorUrl, 'Connector URL')">Copy URL</button>
+    </div>
+    <div class="pa-body">
+      <div class="pa-tabs" role="tablist" aria-label="Assistant">
+        @for (c of clients; track c.id) {
+          <button type="button" role="tab" class="pa-tab" [id]="'ag-tab-' + c.id"
+            [attr.aria-selected]="activeClient === c.id" [class.pa-tab-active]="activeClient === c.id"
+            (click)="selectClient(c.id)" [attr.data-testid]="'ai-agents-tab-' + c.id">{{ c.label }}</button>
+        }
+      </div>
+      <div class="pa-tabpanel" role="tabpanel" [attr.aria-labelledby]="'ag-tab-' + guide.id">
+        <ol class="pa-steps">
+          @for (step of guide.steps; track $index) { <li>{{ step }}</li> }
+        </ol>
+        @if (guide.snippet) {
+          <div class="pa-snippet">
+            <div class="pa-snippet-head">
+              <span class="pa-label">{{ createdToken ? 'With your new token' : 'Replace plat_agent_YOUR_TOKEN with your token' }}</span>
+              <button type="button" class="btn btn-sm" (click)="copy(snippet(guide), 'Snippet')">Copy</button>
+            </div>
+            <pre class="pa-code mono" data-testid="ai-agents-snippet">{{ snippet(guide) }}</pre>
+          </div>
+        }
+      </div>
+      <p class="form-hint">Then ask your assistant to call <span class="mono">platform_whoami</span>. It should say it acts for {{ me.name || 'you' }}.</p>
+    </div>
+  </section>
+
+  <!-- Browser sign-in, connected assistants, platform tokens, approvals -->
+  <app-project-agents></app-project-agents>
+</div>

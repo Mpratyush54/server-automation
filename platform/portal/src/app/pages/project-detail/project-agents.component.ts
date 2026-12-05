@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, SimpleChanges, inject } from '@angular/core';
+import { Component, Input, OnChanges, OnInit, SimpleChanges, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -166,7 +166,7 @@ const EXTRA_SCOPES: Array<[string, string]> = [
   templateUrl: './project-agents.component.html',
   styleUrls: ['./project-section-shared.css', './project-agents.component.css'],
 })
-export class ProjectAgentsComponent implements OnChanges {
+export class ProjectAgentsComponent implements OnChanges, OnInit {
   private dialog = inject(DialogService);
   private toast = inject(ToastService);
 
@@ -227,6 +227,11 @@ export class ProjectAgentsComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['projectId']) this.load();
+  }
+
+  /** Used without a project (the top-level AI agents page): load once. */
+  ngOnInit(): void {
+    if (!this.projectId) this.load();
   }
 
   load(): void {
