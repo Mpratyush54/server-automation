@@ -18,6 +18,7 @@ const mockStart = jest.fn();
 const mockActive = jest.fn(async (): Promise<any> => null);
 const mockList = jest.fn(async (): Promise<any[]> => []);
 const mockRead = jest.fn(async (): Promise<any> => null);
+const mockEnabled = jest.fn(async (): Promise<boolean> => true);
 jest.mock('../../../src/lib/host-ops', () => {
   const actual = jest.requireActual('../../../src/lib/host-ops');
   return {
@@ -26,11 +27,12 @@ jest.mock('../../../src/lib/host-ops', () => {
     activeHostOp: () => mockActive(),
     listHostOps: () => mockList(),
     readHostOp: () => mockRead(),
+    hostOperationsEnabled: () => mockEnabled(),
   };
 });
 
 import router, { extractIdentity, parseBackupSettings, setConfigMapReaderForTests } from '../../../src/routes/backup-setup';
-import { HostOpBusyError, validateHostOpArgs } from '../../../src/lib/host-ops';
+import { HostOpBusyError, HostOpDisabledError, validateHostOpArgs } from '../../../src/lib/host-ops';
 
 const app = express();
 app.use(express.json(), router);
@@ -41,6 +43,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUser.role = 'admin';
   mockState.mfa = true;
+  mockEnabled.mockResolvedValue(true);
   configMaps = {};
   setConfigMapReaderForTests(async (name) => configMaps[name] ?? null);
   mockStart.mockImplementation(async (op: any) => ({ name: `platform-op-${op.kind}-x-0000`, kind: op.kind, state: 'pending', summary: op.summary }));
@@ -155,6 +158,51 @@ it('shows settings, destination and history', async () => {
   expect(res.body.settings).toMatchObject({ scheduleAt: '02:15', retention: { daily: 7 } });
   expect(res.body.storage.mode).toBe('external');
   expect(res.body.history).toHaveLength(1);
+  expect(res.body.hostOperations.enabled).toBe(true);
+});
+
+describe('with portal host operations off (the default)', () => {
+  beforeEach(() => { mockEnabled.mockResolvedValue(false); });
+
+  it('refuses every change with 403, the enable command and the server command, before step-up', async () => {
+    mockState.mfa = false; // not asked for: the action cannot run anyway
+    const cases: Array<[string, string, any, string]> = [
+      ['put', '/settings/backups/destination', { bucket: 'b-1', accessKey: 'AKIAEXAMPLE', secretKey: 'secret-value' }, 'sudo platformctl backup target set'],
+      ['post', '/settings/backups/key', {}, 'sudo platformctl backup init'],
+      ['post', '/settings/backups/key', { replace: true }, 'sudo platformctl backup init --replace'],
+      ['put', '/settings/backups/schedule', { time: '03:00' }, 'sudo platformctl backup schedule --at'],
+      ['put', '/settings/backups/schedule', { enabled: false }, 'sudo platformctl backup schedule --off'],
+      ['post', '/settings/backups/run', {}, 'sudo platformctl backup --all'],
+      ['post', '/settings/backups/restore-test', { identity: 'AGE-SECRET-KEY-1' + 'Q'.repeat(58) }, 'platformctl backup restore-test'],
+    ];
+    for (const [method, path, body, command] of cases) {
+      const res = await (request(app) as any)[method](path).send(body);
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ code: 'host_operations_disabled', enableCommand: 'sudo platformctl host-operations enable' });
+      expect(res.body.serverCommand).toContain(command);
+      expect(res.body.identity).toBeUndefined();
+    }
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it('still shows status, settings, history and the server commands', async () => {
+    configMaps['platform-backup-settings'] = { 'settings.json': settingsJson };
+    const res = await request(app).get('/settings/backups/setup');
+    expect(res.status).toBe(200);
+    expect(res.body.hostOperations).toEqual({ enabled: false, enableCommand: 'sudo platformctl host-operations enable' });
+    expect(res.body.settings.scheduleAt).toBe('02:15');
+    expect(res.body.serverCommands.run).toBe('sudo platformctl backup --all');
+  });
+
+  it('answers 403 when turned off between the check and the start', async () => {
+    mockEnabled.mockResolvedValue(true);
+    mockStart.mockRejectedValueOnce(new HostOpDisabledError());
+    const res = await request(app).post('/settings/backups/run');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('host_operations_disabled');
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
 });
 
 it('parses settings and identities defensively', () => {

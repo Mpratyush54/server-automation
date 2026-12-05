@@ -32,6 +32,11 @@ export function setupStep(setup: any): 'destination' | 'key' | 'schedule' | 'don
   return 'done';
 }
 
+/** True when the API says portal host operations are off (the default until enabled on the server). */
+export function hostOpsOff(setup: any): boolean {
+  return !!setup && setup.hostOperations?.enabled !== true;
+}
+
 /**
  * Backups from the portal (#6). Each change runs platformctl on the server (the same command as
  * over SSH) and shows its progress and log here. Admins only; changes ask for a second factor.
@@ -49,6 +54,9 @@ export function setupStep(setup: any): 'destination' | 'key' | 'schedule' | 'don
   </div>
   @if (loadError) { <p class="st-body st-msg st-err" role="alert">{{ loadError }}</p> }
   @if (!isAdmin) { <p class="st-body st-note">Only admins can change backups.</p> }
+  @if (isAdmin && off) {
+    <p class="st-body st-note" data-testid="host-ops-off">Portal actions on the server are off. Run the commands below on the server, or turn portal actions on there with <code>{{ setup.hostOperations?.enableCommand || 'sudo platformctl host-operations enable' }}</code>.</p>
+  }
 
   <div class="st-rows">
     <!-- 1. Destination -->
@@ -60,8 +68,12 @@ export function setupStep(setup: any): 'destination' | 'key' | 'schedule' | 'don
       <div class="st-field">
         @if (setup?.storage?.mode === 'external' && !editDestination) {
           <span><span class="mono">{{ setup.storage.target.bucket }}{{ setup.storage.target.prefix ? '/' + setup.storage.target.prefix : '' }}</span> on {{ setup.storage.target.endpointHost }}</span>
-          @if (isAdmin) { <button type="button" class="btn btn-sm st-fit" (click)="editDestination = true">Change</button> }
-        } @else if (isAdmin) {
+          @if (canAct) { <button type="button" class="btn btn-sm st-fit" (click)="editDestination = true">Change</button> }
+          @if (isAdmin && off) { <pre class="st-pre mono">{{ cmd('destination') }}</pre> }
+        } @else if (isAdmin && off) {
+          <pre class="st-pre mono">{{ cmd('destination') }}</pre>
+          <span class="form-hint">platformctl asks for the access key and secret, and tests the bucket before saving.</span>
+        } @else if (canAct) {
           <input id="bk-endpoint" [(ngModel)]="dest.endpoint" placeholder="Endpoint URL (empty for AWS S3)" autocomplete="off" aria-label="Endpoint URL">
           <input id="bk-bucket" [(ngModel)]="dest.bucket" placeholder="Bucket" autocomplete="off">
           <div class="st-field-inline">
@@ -98,8 +110,12 @@ export function setupStep(setup: any): 'destination' | 'key' | 'schedule' | 'don
           </div>
         } @else if (setup?.settings?.recipient) {
           <span class="mono st-wrap">{{ setup.settings.recipient }}</span>
-          @if (isAdmin) { <button type="button" class="btn btn-sm btn-ghost st-fit" [disabled]="busy" (click)="createKey(true)">Replace key</button> }
-        } @else if (isAdmin) {
+          @if (canAct) { <button type="button" class="btn btn-sm btn-ghost st-fit" [disabled]="busy" (click)="createKey(true)">Replace key</button> }
+          @if (isAdmin && off) { <span class="form-hint">To replace it, run:</span><pre class="st-pre mono">{{ cmd('replaceKey') }}</pre> }
+        } @else if (isAdmin && off) {
+          <pre class="st-pre mono">{{ cmd('key') }}</pre>
+          <span class="form-hint">It prints the private key once. Save it off the server.</span>
+        } @else if (canAct) {
           <button type="button" class="btn btn-primary btn-sm st-fit" [disabled]="busy || setup?.storage?.mode !== 'external'" (click)="createKey(false)">Create key</button>
           @if (setup?.storage?.mode !== 'external') { <span class="form-hint">Set where backups go first.</span> }
         } @else {
@@ -115,7 +131,7 @@ export function setupStep(setup: any): 'destination' | 'key' | 'schedule' | 'don
         <p>Time in UTC, and how many backups to keep.</p>
       </div>
       <div class="st-field">
-        @if (isAdmin && setup?.settings?.recipient) {
+        @if (canAct && setup?.settings?.recipient) {
           <div class="st-field-inline">
             <input id="bk-time" type="time" [(ngModel)]="schedule.time" aria-label="Time (UTC)">
             <span class="muted">UTC</span>
@@ -129,16 +145,34 @@ export function setupStep(setup: any): 'destination' | 'key' | 'schedule' | 'don
             <button type="button" class="btn btn-primary btn-sm st-fit" [disabled]="busy || !schedule.time" (click)="saveSchedule(true)">{{ setup.settings.scheduleAt ? 'Save schedule' : 'Turn on nightly backups' }}</button>
             @if (setup.settings.scheduleAt) { <button type="button" class="btn btn-ghost btn-sm st-fit" [disabled]="busy" (click)="saveSchedule(false)">Turn off</button> }
           </div>
-        } @else if (setup?.settings?.scheduleAt) {
-          <span>Every night at {{ setup.settings.scheduleAt }} UTC</span>
         } @else {
-          <span class="muted">Off</span>
+          @if (setup?.settings?.scheduleAt) {
+            <span>Every night at {{ setup.settings.scheduleAt }} UTC</span>
+          } @else {
+            <span class="muted">Off</span>
+          }
+          @if (isAdmin && off) {
+            <pre class="st-pre mono">{{ cmd('schedule') }}</pre>
+            @if (setup?.settings?.scheduleAt) { <pre class="st-pre mono">{{ cmd('scheduleOff') }}</pre> }
+          }
         }
       </div>
     </div>
 
     <!-- 4. Run now / restore test -->
-    @if (isAdmin && setup?.settings?.recipient) {
+    @if (isAdmin && off && setup?.settings?.recipient) {
+      <div class="st-row">
+        <div class="st-label">
+          <label>Run now</label>
+          <p>Back up now, or test that the newest archive restores. Run these on the server.</p>
+        </div>
+        <div class="st-field">
+          <pre class="st-pre mono">{{ cmd('run') }}</pre>
+          <pre class="st-pre mono">{{ cmd('restoreTest') }}</pre>
+        </div>
+      </div>
+    }
+    @if (canAct && setup?.settings?.recipient) {
       <div class="st-row">
         <div class="st-label">
           <label for="bk-identity">Run now</label>
@@ -210,6 +244,15 @@ export class BackupSetupComponent implements OnInit, OnDestroy {
   private timer?: ReturnType<typeof setInterval>;
 
   get step() { return setupStep(this.setup); }
+  /** Portal actions on the server are off: show the server commands instead of buttons. */
+  get off() { return hostOpsOff(this.setup); }
+  /** Admin, and portal host operations are on. */
+  get canAct() { return this.isAdmin && !!this.setup && !this.off; }
+
+  /** The server command for an action, from the API (fallback: the plain command). */
+  cmd(key: string): string {
+    return this.setup?.serverCommands?.[key] || 'sudo platformctl backup --help';
+  }
 
   async ngOnInit() {
     await this.load();
@@ -244,6 +287,12 @@ export class BackupSetupComponent implements OnInit, OnDestroy {
       if (res?.operation?.name) this.follow(res.operation.name);
       return res;
     } catch (err: any) {
+      if (err?.status === 403 && err.error?.code === 'host_operations_disabled') {
+        // Turned off on the server since this page loaded: show the commands instead.
+        this.toast.error(err.error.error || 'Portal actions on the server are off.');
+        await this.load();
+        return null;
+      }
       this.toast.error(err?.status === 409 ? (err.error?.error || 'Another server task is running. Wait for it to finish.') : `${reason} did not start: ${errorText(err)}`);
       return null;
     } finally {

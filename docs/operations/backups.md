@@ -12,7 +12,23 @@ The portal shows where backups go, when each kind last ran and how far back you 
 
 ## Set up backups in the portal
 
-Admins can do the whole setup without SSH, in **Settings** → **Backups**. The dashboard's setup list links there too.
+Admins can do the whole setup without SSH, in **Settings** → **Backups**, once portal actions on the server are turned on (see below). The dashboard's setup list links there too.
+
+### Turn on portal actions
+
+Portal actions on the server are **off by default**. Until you turn them on, **Settings** → **Backups** shows the current setup and the command to run on the server for each step, and the API answers changes with `403` and `"code": "host_operations_disabled"`.
+
+To turn them on, run this once on the server:
+
+```bash
+sudo platformctl host-operations enable
+```
+
+Or pass `--enable-portal-host-operations` to `provision`. `sudo platformctl host-operations disable` turns them off again, and `sudo platformctl host-operations status` shows the current state. The choice is saved as `PORTAL_HOST_OPERATIONS` in `/etc/platform/.env`, so updates and upgrades keep it. On `ha`, run the command on the server where you run upgrades; servers whose `.env` does not have the setting leave it as it is.
+
+Turning them on lets the API start the Jobs described in [How the portal runs it](#how-the-portal-runs-it): the same `platformctl` commands, run as root on the server. Upgrades from the portal use it too.
+
+### The steps
 
 1. **Where backups go.** Enter the endpoint (leave it empty for AWS S3), bucket, region, folder, access key and secret, then select **Save destination**. Cairn writes a test file, reads it back and deletes it before it saves anything.
 2. **Encryption key.** Select **Create key**. The private key is shown **once**: download or copy it and keep it off the server, for example in a password manager. Cairn keeps only the public half. **Replace key** makes a new one; archives made before still need the old key.
@@ -40,9 +56,10 @@ The portal does not have its own backup code. Each step starts a Kubernetes Job 
 - The key pair is made in the API's memory. Only the public half goes to platformctl; the private half goes to your browser once and is not stored or logged.
 - The bucket keys and the restore-test key are passed in the Secret `platform/platform-host-op-input`. It belongs to the Job and is deleted as soon as the Job has started. They never appear in the Job, the log or the audit log. platformctl stores the bucket keys in Kubernetes Secrets (encrypted at rest), as `backup target set` always does.
 - Only one such task runs at a time, and platformctl's host lock also keeps it apart from the nightly job and from commands run over SSH. The last 10 runs of each kind are kept as Jobs; that is the history.
-- The admission policy `platform-host-operations` limits what the API may create: one container from `ubuntu:24.04`, the fixed `nsenter ... /usr/local/bin/platformctl` command, no volumes, input only from that Secret, and an exact list of allowed arguments per step. The API cannot use it to run anything else on the server.
+- `host-operations enable` applies two things together: the binding of the admission policy `platform-host-operations`, then a Role that lets the API create and delete Jobs in `platform`. `disable` removes the Role first, then the binding. Without them the API can only read Jobs, for status and history.
+- The admission policy `platform-host-operations` limits what the API may create: one container from the pinned host tools image (`ubuntu:24.04` by digest), the fixed `nsenter ... /usr/local/bin/platformctl` command, no volumes, input only from that Secret, and an exact list of allowed arguments per step. The API cannot use it to run anything else on the server.
 - The non-secret settings (public key, retention, components, nightly time) are published in the ConfigMap `platform/platform-backup-settings` by `backup init` and `backup schedule`.
-- The Job needs the `ubuntu:24.04` image on the node, like the nightly backup. Without outbound internet access, import it first; the portal says so when the image cannot be pulled.
+- The Job uses the same pinned `ubuntu:24.04` image as the nightly backup and auto-upgrade CronJobs. It is pre-pulled at install and included in the offline bundle; if it is missing, the portal says so.
 - On `ha`, the Job runs on a server node; keep `/etc/platform/backup.json` on every server, or run the step there over SSH.
 
 ## Choose where backups go
@@ -369,13 +386,15 @@ Operator sign-in (DevOps role) is required.
 |---|---|
 | `GET /api/settings/backups` | Latest backup and restore-test status (`items`), where backups go (`storage`: mode, `localOnly`, target endpoint host, bucket, prefix and region, never keys), PostgreSQL recovery (`postgres`: archiving state, last archived WAL, last base backup, recovery window) and `lastFullBackupAt` |
 | `GET /api/settings/backups/metrics` | The same data in Prometheus text format |
-| `GET /api/settings/backups/setup` | Backup settings (public key, retention, nightly time), where backups go, the running task and history |
+| `GET /api/settings/backups/setup` | Backup settings (public key, retention, nightly time), where backups go, the running task and history, `hostOperations` (`enabled`, `enableCommand`) and the server command for each step (`serverCommands`) |
 | `GET /api/settings/backups/operations/<name>` | One task's status and log |
 | `PUT /api/settings/backups/destination` with `{ "endpoint", "bucket", "region", "prefix", "accessKey", "secretKey" }` | Sets where backups go (admin, step-up) |
 | `POST /api/settings/backups/key` with `{ "replace": false, "retention": { "daily": 7, "weekly": 4, "monthly": 12 } }` | Makes a key pair; the answer carries the private key once (admin, step-up) |
 | `PUT /api/settings/backups/schedule` with `{ "enabled": true, "time": "02:15", "retention": {...} }` | Sets or turns off the nightly backup (admin, step-up) |
 | `POST /api/settings/backups/run` | Backs up now (admin, step-up) |
 | `POST /api/settings/backups/restore-test` with `{ "identity": "AGE-SECRET-KEY-...", "backupId": "optional" }` | Runs a restore test (admin, step-up) |
+
+While portal actions on the server are off, every change above answers `403` with `code: "host_operations_disabled"`, `enableCommand` and the `serverCommand` for that step, before asking for step-up.
 
 Changes answer `202` with the started task, `409` while another server task runs, and `401 step_up_required` without a recent second factor.
 | `POST /api/projects/<projectId>/databases/backup` with `{ "dbName": "...", "environment": "production" }` | Starts a project database backup |

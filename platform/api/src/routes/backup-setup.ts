@@ -7,7 +7,7 @@
  * an audit log entry. Bucket keys and restore-test identities only pass through the short-lived
  * input Secret; neither is stored by the API, returned, logged or audited.
  */
-import { Router, Response } from 'express';
+import { NextFunction, Request, Router, Response } from 'express';
 import * as k8s from '@kubernetes/client-node';
 import {
   AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireHumanJwt, requireRecentMfa,
@@ -17,7 +17,8 @@ import { loadKubeConfig } from '../lib/kube-config';
 import { parseBackupStorage } from '../lib/backup-status';
 import { generateAgeKeyPair } from '../lib/age-identity';
 import {
-  HostOpBusyError, HostOpInvalidError, HostOpKind, HostOpRequest, activeHostOp, listHostOps, readHostOp, startHostOp,
+  HOST_OPS_ENABLE_COMMAND, HostOpBusyError, HostOpDisabledError, HostOpInvalidError, HostOpKind, HostOpRequest,
+  activeHostOp, hostOperationsEnabled, hostOpsDisabledBody, listHostOps, readHostOp, startHostOp,
 } from '../lib/host-ops';
 
 const router = Router();
@@ -97,6 +98,29 @@ export function extractIdentity(v: unknown): string | null {
 
 const actor = (req: AuthenticatedRequest) => req.user?.email || req.user?.id || 'unknown';
 
+/**
+ * What to run on the server for each action, shown when portal host operations are off (and in
+ * the 403). Placeholders in angle brackets; credentials and keys are asked for by platformctl.
+ */
+export const BACKUP_SERVER_COMMANDS = {
+  destination: 'sudo platformctl backup target set --endpoint <url> --bucket <bucket> --region <region>',
+  key: 'sudo platformctl backup init',
+  replaceKey: 'sudo platformctl backup init --replace',
+  schedule: 'sudo platformctl backup schedule --at 02:15 --keep-daily 7 --keep-weekly 4 --keep-monthly 12',
+  scheduleOff: 'sudo platformctl backup schedule --off',
+  run: 'sudo platformctl backup --all',
+  restoreTest: "cat identity.txt | ssh you@server 'sudo -n platformctl backup restore-test'",
+} as const;
+type ServerCommand = keyof typeof BACKUP_SERVER_COMMANDS;
+
+/** 403 before step-up or validation when portal host operations are off. */
+const requireHostOps = (command: ServerCommand | ((req: AuthenticatedRequest) => ServerCommand)) =>
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (await hostOperationsEnabled()) return next();
+    const key = typeof command === 'function' ? command(req as AuthenticatedRequest) : command;
+    return res.status(403).json(hostOpsDisabledBody(BACKUP_SERVER_COMMANDS[key]));
+  };
+
 async function start(req: AuthenticatedRequest, res: Response, op: HostOpRequest, audit: { action: string; metadata?: any }, extra: Record<string, unknown> = {}) {
   try {
     const status = await startHostOp(op);
@@ -104,6 +128,8 @@ async function start(req: AuthenticatedRequest, res: Response, op: HostOpRequest
     res.setHeader('Cache-Control', 'no-store');
     return res.status(202).json({ ...extra, operation: status });
   } catch (err: any) {
+    // Turned off between the check and the start: same answer as requireHostOps.
+    if (err instanceof HostOpDisabledError) return res.status(403).json(hostOpsDisabledBody());
     if (err instanceof HostOpBusyError) return res.status(409).json({ error: err.message, code: 'HOST_OPERATION_RUNNING', active: err.active });
     if (err instanceof HostOpInvalidError) return res.status(400).json({ error: err.message });
     return res.status(503).json({ error: 'The server task could not be started. Check that the API can reach the cluster.' });
@@ -111,18 +137,24 @@ async function start(req: AuthenticatedRequest, res: Response, op: HostOpRequest
 }
 
 const read = [expressAuthenticate, expressRequireRole([UserRole.DEVOPS])];
-// expressRequireRole([]) admits admins only.
-const change = [expressAuthenticate, expressRequireRole([]), requireHumanJwt, requireRecentMfa()];
+// expressRequireRole([]) admits admins only. Changes check that host operations are on before
+// asking for step-up, so nobody confirms a second factor for an action that cannot run.
+const admin = [expressAuthenticate, expressRequireRole([])];
+const stepUp = [requireHumanJwt, requireRecentMfa()];
 
 router.get('/settings/backups/setup', ...read, async (_req, res) => {
   try {
-    const [settingsCm, targetCm, active, history] = await Promise.all([
+    const [settingsCm, targetCm, active, history, enabled] = await Promise.all([
       readConfigMap('platform-backup-settings'),
       readConfigMap('platform-backup-target'),
       activeHostOp(),
       listHostOps(BACKUP_OP_KINDS),
+      hostOperationsEnabled(),
     ]);
     return res.json({
+      // Off by default: the portal then shows serverCommands instead of action buttons.
+      hostOperations: { enabled, enableCommand: HOST_OPS_ENABLE_COMMAND },
+      serverCommands: BACKUP_SERVER_COMMANDS,
       settings: parseBackupSettings(settingsCm?.['settings.json']),
       storage: parseBackupStorage(targetCm),
       active: active && BACKUP_OP_KINDS.includes(active.kind) ? active : active ? { ...active, other: true } : null,
@@ -144,7 +176,7 @@ router.get('/settings/backups/operations/:name', ...read, async (req, res) => {
   }
 });
 
-router.put('/settings/backups/destination', ...change, async (req: AuthenticatedRequest, res) => {
+router.put('/settings/backups/destination', ...admin, requireHostOps('destination'), ...stepUp, async (req: AuthenticatedRequest, res) => {
   const b = req.body || {};
   const endpoint = String(b.endpoint || '').trim().replace(/\/+$/, '');
   const bucket = String(b.bucket || '').trim();
@@ -170,7 +202,7 @@ router.put('/settings/backups/destination', ...change, async (req: Authenticated
   }, { action: 'backup.destination.update', metadata: { endpointHost, bucket, region, prefix } });
 });
 
-router.post('/settings/backups/key', ...change, async (req: AuthenticatedRequest, res) => {
+router.post('/settings/backups/key', ...admin, requireHostOps((req) => (req.body?.replace === true ? 'replaceKey' : 'key')), ...stepUp, async (req: AuthenticatedRequest, res) => {
   const retention = parseRetention(req.body?.retention);
   if (retention === 'invalid') return res.status(400).json({ error: 'Keep at least 1 daily backup' });
   const replace = req.body?.replace === true;
@@ -191,7 +223,7 @@ router.post('/settings/backups/key', ...change, async (req: AuthenticatedRequest
   { identity: pair.identity, recipient: pair.recipient });
 });
 
-router.put('/settings/backups/schedule', ...change, async (req: AuthenticatedRequest, res) => {
+router.put('/settings/backups/schedule', ...admin, requireHostOps((req) => (req.body?.enabled === false ? 'scheduleOff' : 'schedule')), ...stepUp, async (req: AuthenticatedRequest, res) => {
   const b = req.body || {};
   if (b.enabled === false) {
     return start(req, res, { kind: 'backup-schedule', args: ['backup', 'schedule', '--off'], requestedBy: actor(req), summary: 'Turn off nightly backups', deadlineSeconds: 900 },
@@ -206,12 +238,12 @@ router.put('/settings/backups/schedule', ...change, async (req: AuthenticatedReq
     { action: 'backup.schedule.update', metadata: { time, retention } });
 });
 
-router.post('/settings/backups/run', ...change, async (req: AuthenticatedRequest, res) => {
+router.post('/settings/backups/run', ...admin, requireHostOps('run'), ...stepUp, async (req: AuthenticatedRequest, res) => {
   return start(req, res, { kind: 'backup', args: ['backup', '--all'], requestedBy: actor(req), summary: 'Back up now', lowPriority: true, deadlineSeconds: 4 * 3600 },
     { action: 'backup.run' });
 });
 
-router.post('/settings/backups/restore-test', ...change, async (req: AuthenticatedRequest, res) => {
+router.post('/settings/backups/restore-test', ...admin, requireHostOps('restoreTest'), ...stepUp, async (req: AuthenticatedRequest, res) => {
   const identity = extractIdentity(req.body?.identity);
   if (!identity) return res.status(400).json({ error: 'Paste the backup key (it starts with AGE-SECRET-KEY-)' });
   const backupId = req.body?.backupId ? String(req.body.backupId).trim() : '';

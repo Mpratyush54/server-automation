@@ -6,10 +6,10 @@ const mockRelease = jest.fn(async () => undefined);
 const mockAcquire = jest.fn(async (): Promise<any> => ({ release: mockRelease }));
 jest.mock('../../../src/lib/locks', () => ({ acquireLock: (...a: any[]) => (mockAcquire as any)(...a), platformLockKey: (op: string) => `lock:platform:${op}` }));
 jest.mock('../../../src/lib/kube-config', () => ({ loadKubeConfig: jest.fn() }));
-jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CoreV1Api: 'core', BatchV1Api: 'batch' }));
+jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CoreV1Api: 'core', BatchV1Api: 'batch', AuthorizationV1Api: 'authz' }));
 
 import {
-  HOST_OP_INPUT_SECRET, HostOpBusyError, HostOpInvalidError, NSENTER, PLATFORMCTL, hostOpJobName, hostOpStatus, readHostOp,
+  HOST_OP_IMAGE, HOST_OP_INPUT_SECRET, HOST_OPS_ENABLE_COMMAND, HostOpBusyError, HostOpDisabledError, HostOpInvalidError, NSENTER, hostOperationsEnabled, hostOpsDisabledBody, PLATFORMCTL, hostOpJobName, hostOpStatus, readHostOp,
   renderHostOpJob, scrubHostOpLog, setHostOpClientsForTests, startHostOp, validateHostOpArgs,
 } from '../../../src/lib/host-ops';
 
@@ -31,7 +31,8 @@ function fakeClients(jobs: any[] = []) {
     readNamespacedJob: jest.fn(async ({ name }: any) => { const j = jobs.find((x) => x.metadata.name === name); if (!j) throw { code: 404 }; return j; }),
     deleteNamespacedJob: jest.fn(async () => ({})),
   };
-  return { core, batch } as any;
+  const authz = { createSelfSubjectAccessReview: jest.fn(async (): Promise<any> => ({ status: { allowed: true } })) };
+  return { core, batch, authz } as any;
 }
 
 beforeEach(() => { jest.clearAllMocks(); setHostOpClientsForTests(null); });
@@ -60,7 +61,7 @@ describe('argument allowlist', () => {
     const text = JSON.stringify(policy);
     for (const fragment of [
       "--from=[0-9A-Za-z.-]{1,64}", "--bucket=[a-z0-9][a-z0-9.-]{1,62}", "--recipient=age1[0-9a-z]{50,70}", "--at=([01][0-9]|2[0-3]):[0-5][0-9]",
-      'platform-host-op-input', 'ubuntu:24.04', "'/usr/local/bin/platformctl'",
+      'platform-host-op-input', `'${HOST_OP_IMAGE}'`, "'/usr/local/bin/platformctl'",
     ]) expect(text).toContain(fragment);
   });
 });
@@ -73,7 +74,7 @@ describe('renderHostOpJob', () => {
     expect(pod.volumes).toBeUndefined();
     expect(pod.containers).toHaveLength(1);
     const c = pod.containers[0];
-    expect(c.image).toBe('ubuntu:24.04');
+    expect(c.image).toMatch(/^ubuntu:24.04@sha256:[0-9a-f]{64}$/);
     expect(c.command).toEqual([...NSENTER, 'nice', '-n', '19', 'ionice', '-c', '3', PLATFORMCTL]);
     expect(c.env).toEqual([{ name: 'PLATFORMCTL_AGE_IDENTITY', valueFrom: { secretKeyRef: { name: HOST_OP_INPUT_SECRET, key: 'PLATFORMCTL_AGE_IDENTITY' } } }]);
     expect(JSON.stringify(j)).not.toContain('secret-value');
@@ -144,6 +145,43 @@ describe('startHostOp', () => {
     c.core.createNamespacedSecret.mockRejectedValueOnce(new Error('forbidden'));
     await expect(startHostOp({ kind: 'restore-test', args: ['backup', 'restore-test', '--identity-from-env'], requestedBy: 'x', summary: 's', input: { PLATFORMCTL_AGE_IDENTITY: 'k' } }, c)).rejects.toThrow('forbidden');
     expect(c.batch.deleteNamespacedJob).toHaveBeenCalled();
+  });
+});
+
+describe('off by default', () => {
+  it('refuses to start while the API may not create Jobs, before taking the lock', async () => {
+    const c = fakeClients();
+    c.authz.createSelfSubjectAccessReview.mockResolvedValue({ status: { allowed: false } });
+    await expect(startHostOp({ kind: 'backup', args: ['backup', '--all'], requestedBy: 'x', summary: 's' }, c)).rejects.toBeInstanceOf(HostOpDisabledError);
+    expect(c.batch.createNamespacedJob).not.toHaveBeenCalled();
+    expect(mockAcquire).not.toHaveBeenCalled();
+    const review = c.authz.createSelfSubjectAccessReview.mock.calls[0][0].body;
+    expect(review.spec.resourceAttributes).toEqual({ namespace: 'platform', group: 'batch', resource: 'jobs', verb: 'create' });
+  });
+
+  it('reads a failed access review, or no authorization client, as off', async () => {
+    const c = fakeClients();
+    c.authz.createSelfSubjectAccessReview.mockRejectedValue(new Error('unreachable'));
+    expect(await hostOperationsEnabled(c)).toBe(false);
+    expect(await hostOperationsEnabled({ ...c, authz: undefined })).toBe(false);
+  });
+
+  it('caches the status-page answer briefly but always asks when given clients', async () => {
+    const c = fakeClients();
+    setHostOpClientsForTests(c);
+    expect(await hostOperationsEnabled(undefined, 1_000)).toBe(true);
+    c.authz.createSelfSubjectAccessReview.mockResolvedValue({ status: { allowed: false } });
+    expect(await hostOperationsEnabled(undefined, 5_000)).toBe(true);
+    expect(await hostOperationsEnabled(undefined, 20_000)).toBe(false);
+    expect(await hostOperationsEnabled(c)).toBe(false);
+    expect(c.authz.createSelfSubjectAccessReview).toHaveBeenCalledTimes(3);
+  });
+
+  it('explains how to turn it on', () => {
+    const b = hostOpsDisabledBody('sudo platformctl backup --all');
+    expect(b).toMatchObject({ code: 'host_operations_disabled', enableCommand: HOST_OPS_ENABLE_COMMAND, serverCommand: 'sudo platformctl backup --all' });
+    expect(HOST_OPS_ENABLE_COMMAND).toBe('sudo platformctl host-operations enable');
+    expect(new HostOpDisabledError().status).toBe(403);
   });
 });
 

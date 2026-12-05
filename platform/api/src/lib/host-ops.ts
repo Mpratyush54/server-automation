@@ -16,6 +16,10 @@
  * short-lived Secret `platform-host-op-input`, owned by the Job and deleted as soon as the Job's
  * container has started. History is the Jobs themselves (newest HISTORY_KEEP per kind), so it
  * survives an API restart, including the one an upgrade causes.
+ *
+ * Off by default. The right to create these Jobs and the policy binding exist only after an admin
+ * runs `platformctl host-operations enable` on the server; until then every start fails with
+ * HostOpDisabledError (403) and the portal shows the server command for each action instead.
  */
 import * as k8s from '@kubernetes/client-node';
 import { loadKubeConfig } from './kube-config';
@@ -24,8 +28,13 @@ import { acquireLock, platformLockKey } from './locks';
 export const HOST_OP_NAMESPACE = 'platform';
 export const HOST_OP_LABEL = 'platform.io/host-op';
 export const HOST_OP_INPUT_SECRET = 'platform-host-op-input';
-/** Same image as the backup and auto-upgrade CronJobs; the work happens on the host. */
-export const HOST_OP_IMAGE = 'ubuntu:24.04';
+/**
+ * Same image as the backup and auto-upgrade CronJobs; the work happens on the host. Pinned by
+ * digest: platformctl's versions.HostToolsImage is the source, and a Go test checks this copy.
+ */
+export const HOST_OP_IMAGE = 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391';
+/** Portal host operations are off until an admin runs this on the server. */
+export const HOST_OPS_ENABLE_COMMAND = 'sudo platformctl host-operations enable';
 export const PLATFORMCTL = '/usr/local/bin/platformctl';
 export const NSENTER = ['nsenter', '-t', '1', '-m', '-u', '-i', '-n', '--root', '--wd', '--'];
 const LOW_PRIORITY = ['nice', '-n', '19', 'ionice', '-c', '3'];
@@ -77,6 +86,23 @@ export class HostOpBusyError extends Error {
 
 export class HostOpInvalidError extends Error {
   readonly status = 400;
+}
+
+/** Portal host operations are off (the default): the API has no right to create the Jobs. */
+export class HostOpDisabledError extends Error {
+  readonly status = 403;
+  readonly code = 'host_operations_disabled';
+  readonly enableCommand = HOST_OPS_ENABLE_COMMAND;
+  constructor() {
+    super(`Portal actions on the server are off. Run the command on the server instead, or turn them on with: ${HOST_OPS_ENABLE_COMMAND}`);
+    this.name = 'HostOpDisabledError';
+  }
+}
+
+/** The 403 body for a change while host operations are off. */
+export function hostOpsDisabledBody(serverCommand?: string): Record<string, string> {
+  const e = new HostOpDisabledError();
+  return { error: e.message, code: e.code, enableCommand: e.enableCommand, ...(serverCommand ? { serverCommand } : {}) };
 }
 
 // ---- argument allowlist (mirrors the platform-host-operations admission policy) ----
@@ -212,20 +238,56 @@ export function scrubHostOpLog(log: string, secrets: string[] = []): string {
 export interface HostOpClients {
   core: Pick<k8s.CoreV1Api, 'createNamespacedSecret' | 'deleteNamespacedSecret' | 'listNamespacedPod' | 'readNamespacedPodLog'>;
   batch: Pick<k8s.BatchV1Api, 'createNamespacedJob' | 'listNamespacedJob' | 'readNamespacedJob' | 'deleteNamespacedJob'>;
+  authz?: Pick<k8s.AuthorizationV1Api, 'createSelfSubjectAccessReview'>;
 }
 
 let testClients: HostOpClients | null = null;
-export function setHostOpClientsForTests(c: HostOpClients | null): void { testClients = c; }
+export function setHostOpClientsForTests(c: HostOpClients | null): void { testClients = c; enabledCache = null; }
 
 function clients(): HostOpClients {
   if (testClients) return testClients;
   const kc = new k8s.KubeConfig();
   loadKubeConfig(kc);
-  return { core: kc.makeApiClient(k8s.CoreV1Api), batch: kc.makeApiClient(k8s.BatchV1Api) };
+  return { core: kc.makeApiClient(k8s.CoreV1Api), batch: kc.makeApiClient(k8s.BatchV1Api), authz: kc.makeApiClient(k8s.AuthorizationV1Api) };
 }
 
 const body = (r: any) => (r && r.body !== undefined ? r.body : r);
 const isCode = (e: any, code: number) => (e?.code || e?.statusCode || e?.response?.statusCode) === code;
+
+// ---- on/off ----
+
+/** Seconds a status-page answer is reused; starting a task always asks the cluster. */
+const ENABLED_TTL_MS = 15_000;
+let enabledCache: { value: boolean; at: number } | null = null;
+
+/**
+ * True when the API may create Jobs in the platform namespace, i.e. an admin ran
+ * `platformctl host-operations enable`. The cluster's RBAC is the switch, not an API setting,
+ * so this asks Kubernetes (SelfSubjectAccessReview, allowed for every service account).
+ * Any error reads as off. Pass clients to skip the short cache.
+ */
+export async function hostOperationsEnabled(c?: HostOpClients, now = Date.now()): Promise<boolean> {
+  const cached = !c;
+  if (cached && enabledCache && now - enabledCache.at < ENABLED_TTL_MS) return enabledCache.value;
+  let value = false;
+  try {
+    const cl = c || clients();
+    if (cl.authz) {
+      const r = body(await cl.authz.createSelfSubjectAccessReview({
+        body: {
+          apiVersion: 'authorization.k8s.io/v1',
+          kind: 'SelfSubjectAccessReview',
+          spec: { resourceAttributes: { namespace: HOST_OP_NAMESPACE, group: 'batch', resource: 'jobs', verb: 'create' } },
+        },
+      }));
+      value = r?.status?.allowed === true;
+    }
+  } catch {
+    value = false;
+  }
+  if (cached) enabledCache = { value, at: now };
+  return value;
+}
 
 async function listJobs(c: HostOpClients): Promise<any[]> {
   const res = body(await c.batch.listNamespacedJob({ namespace: HOST_OP_NAMESPACE, labelSelector: HOST_OP_LABEL }));
@@ -280,6 +342,7 @@ async function prune(c: HostOpClients, jobs: any[], kind: HostOpKind): Promise<v
  * own host lock also serialises it against the nightly CronJob and anything run over SSH.
  */
 export async function startHostOp(req: HostOpRequest, c = clients()): Promise<HostOpStatus> {
+  if (!(await hostOperationsEnabled(c))) throw new HostOpDisabledError();
   const name = hostOpJobName(req.kind);
   const job = renderHostOpJob(req, name);
   const lock = await acquireLock(platformLockKey('host-op'), { holder: name, ttlMs: 60_000 });

@@ -1,4 +1,4 @@
-import { opStateWord, setupStep } from './backup-setup.component';
+import { hostOpsOff, opStateWord, setupStep } from './backup-setup.component';
 
 describe('backup setup steps', () => {
   it('goes destination, key, schedule, done', () => {
@@ -14,5 +14,12 @@ describe('backup setup steps', () => {
     expect(opStateWord('failed')).toBe('Failed');
     expect(opStateWord('running')).toBe('Running');
     expect(opStateWord('pending')).toBe('Starting');
+  });
+
+  it('treats portal host operations as off unless the API says they are on', () => {
+    expect(hostOpsOff(null)).toBe(false); // not loaded yet: show nothing
+    expect(hostOpsOff({})).toBe(true); // an older API: no buttons that cannot work
+    expect(hostOpsOff({ hostOperations: { enabled: false } })).toBe(true);
+    expect(hostOpsOff({ hostOperations: { enabled: true } })).toBe(false);
   });
 });
