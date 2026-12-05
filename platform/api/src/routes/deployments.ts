@@ -19,6 +19,8 @@ import { createOperation, newOperationId, runOperation } from '../lib/operations
 import { DEPLOY_OPERATION } from '../lib/deploy-op';
 import { idempotency } from '../middleware/idempotency';
 import { deploymentNeverRan } from '../lib/push-decision';
+import { DeployFolderError, normalizeDeployFolder } from '../lib/deploy-folder';
+import { assertHostsFree, environmentHost, HostConflictError } from '../lib/host-conflicts';
 
 /**
  * One mutating deployment operation per project environment at a time (issue #23):
@@ -37,7 +39,23 @@ async function lockDeployTarget(projectId: string, environmentId: string | null 
 
 function sendError(res: Response, err: any) {
   if (err instanceof LockBusyError) return res.status(409).json(lockBusyBody(err));
+  if (err instanceof HostConflictError) return res.status(409).json({ error: err.message, code: err.code, conflicts: err.conflicts });
   return res.status(400).json({ error: err.message });
+}
+
+/**
+ * Metadata a rollback copies from the deployment it returns to: not the per-run fields (Grafana
+ * annotation, operation, Argo CD outcome and the sync-history markers of recorded Argo CD syncs).
+ */
+export function rollbackMetadata(metadata: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  const {
+    grafanaAnnotationId: _annotation, operationId: _operation,
+    source: _source, argoSyncKey: _key, argo: _argo, argoApp: _app, argoMessage: _message, automated: _automated,
+    initiatedBy: _initiatedBy, syncStartedAt: _started, syncPhase: _phase,
+    error: _error, failureReasons: _reasons, failureSummary: _summary,
+    ...rest
+  } = metadata || {};
+  return rest;
 }
 
 const router = Router();
@@ -103,6 +121,17 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
     }
     if (env.name !== EnvironmentName.PREVIEW) await assertDedicatedNamespace(env);
 
+    // The folder the form named becomes the environment's deploy folder (lib/deploy-folder.ts).
+    let deployFolder: string | null;
+    try {
+      deployFolder = normalizeDeployFolder(body.gitPath);
+    } catch (err: any) {
+      if (err instanceof DeployFolderError) return res.status(400).json({ error: err.message, code: 'invalid_deploy_folder' });
+      throw err;
+    }
+    // A host another environment or project already routes: refuse with its owner (409).
+    await assertHostsFree({ projectId: project.id, environmentId: env.id, hosts: [environmentHost(env, project)] });
+
     const revision = await projectRevision(project, body.gitRevision, body.branch);
     releaseVersion({ commitSha: body.commitSha, imageTag: body.imageTag || 'latest' });
     const clickupTaskId = body.branch ? extractTaskId(body.branch) : null;
@@ -113,6 +142,19 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
     const lock = await lockDeployTarget(project.id, env.id, operationId);
     let handedOff = false;
     try {
+      if (deployFolder && deployFolder !== env.deployFolder) {
+        const previousFolder = env.deployFolder ?? null;
+        env.deployFolder = deployFolder;
+        await ds.getRepository(Environment).save(env);
+        await logAudit({
+          userId: (req as AuthenticatedRequest).user?.id,
+          action: 'environment.deploy_folder_changed',
+          targetType: 'Environment',
+          targetId: env.id,
+          metadata: { projectId: project.id, from: previousFolder, to: deployFolder, via: 'deploy' },
+          ip: req.ip,
+        });
+      }
       const deployment = ds.getRepository(Deployment).create({
         projectId: body.projectId,
         environmentId: env.id,
@@ -127,7 +169,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
         metadata: {
           previewNamespace: env.name === EnvironmentName.PREVIEW ? previewNamespace(project.id) : undefined,
           previewResourceName: env.name === EnvironmentName.PREVIEW ? previewResourceName(project.id, revision) : undefined,
-          gitPath: body.gitPath || undefined,
+          gitPath: deployFolder || env.deployFolder || undefined,
           pullFromGit: body.pullFromGit !== false,
           domain: project.domain || undefined,
         },
@@ -148,7 +190,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
         id: operationId,
         projectId: project.id,
         lockKey,
-        input: { deploymentId: saved.id, environmentId: env.id, gitPath: body.gitPath || undefined },
+        input: { deploymentId: saved.id, environmentId: env.id, gitPath: deployFolder || undefined },
         state: { deploymentId: saved.id },
         createdById: (req as AuthenticatedRequest).user?.id ?? null,
       });
@@ -199,7 +241,7 @@ router.post('/rollback', expressAuthenticate, expressRequireRole([UserRole.DEVOP
       if (!latest || latest.id !== current.id) return res.status(409).json({ error: 'Only the current successful deployment can be rolled back' });
       const previous = await repo.findOne({ where: { projectId: current.projectId, environmentId: current.environmentId!, status: In([DeploymentStatus.DEPLOYED, DeploymentStatus.ROLLED_BACK]), createdAt: LessThan(current.createdAt) }, order: { createdAt: 'DESC' } });
       if (!previous) return res.status(409).json({ error: 'No previous successful deployment exists' });
-      const { grafanaAnnotationId: _annotation, operationId: _operation, ...previousMetadata } = previous.metadata || {};
+      const previousMetadata = rollbackMetadata(previous.metadata);
       const saved = await repo.save(repo.create({
         projectId: current.projectId, environmentId: current.environmentId,
         version: previous.version, branch: previous.branch, commitSha: previous.commitSha,

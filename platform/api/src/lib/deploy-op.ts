@@ -16,6 +16,10 @@ import { defineOperation } from './operations';
 import { loadKubeConfig } from './kube-config';
 import { applyEnvironmentAutoscaling } from './autoscaling-k8s';
 import { ensureEnvironmentSecrets } from './env-secrets';
+import { defaultDeployFolder, resolveDeployFolder } from './deploy-folder';
+import { assertHostsFree, environmentHost, hostConflictMessage, parseIngressHostClash } from './host-conflicts';
+import { argoFailureReasons, argoStatusSummary, combineReasons, formatFailure, isFailedPhase } from './argocd-diagnosis';
+import { argoSyncKey } from './argocd-sync-history';
 
 export const DEPLOY_OPERATION = 'deployment.deploy';
 
@@ -36,6 +40,8 @@ type DeployState = {
   appName?: string;
   destNs?: string;
   host?: string;
+  /** When the Argo CD sync was requested (ISO); older operations are not this deploy's. */
+  syncRequestedAt?: string;
 };
 
 async function load(deploymentId: string) {
@@ -119,6 +125,67 @@ export function workloadProblemTracker(confirmations = 3, diagnose: typeof diagn
   };
 }
 
+/** Argo CD operations that started this long before the sync request still count as the deploy's. */
+const SYNC_CLOCK_SKEW_MS = 5000;
+
+/** Error whose message already carries the Argo CD and pod reasons. */
+export class ArgoSyncFailedError extends Error {}
+
+/**
+ * Argo CD's and the pods' reasons for a failed sync, without repeats. An ingress-nginx refusal
+ * because another Ingress has the host is explained first, naming the environment that owns it.
+ */
+export async function argoDeployReasons(app: any, namespace: string | undefined, projectId: string,
+  diagnose: (namespace: string) => Promise<string | null> = (ns) => diagnoseWorkloads(ns)): Promise<string[]> {
+  const argo = argoFailureReasons(app);
+  const pod = namespace ? await diagnose(namespace) : null;
+  const clash = argo.map(parseIngressHostClash).find(Boolean);
+  let owner: string | null = null;
+  if (clash) {
+    const base = { host: clash.host, source: 'cluster' as const, namespace: clash.namespace, ingress: clash.ingress };
+    try {
+      const ds = await getDb();
+      const env = await ds.getRepository(Environment).findOne({ where: { namespace: clash.namespace } });
+      const project = env ? await ds.getRepository(Project).findOne({ where: { id: env.projectId } }) : null;
+      owner = hostConflictMessage(env
+        ? { ...base, environmentId: env.id, environmentName: String(env.name), projectId: env.projectId, projectName: project?.name }
+        : base, projectId);
+    } catch {
+      owner = hostConflictMessage(base, projectId);
+    }
+  }
+  return combineReasons(owner, argo, pod);
+}
+
+/** Saves Argo CD's status, the claimed sync key and the reasons on the deployment row. */
+async function recordArgoOutcome(deploymentId: string, app: any, claimedKey: string | null, reasons: string[], summary?: string): Promise<void> {
+  try {
+    const repo = (await getDb()).getRepository(Deployment);
+    const dep = await repo.findOne({ where: { id: deploymentId } });
+    if (!dep) return;
+    dep.metadata = {
+      ...(dep.metadata || {}),
+      argo: argoStatusSummary(app),
+      ...(claimedKey ? { argoSyncKey: claimedKey } : {}),
+      ...(reasons.length ? { failureReasons: reasons, failureSummary: summary || null } : {}),
+    };
+    await repo.save(dep);
+  } catch (err: any) {
+    console.warn(`[deploy:${deploymentId}] could not record the Argo CD status: ${err?.message || err}`);
+  }
+}
+
+async function failWithArgoReasons(ctx: { state: DeployState }, app: any, claimedKey: string | null, prefix: string): Promise<never> {
+  let projectId = '';
+  try {
+    const dep = await (await getDb()).getRepository(Deployment).findOne({ where: { id: ctx.state.deploymentId } });
+    projectId = dep?.projectId || '';
+  } catch { /* the message still names the namespace */ }
+  const reasons = await argoDeployReasons(app, ctx.state.destNs, projectId);
+  await recordArgoOutcome(ctx.state.deploymentId, app, claimedKey, reasons, prefix);
+  throw new ArgoSyncFailedError(formatFailure(prefix, reasons));
+}
+
 /**
  * A deploy as explicit steps (all idempotent: Argo CD sync and Ingress apply converge):
  *  1. apply         preview workload, or Argo CD Application sync + Ingress
@@ -195,6 +262,7 @@ export const deployOperation = defineOperation<DeployState>({
           if (env.namespace !== target.namespace) { env.namespace = target.namespace; await ds.getRepository(Environment).save(env); }
           await applySourceWorkload(env.namespace, name, dep.imageTag, project.id, String(env.name), releaseVersion(dep));
           ctx.state.source = true; ctx.state.appName = name; ctx.state.destNs = env.namespace;
+          if (env.domain) await assertHostsFree({ projectId: project.id, environmentId: env.id, hosts: [env.domain] });
           if (env.domain) await ensureProjectIngress({ projectId: project.id, environmentName: String(env.name),
             name, namespace: env.namespace, host: env.domain, serviceName: name, servicePort: 80 });
           return;
@@ -217,24 +285,36 @@ export const deployOperation = defineOperation<DeployState>({
         }
         const appName = env.namespace || argoAppName(project.name, String(env.name), project.id);
         const destNs = env.namespace || argoAppName(project.name, String(env.name), project.id);
-        const gitPath =
-          (ctx.input.gitPath as string) ||
-          (dep.metadata as any)?.gitPath ||
-          (project.repositoryUrl.includes('server-automation') ? 'examples/sdk-demo/k8s' : 'k8s');
+        // Another environment's host: refuse now instead of timing out on the Ingress admission.
+        await assertHostsFree({ projectId: project.id, environmentId: env.id, hosts: [environmentHost(env, project)] });
+        // The environment's deploy folder (never reset to the default; lib/deploy-folder.ts).
+        const folder = resolveDeployFolder({
+          requested: ctx.input.gitPath,
+          environmentFolder: env.deployFolder,
+          deploymentFolder: (dep.metadata as any)?.gitPath,
+        });
         const revision = dep.commitSha && dep.commitSha !== 'unknown' ? dep.commitSha : (dep.branch || 'HEAD');
 
         // Private GitHub repositories: give Argo CD the App credential before it clones.
         await syncProjectRepoCredential(project);
+        ctx.state.syncRequestedAt = new Date().toISOString();
         const argo = await ensureAndSyncArgoApp({
           projectId: project.id, environmentName: String(env.name),
           appName,
           repoURL: project.repositoryUrl,
-          path: gitPath,
+          path: folder || undefined,
+          defaultPath: defaultDeployFolder(project.repositoryUrl),
           targetRevision: revision,
           namespace: destNs,
           imageTag: dep.imageTag,
         });
         if (!argo.ok) throw new Error(argo.error || 'Failed to create/sync ArgoCD Application');
+        const gitPath = argo.path || folder || defaultDeployFolder(project.repositoryUrl);
+        // History shows the folder that was actually deployed.
+        if ((dep.metadata as any)?.gitPath !== gitPath) {
+          dep.metadata = { ...(dep.metadata || {}), gitPath };
+          await repo.save(dep);
+        }
         ctx.state.appName = appName;
         ctx.state.destNs = destNs;
 
@@ -264,7 +344,7 @@ export const deployOperation = defineOperation<DeployState>({
           projectId: project.id, environmentName: String(env.name),
           name: appName, namespace: destNs, host, serviceName, servicePort: picked.port,
         });
-        ctx.setOutput({ appName, namespace: destNs, revision, host });
+        ctx.setOutput({ appName, namespace: destNs, revision, host, gitPath });
       },
     },
     {
@@ -287,34 +367,64 @@ export const deployOperation = defineOperation<DeployState>({
           return;
         }
         const customApi = kubeConfig().makeApiClient(k8s.CustomObjectsApi);
+        const requestedAt = ctx.state.syncRequestedAt ? Date.parse(ctx.state.syncRequestedAt) - SYNC_CLOCK_SKEW_MS : null;
         let lastError = '';
+        let lastApp: any = null;
+        let claimedKey: string | null = null;
         for (let attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
           await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+          let app: any;
           try {
             const appResponse: any = await customApi.getNamespacedCustomObject({
               group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd',
               plural: 'applications', name: ctx.state.appName!,
             });
-            const status = (appResponse.body || appResponse).status || {};
-            const sync = status.sync?.status;
-            const health = status.health?.status;
-            ctx.setOutput({ sync, health, polls: attempt });
-            if (sync === 'Synced' && health === 'Healthy') return;
-            // Pods that cannot start (image pull, runAsNonRoot, admission) fail the deploy with
-            // the reason instead of passing as "Progressing" below.
-            await problems.check(ctx.state.destNs!);
-            // Manifest applied; pods still coming up — treat as success for history UX
-            if (sync === 'Synced' && health === 'Progressing' && attempt >= 6) return;
-            if (health === 'Degraded' || sync === 'Failed') {
-              const reason = await diagnoseWorkloads(ctx.state.destNs!);
-              throw new Error(`ArgoCD health=${health} sync=${sync}${reason ? `: ${reason}` : ''}`);
-            }
+            app = appResponse.body || appResponse;
+            lastError = '';
           } catch (pollErr: any) {
-            if (/^ArgoCD health=/.test(pollErr?.message || '') || pollErr instanceof WorkloadProblemError) throw pollErr;
             lastError = pollErr?.message || String(pollErr);
+            continue;
           }
+          lastApp = app;
+          const status = app.status || {};
+          const sync = status.sync?.status;
+          const health = status.health?.status;
+          const op = status.operationState;
+          // The operation this deploy started (or Argo CD's auto-sync of the new spec), claimed so
+          // the sync-history job does not record it a second time.
+          const ours = !!op?.startedAt && (requestedAt === null || Date.parse(op.startedAt) >= requestedAt);
+          if (ours && !claimedKey) claimedKey = argoSyncKey(ctx.state.appName!, op.startedAt);
+          ctx.setOutput({ sync, health, phase: op?.phase ?? null, polls: attempt });
+          if (sync === 'Synced' && health === 'Healthy') {
+            await recordArgoOutcome(ctx.state.deploymentId, app, claimedKey, []);
+            return;
+          }
+          // Argo CD gave up on the sync (admission refusal, invalid manifest, hook failure): fail now
+          // with its message instead of waiting for the timeout.
+          if (ours && isFailedPhase(op.phase)) {
+            await failWithArgoReasons(ctx, app, claimedKey, `ArgoCD sync ${op.phase === 'Error' ? 'errored' : 'failed'}`);
+          }
+          // Pods that cannot start (image pull, runAsNonRoot, admission) fail the deploy with
+          // the reason instead of passing as "Progressing" below.
+          try {
+            await problems.check(ctx.state.destNs!);
+          } catch (err: any) {
+            if (!(err instanceof WorkloadProblemError)) throw err;
+            const reasons = combineReasons(argoFailureReasons(app), err.message);
+            await recordArgoOutcome(ctx.state.deploymentId, app, claimedKey, reasons, 'The workload cannot start');
+            throw new WorkloadProblemError(reasons.join('; ') || err.message);
+          }
+          // Manifest applied; pods still coming up — treat as success for history UX
+          if (sync === 'Synced' && health === 'Progressing' && attempt >= 6) {
+            await recordArgoOutcome(ctx.state.deploymentId, app, claimedKey, []);
+            return;
+          }
+          if (health === 'Degraded') await failWithArgoReasons(ctx, app, claimedKey, `ArgoCD health=${health} sync=${sync}`);
         }
-        throw new Error(lastError || 'ArgoCD sync timed out after 3 minutes.');
+        if (!lastApp) throw new Error(lastError ? `ArgoCD sync timed out after 3 minutes; the Application could not be read: ${lastError}` : 'ArgoCD sync timed out after 3 minutes.');
+        const summary = argoStatusSummary(lastApp);
+        await failWithArgoReasons(ctx, lastApp, claimedKey,
+          `ArgoCD sync timed out after 3 minutes (sync=${summary.sync || 'Unknown'}, health=${summary.health || 'Unknown'}${summary.phase ? `, operation=${summary.phase}` : ''})`);
       },
     },
     {
