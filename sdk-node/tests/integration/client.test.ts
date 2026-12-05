@@ -105,6 +105,34 @@ describe('PlatformClient Integration', () => {
 
       expect(mockAxiosInstance.defaults.baseURL).toBe('http://localhost:3000');
     });
+
+    it('takes the environment and API URL from the Cairn environment variables when not passed', async () => {
+      process.env.PLATFORM_ENVIRONMENT = 'production';
+      process.env.PLATFORM_URL = 'http://platform-api.platform.svc.cluster.local:3000';
+      try {
+        mockAxiosInstance.post.mockResolvedValue({ data: {} });
+        mockAxiosInstance.get.mockResolvedValue({ data: {} });
+        await client.init({ projectName: 'test-project' });
+        expect(mockAxiosInstance.defaults.baseURL).toBe('http://platform-api.platform.svc.cluster.local:3000');
+        expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/sdk/register', expect.objectContaining({ environmentName: 'production' }));
+      } finally {
+        delete process.env.PLATFORM_ENVIRONMENT;
+        delete process.env.PLATFORM_URL;
+      }
+    });
+
+    it('prefers explicit options over the environment variables, and defaults to development', async () => {
+      process.env.PLATFORM_URL = 'http://ignored';
+      try {
+        mockAxiosInstance.post.mockResolvedValue({ data: {} });
+        mockAxiosInstance.get.mockResolvedValue({ data: {} });
+        await client.init({ projectName: 'test-project', platformUrl: 'http://explicit', environmentName: undefined });
+        expect(mockAxiosInstance.defaults.baseURL).toBe('http://explicit');
+        expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/sdk/register', expect.objectContaining({ environmentName: 'development' }));
+      } finally {
+        delete process.env.PLATFORM_URL;
+      }
+    });
   });
 
   describe('database settings in config after init', () => {

@@ -7,7 +7,8 @@ import { getDb } from '../config/database';
 import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { Environment, EnvironmentName } from '../entities/Environment';
 import { Project } from '../entities/Project';
-import { argoAppName, deployK8sPreview, ensureAndSyncArgoApp, ensureProjectIngress, previewNamespace } from './k8s';
+import { argoAppName, deployK8sPreview, ensureAndSyncArgoApp, ensureProjectIngress, previewNamespace, previewResourceName } from './k8s';
+import { diagnoseWorkloads } from './workload-diagnosis';
 import { syncProjectRepoCredential } from './argocd-repo-creds';
 import { reportNamespaceBaseline } from './namespace-backfill';
 import { ensureProjectNamespace } from './namespace-baseline';
@@ -58,6 +59,27 @@ function kubeConfig(): k8s.KubeConfig {
 
 const POLL_INTERVAL_MS = 5000;
 const POLL_ATTEMPTS = 36;
+
+/** A rollout that cannot become ready without a change (image, credential, manifest). */
+export class WorkloadProblemError extends Error {}
+
+/**
+ * Fails a rollout once the same fatal problem was seen on `confirmations` consecutive polls, so a
+ * single transient pull error does not fail a deploy that would recover on the next retry.
+ */
+export function workloadProblemTracker(confirmations = 3, diagnose: typeof diagnoseWorkloads = diagnoseWorkloads) {
+  let last: string | null = null;
+  let seen = 0;
+  return {
+    async check(namespace: string, name?: string): Promise<void> {
+      const problem = await diagnose(namespace, name);
+      if (!problem) { last = null; seen = 0; return; }
+      seen = problem === last ? seen + 1 : 1;
+      last = problem;
+      if (seen >= confirmations) throw new WorkloadProblemError(problem);
+    },
+  };
+}
 
 /**
  * A deploy as explicit steps (all idempotent: Argo CD sync and Ingress apply converge):
@@ -139,6 +161,11 @@ export const deployOperation = defineOperation<DeployState>({
           ctx.state.preview = true;
           const ok = await deployK8sPreview(project.name, dep.branch, dep.imageTag, project.id, releaseVersion(dep));
           if (!ok) throw new Error('Preview deployment failed to apply or timeout occurred.');
+          // Recorded so terminate/decay find the preview (they require its resource identity).
+          ctx.state.appName = previewResourceName(project.id, dep.branch);
+          ctx.state.destNs = target.namespace;
+          dep.metadata = { ...(dep.metadata || {}), previewResourceName: ctx.state.appName, previewNamespace: target.namespace };
+          await repo.save(dep);
           return;
         }
 
@@ -192,14 +219,19 @@ export const deployOperation = defineOperation<DeployState>({
     {
       name: 'wait-healthy',
       async run(ctx) {
-        if (ctx.state.source) {
+        const problems = workloadProblemTracker();
+        // Source and preview workloads: one Deployment the API applied itself.
+        if (ctx.state.source || (ctx.state.preview && ctx.state.appName)) {
           for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
             if (await sourceWorkloadReady(ctx.state.destNs!, ctx.state.appName!)) return;
+            await problems.check(ctx.state.destNs!, ctx.state.appName);
             await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
           }
-          throw new Error('Source workload readiness timed out');
+          const reason = await diagnoseWorkloads(ctx.state.destNs!, ctx.state.appName);
+          throw new Error(`${ctx.state.preview ? 'Preview' : 'Source'} workload did not become ready within 3 minutes${reason ? `: ${reason}` : '; check the application logs and that it listens on $PORT (8080)'}`);
         }
         if (ctx.state.preview) {
+          // Operations started before previews recorded their resource name.
           ctx.setOutput({ note: 'preview workload applied synchronously' });
           return;
         }
@@ -217,11 +249,17 @@ export const deployOperation = defineOperation<DeployState>({
             const health = status.health?.status;
             ctx.setOutput({ sync, health, polls: attempt });
             if (sync === 'Synced' && health === 'Healthy') return;
+            // Pods that cannot start (image pull, runAsNonRoot, admission) fail the deploy with
+            // the reason instead of passing as "Progressing" below.
+            await problems.check(ctx.state.destNs!);
             // Manifest applied; pods still coming up — treat as success for history UX
             if (sync === 'Synced' && health === 'Progressing' && attempt >= 6) return;
-            if (health === 'Degraded' || sync === 'Failed') throw new Error(`ArgoCD health=${health} sync=${sync}`);
+            if (health === 'Degraded' || sync === 'Failed') {
+              const reason = await diagnoseWorkloads(ctx.state.destNs!);
+              throw new Error(`ArgoCD health=${health} sync=${sync}${reason ? `: ${reason}` : ''}`);
+            }
           } catch (pollErr: any) {
-            if (/^ArgoCD health=/.test(pollErr?.message || '')) throw pollErr;
+            if (/^ArgoCD health=/.test(pollErr?.message || '') || pollErr instanceof WorkloadProblemError) throw pollErr;
             lastError = pollErr?.message || String(pollErr);
           }
         }

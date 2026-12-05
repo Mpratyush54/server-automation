@@ -19,7 +19,8 @@ import { createWinstonTransport, createPinoTransport } from './transports';
 export interface PlatformOptions {
   projectName: string;
   environmentName?: string;
-  platformUrl: string;
+  /** Default: PLATFORM_URL. */
+  platformUrl?: string;
   version?: string;
   branch?: string;
   commitSha?: string;
@@ -115,7 +116,6 @@ export class PlatformClient {
 
   async init(options: PlatformOptions): Promise<void> {
     this.options = {
-      environmentName: 'development',
       version: process.env.PLATFORM_RELEASE || options.version || process.env.APP_VERSION || process.env.OTEL_SERVICE_VERSION || options.commitSha || process.env.GIT_SHA,
       branch: 'main',
       hostname: os.hostname(),
@@ -123,6 +123,13 @@ export class PlatformClient {
       sdkToken: process.env.PLATFORM_SDK_TOKEN,
       ...options,
     };
+    // In a Cairn environment the deployment provides these as environment variables. Without
+    // the fallback an app that passed only projectName ran as "development" in every
+    // environment (and was handed that environment's databases) and had no API URL.
+    this.options.environmentName = options.environmentName || process.env.PLATFORM_ENVIRONMENT || process.env.ENVIRONMENT_NAME || 'development';
+    this.options.platformUrl = options.platformUrl || process.env.PLATFORM_URL || '';
+    if (!this.options.sdkToken) this.options.sdkToken = process.env.PLATFORM_SDK_TOKEN;
+    if (!this.options.databases) this.options.databases = [];
     this.http.defaults.baseURL = this.options.platformUrl;
 
     if (this.options.sdkToken) {
