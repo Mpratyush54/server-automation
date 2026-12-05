@@ -12,6 +12,7 @@ import {
 } from './dashboard-model';
 
 const CHECKLIST_HIDDEN_KEY = 'platform.dashboard.setupHidden';
+const AGENT_CARD_HIDDEN_KEY = 'platform.dashboard.agentCardHidden';
 
 /**
  * Home page. Answers three questions in order: is anything wrong, how are my
@@ -38,6 +39,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
   activity: ActivityItem[] = [];
   checklist: ChecklistItem[] = [];
   checklistHidden = false;
+  /** "Connect an AI agent" card: shown until dismissed or until you have a token. */
+  agentCardHidden = false;
+  myAgentTokens: number | null = null;
   avgDeployTime = '—';
 
   /** Server and backup summary (DevOps and admins only). */
@@ -66,6 +70,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.greeting = first ? `${part}, ${first}` : part;
     this.canSeePlatform = this.auth.isDevOps() || this.auth.isAdmin();
     try { this.checklistHidden = localStorage.getItem(CHECKLIST_HIDDEN_KEY) === '1'; } catch { /* storage unavailable */ }
+    try { this.agentCardHidden = localStorage.getItem(AGENT_CARD_HIDDEN_KEY) === '1'; } catch { /* storage unavailable */ }
 
     await this.load();
     // Keep the status line current without a full reload.
@@ -79,7 +84,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   async load() {
     const settle = <T>(p: Promise<T>) => p.then((v) => v, () => null);
     const platform = this.canSeePlatform;
-    const [projects, incidents, status, version, nodes, backups, me, users] = await Promise.all([
+    const [projects, incidents, status, version, nodes, backups, me, users, mine] = await Promise.all([
       settle(firstValueFrom(this.api.getProjects())),
       settle(firstValueFrom(this.alerting.allIncidents('open'))),
       settle(firstValueFrom(this.api.getBootstrapStatus())),
@@ -88,7 +93,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
       platform ? settle(firstValueFrom(this.api.getBackupStatus())) : Promise.resolve(null),
       settle(firstValueFrom(this.api.getMe())),
       this.auth.canManageUsers() ? settle(firstValueFrom(this.api.getUsers())) : Promise.resolve(null),
+      settle(firstValueFrom(this.api.getMyAgentTokens())),
     ]) as any[];
+    this.myAgentTokens = Array.isArray(mine?.tokens)
+      ? mine.tokens.filter((t: any) => t.isActive !== false && !t.revokedAt).length
+      : null;
 
     this.projects = Array.isArray(projects) ? projects : [];
     const openIncidents = Array.isArray(incidents) ? incidents : [];
@@ -125,8 +134,18 @@ export class DashboardComponent implements OnInit, OnDestroy {
       mfaEnabled: typeof me?.mfaEnabled === 'boolean' ? me.mfaEnabled : undefined,
       userCount: Array.isArray(users) ? users.length : null,
       backupOk: backupItems ? !!this.backup?.success : null,
+      agentTokens: this.myAgentTokens,
     });
     this.loaded = true;
+  }
+
+  get showAgentCard(): boolean {
+    return !this.agentCardHidden && this.myAgentTokens === 0;
+  }
+
+  hideAgentCard() {
+    this.agentCardHidden = true;
+    try { localStorage.setItem(AGENT_CARD_HIDDEN_KEY, '1'); } catch { /* storage unavailable */ }
   }
 
   hideChecklist() {

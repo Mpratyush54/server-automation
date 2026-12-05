@@ -121,3 +121,27 @@
   visibility: visible;
   box-shadow: var(--shadow);
 }
+
+/* Agent requests waiting for a person */
+.side-badge {
+  margin-left: auto;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgb(var(--accent));
+  color: rgb(var(--accent-ink));
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+}
+.side-badge-dot {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  min-width: 0.5rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  padding: 0;
+}
