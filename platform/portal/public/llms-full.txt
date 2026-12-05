@@ -258,6 +258,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/troubleshooting/minio-template-error
 - https://cairnpaas.dev/docs/troubleshooting/mongodb-validation.md
   html: https://cairnpaas.dev/docs/troubleshooting/mongodb-validation
+- https://cairnpaas.dev/docs/troubleshooting/pod-dns.md
+  html: https://cairnpaas.dev/docs/troubleshooting/pod-dns
 - https://cairnpaas.dev/docs/troubleshooting/portainer-oidc-ssl.md
   html: https://cairnpaas.dev/docs/troubleshooting/portainer-oidc-ssl
 - https://cairnpaas.dev/docs/troubleshooting/portainer-setup-token.md
