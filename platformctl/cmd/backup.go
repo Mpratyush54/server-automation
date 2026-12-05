@@ -210,27 +210,15 @@ func init() {
 		if c.Target != backup.ExternalTargetKeyword {
 			warnLocal(c)
 		}
-		b, e := json.MarshalIndent(c, "", "  ")
-		if e != nil {
+		if e := saveBackupConfigFile(backupConfigPath, c, initReplace); e != nil {
+			if os.IsExist(e) {
+				return fmt.Errorf("%s already exists; pass --replace to write new settings (archives made with the old key still need the old identity)", backupConfigPath)
+			}
 			return e
 		}
-		if e = os.MkdirAll(filepath.Dir(backupConfigPath), 0700); e != nil {
-			return e
-		}
-		f, e := os.OpenFile(backupConfigPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return e
-		}
-		_, e = f.Write(b)
-		ce := f.Close()
-		if e != nil {
-			return e
-		}
-		if ce != nil {
-			return ce
-		}
+		publishBackupSettings(cmd.ErrOrStderr(), c, backup.InstalledScheduleAt())
 		if private != "" {
-			_, e = fmt.Fprintln(cmd.OutOrStdout(), "Save this identity OFF the server. It will not be shown again:\n"+private)
+			_, e := fmt.Fprintln(cmd.OutOrStdout(), "Save this identity OFF the server. It will not be shown again:\n"+private)
 			return e
 		}
 		return nil
@@ -240,21 +228,58 @@ func init() {
 	initCmd.Flags().IntVar(&keep.Monthly, "keep-monthly", 12, "retention: newest backup of each of the last K months")
 	initCmd.Flags().StringVar(&recipient, "recipient", "", "existing age public recipient; recommended to generate keys off-server")
 	initCmd.Flags().StringSliceVar(&componentNames, "components", []string{"config", "postgres", "mongo", "redis", "minio", "k3s"}, "installed components to protect (config,postgres required)")
+	initCmd.Flags().BoolVar(&initReplace, "replace", false, "overwrite existing backup settings (new key or retention); older archives still need their old identity")
 	backupCmd.AddCommand(initCmd)
+	var scheduleAt string
+	var scheduleOff bool
+	var scheduleKeep backup.Retention
 	schedule := &cobra.Command{Use: "schedule", Short: "Install the opt-in nightly low-priority backup CronJob", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		if backupTarget != "" || backupConfigPath != "/etc/platform/backup.json" {
+			return fmt.Errorf("schedule uses /etc/platform/backup.json; save target overrides there first")
+		}
+		raw, e := backup.ReadConfig(backupConfigPath)
+		if e != nil {
+			return e
+		}
+		if scheduleOff {
+			if cmd.Flags().Changed("at") {
+				return fmt.Errorf("choose one: --at or --off")
+			}
+			if e = removeSchedule(); e != nil {
+				return e
+			}
+			publishBackupSettings(cmd.ErrOrStderr(), raw, "")
+			return nil
+		}
+		if raw, e = applyRetentionFlags(cmd, raw, scheduleKeep); e != nil {
+			return e
+		}
 		c, e := backupSettings()
 		if e != nil {
 			return e
 		}
 		warnLocal(c)
-		if backupTarget != "" || backupConfigPath != "/etc/platform/backup.json" {
-			return fmt.Errorf("schedule uses /etc/platform/backup.json; save target overrides there first")
-		}
 		if _, e = os.Stat("/usr/local/bin/platformctl"); e != nil {
 			return fmt.Errorf("the CronJob runs /usr/local/bin/platformctl on the host: install the binary there first")
 		}
-		return installSchedule(c)
+		at := scheduleAt
+		if !cmd.Flags().Changed("at") {
+			// Keep the time already chosen; the default only for a first schedule.
+			if at = backup.InstalledScheduleAt(); at == "" {
+				at = backup.DefaultScheduleAt
+			}
+		}
+		if e = installSchedule(c, at); e != nil {
+			return e
+		}
+		publishBackupSettings(cmd.ErrOrStderr(), raw, at)
+		return nil
 	}}
+	schedule.Flags().StringVar(&scheduleAt, "at", backup.DefaultScheduleAt, "nightly backup time, HH:MM in UTC (default: keep the current time, or 02:15)")
+	schedule.Flags().BoolVar(&scheduleOff, "off", false, "remove the nightly CronJob (settings and existing archives are kept)")
+	schedule.Flags().IntVar(&scheduleKeep.Daily, "keep-daily", 7, "change retention: newest backup of each of the last N days (>= 1)")
+	schedule.Flags().IntVar(&scheduleKeep.Weekly, "keep-weekly", 4, "change retention: newest backup of each of the last M ISO weeks")
+	schedule.Flags().IntVar(&scheduleKeep.Monthly, "keep-monthly", 12, "change retention: newest backup of each of the last K months")
 	backupCmd.AddCommand(schedule)
 	restore := &cobra.Command{Use: "restore", Short: "Restore into a provisioned server; reads the age identity from stdin", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if !restoreConfirm {
@@ -320,7 +345,12 @@ func init() {
 				return fmt.Errorf("no complete backups")
 			}
 		}
-		key, e := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 64<<10))
+		var key []byte
+		if testIdentityFromEnv {
+			key, e = identityFromEnv()
+		} else {
+			key, e = io.ReadAll(io.LimitReader(cmd.InOrStdin(), 64<<10))
+		}
 		if e != nil {
 			return e
 		}
@@ -333,7 +363,111 @@ func init() {
 		return runRestoreTest(cmd.OutOrStdout(), c.Target, id, key)
 	}}
 	testCmd.Flags().StringVar(&testID, "from", "", "backup ID (default latest complete)")
+	testCmd.Flags().BoolVar(&testIdentityFromEnv, "identity-from-env", false, "read the age identity from "+identityEnv+" instead of stdin (used by the portal's restore test Job)")
 	backupCmd.AddCommand(testCmd)
+}
+
+var initReplace, testIdentityFromEnv bool
+
+// identityEnv carries the age identity into a portal-started restore test.
+// The Job maps it from a short-lived Secret; nsenter keeps the environment.
+const identityEnv = "PLATFORMCTL_AGE_IDENTITY"
+
+// identityFromEnv reads and validates the age identity from identityEnv and
+// removes it from this process's environment, so child processes do not
+// inherit it.
+func identityFromEnv() ([]byte, error) {
+	v, ok := os.LookupEnv(identityEnv)
+	os.Unsetenv(identityEnv)
+	if !ok || strings.TrimSpace(v) == "" {
+		return nil, fmt.Errorf("%s is empty: it must contain the backup's age identity (AGE-SECRET-KEY-...)", identityEnv)
+	}
+	return readIdentity(strings.NewReader(v))
+}
+
+// saveBackupConfigFile writes backup.json (mode 0600). Without replace it
+// refuses an existing file (os.IsExist); with replace it swaps the file
+// atomically, so a crash never leaves half a config.
+func saveBackupConfigFile(path string, c backup.Config, replace bool) error {
+	b, e := json.MarshalIndent(c, "", "  ")
+	if e != nil {
+		return e
+	}
+	if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+		return e
+	}
+	if !replace {
+		f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			return e
+		}
+		_, e = f.Write(b)
+		if ce := f.Close(); e == nil {
+			e = ce
+		}
+		return e
+	}
+	f, e := os.CreateTemp(filepath.Dir(path), ".backup-*.json")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	if e = f.Chmod(0600); e == nil {
+		_, e = f.Write(b)
+	}
+	if e == nil {
+		e = f.Sync()
+	}
+	if ce := f.Close(); e == nil {
+		e = ce
+	}
+	if e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), path)
+}
+
+// applyRetentionFlags saves any --keep-* flag given to `backup schedule`
+// into backup.json, keeping the key and everything else.
+func applyRetentionFlags(cmd *cobra.Command, c backup.Config, keep backup.Retention) (backup.Config, error) {
+	changed := false
+	for _, f := range []struct {
+		name string
+		v    int
+		dst  *int
+	}{{"keep-daily", keep.Daily, &c.Retention.Daily}, {"keep-weekly", keep.Weekly, &c.Retention.Weekly}, {"keep-monthly", keep.Monthly, &c.Retention.Monthly}} {
+		if cmd.Flags().Changed(f.name) {
+			*f.dst, changed = f.v, true
+		}
+	}
+	if !changed {
+		return c, nil
+	}
+	if e := c.Validate(); e != nil {
+		return c, e
+	}
+	if e := saveBackupConfigFile(backupConfigPath, c, true); e != nil {
+		return c, e
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Retention saved: %d daily, %d weekly, %d monthly\n", c.Retention.Daily, c.Retention.Weekly, c.Retention.Monthly)
+	return c, nil
+}
+
+// publishBackupSettings shows the non-secret settings in the portal. A
+// failure is reported but does not undo the change.
+func publishBackupSettings(w io.Writer, c backup.Config, scheduleAt string) {
+	if e := backup.PublishSettings(backup.SettingsFromConfig(c, scheduleAt)); e != nil {
+		fmt.Fprintln(w, "Warning: the portal will not show the new backup settings:", e)
+	}
+}
+
+// removeSchedule deletes the nightly CronJob; archives and settings stay.
+var removeSchedule = func() error {
+	if _, e := shell.RunWithInput("kubectl", []string{"-n", "platform", "delete", "cronjob", backup.ScheduleCronJob, "--ignore-not-found"}, ""); e != nil {
+		return e
+	}
+	color.Yellow("  · nightly backups turned off (CronJob %s removed; archives are kept)", backup.ScheduleCronJob)
+	return nil
 }
 
 // warnIncompleteBackups flags folders without backup.json on stderr; stdout
@@ -432,17 +566,21 @@ func runRestore(target, id, component string, identity []byte) error {
 
 // installSchedule installs the nightly CronJob and, where monitoring exists,
 // the backup alert rules.
-func installSchedule(c backup.Config) error {
+func installSchedule(c backup.Config, at string) error {
+	manifest, e := backup.ScheduleManifest(at)
+	if e != nil {
+		return e
+	}
 	if _, e := os.Stat("/usr/local/bin/platformctl"); e != nil {
 		return fmt.Errorf("the CronJob runs /usr/local/bin/platformctl on the host: install the binary there first")
 	}
 	if e := backup.CheckTools(captureTools(c)); e != nil {
 		return e
 	}
-	if _, e := shell.RunWithInput("kubectl", []string{"apply", "-f", "-"}, backup.ScheduleYAML); e != nil {
+	if _, e := shell.RunWithInput("kubectl", []string{"apply", "-f", "-"}, manifest); e != nil {
 		return e
 	}
-	color.Green("  ✓ CronJob platform-backup-nightly installed (02:15 UTC)")
+	color.Green("  ✓ CronJob %s installed (%s UTC)", backup.ScheduleCronJob, at)
 	// Alert rules only where the monitoring stack (and its CRDs) exist.
 	if shell.RunSilent("kubectl", "get", "crd", "prometheusrules.monitoring.coreos.com") == nil {
 		if _, e := shell.RunWithInput("kubectl", []string{"apply", "-f", "-"}, backup.AlertsYAML); e != nil {

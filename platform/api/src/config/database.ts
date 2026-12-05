@@ -17,6 +17,7 @@ import { AuditLog } from '../entities/AuditLog';
 import { ClickupTaskLink } from '../entities/ClickupTaskLink';
 import { SdkCredential } from '../entities/SdkCredential';
 import { ProjectRegistryCredential } from '../entities/ProjectRegistryCredential';
+import { AppCommandRun } from '../entities/AppCommandRun';
 import { DbBackup } from '../entities/DbBackup';
 import { SmtpConfig } from '../entities/SmtpConfig';
 import { StorageProvider } from '../entities/StorageProvider';
@@ -85,6 +86,8 @@ export const AppDataSource = new DataSource({
     UsageDailyRollup, UsageQuota, UsageSettings,
     // Per-project image pull credential for private registries (cairn-registry Secret).
     ProjectRegistryCredential,
+    // One-off commands run in an app's container (lib/app-command.ts).
+    AppCommandRun,
     // Alerting and on-call (#43).
     ...ALERTING_ENTITIES],
   // Schema changes ship as reviewed, versioned migrations (src/migrations),

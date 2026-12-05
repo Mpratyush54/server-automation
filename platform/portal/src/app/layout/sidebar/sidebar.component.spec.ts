@@ -91,6 +91,20 @@ describe('SidebarComponent', () => {
     ((fixture.nativeElement as HTMLElement).querySelector('aside') as HTMLElement).click();
     expect(spy).not.toHaveBeenCalled();
   });
+  it('has a top-level AI agents (MCP) entry', () => {
+    const groups = TestBed.createComponent(SidebarComponent).componentInstance.buildGroups();
+    const workspace = groups.find((g) => g.label === 'Workspace')!;
+    expect(workspace.items.find((i) => i.route === '/ai-agents')?.label).toBe('AI agents (MCP)');
+  });
+
+  it('shows the pending approvals badge', () => {
+    const fixture = TestBed.createComponent(SidebarComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.pendingAgents = 3;
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="nav-agents-badge"]')?.textContent).toContain('3');
+  });
+
   it('Monitor group is just Monitoring (fleet) and Alerts', () => {
     const groups = TestBed.createComponent(SidebarComponent).componentInstance.buildGroups();
     const monitor = groups.find((g) => g.label === 'Monitor')!;

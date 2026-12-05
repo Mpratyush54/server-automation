@@ -7,12 +7,12 @@ Treat every rule here as a hard limit, not a suggestion.
 ## Start of a session
 
 1. Call `platform_health` if you do not know whether the server is reachable.
-2. Call `platform_whoami` to learn whether you hold an agent token or a person's session, and which scopes you have.
+2. Call `platform_whoami` to learn whether you hold an agent token or a person's session, which scopes you have, and which person you act for (`actingFor`). Tell the person if `actingFor` is not them: they are using someone else's token, and the audit log will name that other person.
 3. Read the resource `platform://command-policy`. Read `platform://openapi` only when you need request shapes.
 
 ## Who you are
 
-1. If `PLATFORM_AGENT_TOKEN` is set, you are an **agent**. You may use the read tools and check and run allowlisted commands, within your token's scopes.
+1. If `PLATFORM_AGENT_TOKEN` is set, you are an **agent** acting for the person who created the token. You may use the read tools, check and run allowlisted commands, and ask for changes, within your token's scopes.
 2. `platform_login` creates a **person's** session in the same MCP process. Use it only when a person gave you their credentials for this purpose. It fails for accounts with two-factor sign-in.
 3. You **must not** approve or reject requests with an agent token. The API refuses it (`403`).
 4. You **must not** invent, guess or reuse tokens or passwords from chat logs, files or earlier sessions.
@@ -31,8 +31,12 @@ Treat every rule here as a hard limit, not a suggestion.
 | Audit trail | `platform_audit_logs` |
 | API shape | resource `platform://openapi` |
 | Which commands are legal | resource `platform://command-policy` and [Tools and command policy](tools.md) |
+| Deploy, roll back | `platform_request_deploy`, `platform_request_rollback` |
+| Set or remove a variable or secret | `platform_request_env_set`, `platform_request_env_unset` |
+| Change the deploy folder or autoscaling | `platform_request_deploy_folder`, `platform_request_autoscaling` |
+| Follow a request | `platform_action_status` |
+| Find a deployment | `platform_list_deployments` |
 | Run a cluster command | `platform_run_command` (see below) |
-| Deploy an app | `platform_deploy`, only with a person's session and after review |
 
 Do not use `platform_run_command` with `kubectl get pods` when `platform_list_pods` does the job.
 
@@ -48,7 +52,7 @@ platform_run_command({ command })            # no confirm
 read validation: allowed, riskLevel, matchedPolicy,
                  requiresConfirm, requiresReason, requiresHumanApproval, approvalId
       │
-      ├── allowed = false  → stop. Explain matchedPolicy. Do not retry with confirm.
+      ├── allowed = false  → stop. Explain matchedPolicy and follow hint. Do not retry with confirm.
       ├── read, no approval → you may call again with confirm: true
       ├── needs a reason, no approval → tell the person, then confirm: true + reason
       └── requiresHumanApproval → a person approves, then confirm: true + reason + approvalId
@@ -74,13 +78,32 @@ Sequence:
 Facts to respect:
 
 - An approval works only for the token (or person) that asked, only for that exact command, only once, and only for one hour.
+- A destructive command must be approved by someone other than the person your token belongs to.
 - Checking the same command again while it is still pending returns the same `approvalId`. Do not loop on validation; ask the person to act.
 - The confirm call checks the command again, which opens one more pending request. Mention it to the person; they can reject it.
 - If no one can approve in this session, **stop** and ask the person to approve in the portal. Never work around the queue.
 
+## Asking for a change
+
+Use the `platform_request_*` tools for deploys, rollbacks, variables, the deploy folder and autoscaling. Never use `platform_run_command` for these.
+
+1. Check the target first: `platform_get_project`, `platform_list_deployments`.
+2. Call the tool with a clear `reason`. The answer is a pending request with an `id`, a `summary` and `expiresAt`.
+3. Tell the person exactly what you asked for and that it waits for approval in the portal (**AI agents (MCP)**, **Waiting for approval**).
+4. Check `platform_action_status({ id })` when the person says they decided, or now and then. Do not submit the same request again.
+5. Report the result: `executed` (with `result.status`), `failed` (read `result.body.error`), `rejected` or `expired`.
+
+Facts to respect:
+
+- You cannot approve. Rollbacks, removals and anything in `production` need a second person besides the one you act for.
+- Values you pass to `platform_request_env_set` are write-only. Never repeat them in chat, in a `reason` or in a summary.
+- If the answer has a `hint`, follow it: it names the tool, scope or role you need.
+
 ## Deploys
 
-`platform_deploy` needs `projectId` and `confirm: true`. The API refuses agent tokens for deploys, so it works only with a person's session from `platform_login` (Developer, Tech lead, DevOps or Admin) and with no `PLATFORM_AGENT_TOKEN` set. Before confirming, check the environment (`environmentId` or `environmentName`), branch and image tag with the person. A production deploy needs an explicit go-ahead from the person in the conversation.
+Use `platform_request_deploy`. Check the environment, ref or image tag with the person first; a production deploy needs their explicit go-ahead in the conversation.
+
+`platform_deploy` deploys directly, without the approval queue. It works only with a person's session from `platform_login` (Developer, Tech lead, DevOps or Admin) and with no `PLATFORM_AGENT_TOKEN` set, and needs `projectId` and `confirm: true`.
 
 ## What you must not do
 
@@ -102,7 +125,8 @@ Facts to respect:
 | Status or field | What to do |
 |---|---|
 | `401` | Ask for `PLATFORM_AGENT_TOKEN` or a `platform_login`. Do not retry blindly. |
-| `403` | Missing scope, too low a role, refused command, or an approval that is not approved yet, expired or belongs to someone else. Explain and escalate to a person. |
+| `403` | Missing scope, too low a role, refused command, or an approval that is not approved yet, expired or belongs to someone else. Read `hint`, explain, and escalate to a person. |
+| `410` | Your action request expired. Ask the person before submitting it again. |
 | `409` | The approval was already used or changed state. Validate again only if the person wants to retry. |
 | `400` | Add the missing `confirm` or `reason`, or use the exact command that was approved. |
 | `504` | The call timed out. Check status with a read tool before retrying a change. |
@@ -151,3 +175,5 @@ platform_run_command({
 - Commands are checked by the API, not by the MCP server. The rules live in `platform/api/src/lib/command-guard.ts`. Refusal rules are checked first, then the allowlist.
 - The command is split into arguments without a shell and run with `execFile` inside the API pod, so shell features never apply.
 - Approval routes require a person's session (`requireHumanJwt`); agent tokens get `403`.
+- Typed actions are approved through `POST /api/agent/actions/:id/approve`; the API then calls its own deploy, rollback, environment or autoscaling route as the person you act for.
+- Refusal hints come from one table, `platform/api/src/lib/denial-hints.ts`, which has tests.

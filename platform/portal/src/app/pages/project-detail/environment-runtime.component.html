@@ -1,0 +1,116 @@
+<details class="advanced rt" (toggle)="toggle($event)">
+  <summary>Runtime: pods, events, logs and variables</summary>
+  @if (open) {
+    <nav class="subnav rt-tabs" aria-label="Runtime views">
+      <button type="button" [class.active]="tab === 'pods'" [attr.aria-current]="tab === 'pods' ? 'page' : null" (click)="show('pods')">Pods</button>
+      <button type="button" [class.active]="tab === 'events'" [attr.aria-current]="tab === 'events' ? 'page' : null" (click)="show('events')">Events</button>
+      <button type="button" [class.active]="tab === 'logs'" [attr.aria-current]="tab === 'logs' ? 'page' : null" (click)="show('logs')">Logs</button>
+      <button type="button" [class.active]="tab === 'variables'" [attr.aria-current]="tab === 'variables' ? 'page' : null" (click)="show('variables')">Variables</button>
+    </nav>
+
+    @if (error) { <p class="error" role="alert">{{ error }}</p> }
+    @if (!deployed) { <p class="hint">Not deployed yet.</p> }
+
+    @if (tab === 'pods' && deployed) {
+      <div class="actions"><button type="button" class="btn btn-sm" (click)="load()" [disabled]="loading">{{ loading ? 'Loading…' : 'Refresh' }}</button></div>
+      @if (!loading && !pods.length && !error) { <p class="hint">No pods are running.</p> }
+      <ul class="rt-list">
+        @for (pod of pods; track pod.name) {
+          <li class="rt-item">
+            <div class="rt-head">
+              <span class="mono">{{ pod.name }}</span>
+              <span [class]="podTone(pod)">{{ pod.phase }}{{ pod.ready ? ', ready' : '' }}</span>
+              <span class="muted text-sm">{{ pod.restarts }} restart{{ pod.restarts === 1 ? '' : 's' }} · started {{ when(pod.startedAt || pod.createdAt) }}</span>
+              <button type="button" class="btn btn-ghost btn-sm" (click)="openEvents(pod.name)">Events</button>
+            </div>
+            @if (pod.message) { <p class="hint">{{ pod.reason }}: {{ pod.message }}</p> }
+            @for (c of allContainers(pod); track c.name) {
+              <div class="rt-container">
+                <span><span class="mono">{{ c.name }}</span>{{ c.init ? ' (init)' : '' }}: {{ containerText(c) }}</span>
+                @if (c.lastTermination) { <span class="cell-sub">Last stop: {{ c.lastTermination.reason || 'terminated' }}, exit code {{ c.lastTermination.exitCode }}, {{ when(c.lastTermination.finishedAt) }}</span> }
+                @if (c.problem) { <span class="cell-sub rt-problem">{{ c.problem }}</span> }
+                <span class="actions">
+                  <button type="button" class="btn btn-ghost btn-sm" (click)="openLogs(pod, c)">Logs</button>
+                  @if (c.restartCount > 0) { <button type="button" class="btn btn-ghost btn-sm" (click)="openLogs(pod, c, true)">Previous container</button> }
+                </span>
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    }
+
+    @if (tab === 'events' && deployed) {
+      <div class="actions">
+        <label><input type="checkbox" name="warningsOnly" [(ngModel)]="warningsOnly" (change)="load()"> Warnings only</label>
+        @if (eventObject) { <span class="hint">About <span class="mono">{{ eventObject }}</span></span> <button type="button" class="btn btn-ghost btn-sm" (click)="eventObject = ''; load()">Show all</button> }
+        <button type="button" class="btn btn-sm" (click)="load()" [disabled]="loading">{{ loading ? 'Loading…' : 'Refresh' }}</button>
+      </div>
+      @if (!loading && !events.length && !error) { <p class="hint">No recent events.</p> }
+      <div class="table-scroll">
+        <table class="rt-table">
+          <thead><tr><th>When</th><th>Type</th><th>Reason</th><th>Object</th><th>Message</th></tr></thead>
+          <tbody>
+            @for (e of events; track $index) {
+              <tr>
+                <td class="nowrap">{{ when(e.lastSeen) }}@if (e.count > 1) { <span class="cell-sub">×{{ e.count }}</span> }</td>
+                <td><span [class]="e.type === 'Warning' ? 'status status-warn' : 'status'">{{ e.type }}</span></td>
+                <td>{{ e.reason }}</td>
+                <td class="mono">{{ e.object.kind }}/{{ e.object.name }}</td>
+                <td class="rt-message">{{ e.message }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (tab === 'logs' && deployed) {
+      <div class="inline-form">
+        <div class="form-group grow">
+          <label [for]="environmentId + '-log-pod'">Pod</label>
+          <select [id]="environmentId + '-log-pod'" name="logPod" [ngModel]="logPod" (ngModelChange)="selectPod($event); loadLogs()">
+            @for (pod of pods; track pod.name) { <option [value]="pod.name">{{ pod.name }}</option> }
+          </select>
+        </div>
+        <div class="form-group">
+          <label [for]="environmentId + '-log-container'">Container</label>
+          <select [id]="environmentId + '-log-container'" name="logContainer" [(ngModel)]="logContainer" (ngModelChange)="loadLogs()">
+            @for (name of containersOf(logPod); track name) { <option [value]="name">{{ name }}</option> }
+          </select>
+        </div>
+        <label class="rt-check"><input type="checkbox" name="logPrevious" [(ngModel)]="logPrevious" (change)="loadLogs()"> Previous container</label>
+        <button type="button" class="btn btn-sm" (click)="loadLogs()" [disabled]="loading || !logPod">{{ loading ? 'Loading…' : 'Refresh' }}</button>
+      </div>
+      @if (!pods.length && !loading) { <p class="hint">No pods are running.</p> }
+      @if (logPod) {
+        <pre class="rt-logs" aria-live="polite">{{ logs || 'No output.' }}</pre>
+        @if (logTruncated) { <p class="hint">Showing the last 512 KiB.</p> }
+      }
+    }
+
+    @if (tab === 'variables' && deployed && variables) {
+      <p class="hint">Names only. Cairn never shows values, and does not read your own Secrets: their state comes from the pods that use them.</p>
+      @if (!variables.workloads.length) { <p class="hint">No workloads yet.</p> }
+      @for (w of variables.workloads; track w.kind + w.name) {
+        <div class="rt-item">
+          <div class="rt-head"><span class="mono">{{ w.name }}</span><span class="muted text-sm">{{ w.kind }}</span></div>
+          @for (c of w.containers; track c.name) {
+            <div class="rt-container">
+              <span class="mono">{{ c.name }}</span>
+              @for (ref of c.refs; track $index) {
+                <span class="cell-sub"><span [class]="refTone(ref)">{{ refText(ref) }}</span> {{ ref.kind }} <span class="mono">{{ ref.name }}</span>{{ ref.via === 'envFrom' ? ' (all keys)' : '' }}@if (ref.keys.length && ref.via === 'envFrom') { : {{ ref.keys.join(', ') }} }</span>
+              }
+              @for (v of c.variables; track v.name) {
+                <span class="cell-sub"><span class="mono">{{ v.name }}</span>: {{ sourceText(v) }}</span>
+              }
+            </div>
+          }
+          @for (ref of w.volumes; track $index) {
+            <span class="cell-sub"><span [class]="refTone(ref)">{{ refText(ref) }}</span> {{ ref.kind }} <span class="mono">{{ ref.name }}</span> (mounted as files)</span>
+          }
+        </div>
+      }
+    }
+  }
+</details>

@@ -47,9 +47,11 @@ Login (password required):
   Password: ...
 ```
 
+The password is shown only on an interactive terminal. When the output goes to a file or another command, that line says where the password is stored instead.
+
 ## Sign in
 
-Open the portal address in a browser and sign in with the admin email and password. The password is also saved on the server in `/etc/platform/.env` as `ADMIN_PASSWORD`.
+Open the portal address in a browser and sign in with the admin email and password. The password is also saved on the server in `/etc/platform/.env` as `ADMIN_PASSWORD`, which only root can read.
 
 If you kept backups on the server, the portal and `platformctl status` say **Backups are stored only on this server** until you add a bucket with `sudo platformctl backup target set`. See [Backups and restore](../operations/backups.md#choose-where-backups-go).
 
@@ -80,7 +82,19 @@ For Cloudflare R2, Backblaze B2 or MinIO, also set `BACKUP_S3_ENDPOINT`. For a q
 sudo DOMAIN=platform.example.com ADMIN_EMAIL=you@example.com platformctl provision --auto --local-backups
 ```
 
-A password is generated when you do not set `ADMIN_PASSWORD`. It is printed once and saved in `/etc/platform/.env`.
+A password is generated when you do not set `ADMIN_PASSWORD`. It is saved in `/etc/platform/.env` and shown once, on an interactive terminal only.
+
+To keep the backup keys out of your shell, put them in a file only root can read and pass it with `--backup-credentials-file`. `provision` reads the file and deletes it straight away, also when the install fails:
+
+```bash
+sudo install -m 600 /dev/stdin /root/backup-target.env <<'EOF'
+BACKUP_S3_ACCESS_KEY=...
+BACKUP_S3_SECRET_KEY=...
+EOF
+sudo env DOMAIN=platform.example.com ADMIN_EMAIL=you@example.com \
+  BACKUP_S3_BUCKET=cairn-backups BACKUP_S3_REGION=us-east-1 \
+  platformctl provision --auto --backup-credentials-file /root/backup-target.env
+```
 
 ## Choose what to install
 
@@ -102,7 +116,7 @@ On `ha`, `provision` also asks how the database copies writes between servers: `
 ## If something goes wrong
 
 - **Run it again.** `provision` remembers finished steps in `/etc/platform/.bootstrap_state` and picks up where it stopped.
-- **Read the step log.** Each step writes to `/var/log/platformctl/<step>.log`. The last lines are printed when a step fails.
+- **Read the logs.** The whole run is in `/var/log/cairn/provision.log`, and each step writes to `/var/log/platformctl/<step>.log`. The last lines are printed when a step fails. You do not need to save the output yourself (for example with `tee`).
 - **Check health.** `sudo platformctl status` checks every component.
 - **Look up the error.** See [Troubleshooting](../troubleshooting/README.md).
 
@@ -112,7 +126,17 @@ On `ha`, `provision` also asks how the database copies writes between servers: `
 
 `provision` installs k3s (a small Kubernetes) and its own container runtime. Docker is not installed. It also applies a host security baseline: firewall, SSH safeguards and automatic security updates. See [Host hardening](../guides/host-hardening.md). To leave host security to yourself, add `--skip-hardening`.
 
+- **SSH.** Right after the pre-flight checks, before k3s, `provision` writes `/etc/ssh/sshd_config.d/00-cairn-hardening.conf`: key-only sign-in, root by key only. It does this only when root or the user you run `sudo` from has an SSH key in `~/.ssh/authorized_keys`, so you cannot be locked out; otherwise you get a warning and password sign-in stays on. The file is checked with `sshd -t` before SSH reloads, and provider files such as `50-cloud-init.conf` are not edited. Add `--skip-ssh-hardening` (or `PLATFORM_SSH_HARDEN=false`) to leave SSH as it is.
+- **Pod DNS.** k3s gets a resolver file pods can reach: systemd-resolved's real servers (`/run/systemd/resolve/resolv.conf`) instead of its `127.0.0.53` stub, otherwise `/etc/resolv.conf` if it has no loopback server, otherwise `1.1.1.1` and `8.8.8.8`. After k3s starts, a pod must resolve a cluster name and `ghcr.io`, or the install stops with the fix. See [Pods cannot resolve names](../troubleshooting/pod-dns.md).
+
 Configuration is saved in `/etc/platform/.env`. Use `--config <path>` to read another file. For a step-by-step view of the install, see [What the installer does](../deployment/bootstrap.md).
+
+### Logs and credentials
+
+- `provision` writes its output to `/var/log/cairn/provision.log`. `upgrade` and `recover` write to `upgrade.log` and `recover.log` in the same folder. The folder is mode 0700 and the files 0600, so only root can read them.
+- Passwords, keys and tokens are removed from this output before it reaches the screen or a log, including the output of the commands the installer runs. The step logs in `/var/log/platformctl/` are also 0600 and have credentials removed.
+- Credentials are stored in `/etc/platform/.env` (mode 0600) and in Kubernetes Secrets. Backup target keys are stored only in Kubernetes Secrets.
+- If you kept a copy of an older install's output, for example `/root/cairn-provision.log`, `sudo platformctl upgrade` removes credentials from it or deletes it. See [Upgrade](../operations/upgrades.md#old-install-logs-and-credential-files).
 
 ### Useful settings
 
@@ -127,6 +151,9 @@ Set these as environment variables before `provision`:
 | `GITHUB_TOKEN` | Not set | Lets the server pull private images from GHCR |
 | `SKIP_PREFLIGHT` | `false` | Skips the memory, disk and port checks |
 | `PLATFORM_DIAGNOSTICS` | `on` | Send anonymous install diagnostics to Cairn |
+| `PLATFORM_SSH_HARDEN` | `true` | `false` leaves SSH unchanged (same as `--skip-ssh-hardening`) |
+| `PLATFORM_UPSTREAM_DNS` | The host's resolvers | Comma-separated DNS servers CoreDNS forwards to, for networks that block public resolvers or need private names. Without host resolvers pods can reach: `1.1.1.1,8.8.8.8` |
+| `PLATFORM_DNS_CHECK` | `true` | `false` skips the pod DNS check after k3s starts |
 
 More options, such as install speed and offline installs, are on the [CLI](platformctl.md) page.
 

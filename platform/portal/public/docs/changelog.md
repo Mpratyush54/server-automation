@@ -1,5 +1,31 @@
 # Changelog
 
+## v2.0.7 (2026-12-05)
+
+### Added
+- **Run a command in an environment.** Each environment card has **Run command** for one-off tasks such as migrations, seeds or clearing a cache. The command runs in a short-lived copy of the app with the same image, variables and secrets, never inside the running pods. You choose a time limit (up to an hour), and every run is kept in a history with who started it, the exit code and the output. It needs the Admin, DevOps or Tech lead role and a recent two-factor confirmation. See [guides/run-command.md](guides/run-command.md).
+- **Container resources and app status per environment.** Set CPU and memory requests and limits for the apps Cairn builds and for previews, checked against the namespace's quota before anything changes. A new **Runtime** panel shows pods and why they restart, recent events, any container's logs (including the one that crashed), and whether every variable's Secret or ConfigMap exists, without showing values. AI assistants get matching read-only tools. See [guides/app-resources-and-status.md](guides/app-resources-and-status.md).
+- **AI assistants can ask for changes.** Through MCP, an assistant can request a deploy, a rollback, a variable change, a new deploy folder or new autoscaling limits. Nothing changes until a person approves the request in the portal, and the change then runs as the person the assistant acts for. Rollbacks, removing variables and anything in production need a second person. Refusals now say what to do instead. See [mcp/tools.md](mcp/tools.md).
+- **AI agents page and personal tokens.** A new **AI agents (MCP)** menu entry lets anyone create their own agent token, copy setup steps for Claude Code, Cursor, VS Code and other clients, see their tokens and approve waiting requests. Personal tokens expire after 90 days by default. See [mcp/setup.md](mcp/setup.md).
+- **Backups from the portal and the installer.** Choose where backups go, create the encryption key, set the nightly time, back up now and run a restore test from **Settings > Backups**. `platformctl provision` also offers nightly encrypted backups. Portal server tasks are off until an admin runs `sudo platformctl host-operations enable`. See [operations/backups.md](operations/backups.md).
+- **Upgrade from the portal.** Admins see a banner when a new release is available, and with portal server tasks turned on they can upgrade from **Settings > Upgrade** with a typed confirmation and a live log. Otherwise the page shows the command to run on the server. See [operations/upgrades.md](operations/upgrades.md).
+- **Deploy folder per environment.** Each environment remembers the repository folder it deploys from, set in the deploy form or under project settings. Deploys and Argo CD syncs no longer reset it to `k8s`.
+- **Extra names for the registry pull secret.** If your manifests name their own pull secret (for example `ghcr-pull`), list it under **Also create as** and Cairn writes the credential under that name too.
+
+### Fixed
+- **Staging showed "Baseline not applied".** Every environment now gets its namespace, isolation rules and Secrets when it is created, not on its first deploy, and existing installs are fixed in the background.
+- **Domains used by two environments.** A deploy whose domain another environment already uses is refused with a message naming that environment, instead of failing later in Argo CD. SDK registration skips creating its Ingress in that case.
+- **Why a deploy failed.** Argo CD deploys fail as soon as the sync fails and show Argo CD's own reasons together with the pod reasons. Syncs Argo CD starts by itself now appear in the deploy history.
+- **Quota overrides reset on deploy.** Deploys and SDK registration kept resetting a project's resource quota to the defaults; overrides set under Usage now stay in place.
+- **SSH password sign-in after install.** The installer turns off SSH password sign-in early in provisioning, when a working SSH key is present, so a later failure no longer leaves it on. `--skip-ssh-hardening` keeps the provider's settings.
+- **Pod DNS on restricted networks.** Pods now use the server's own DNS servers instead of public ones, and the installer checks that pods can resolve names before it continues. See [troubleshooting/pod-dns.md](troubleshooting/pod-dns.md).
+- **Redis streams in the Node SDK.** Stream consumer groups, `LMOVE` and scripts get the project's key prefix automatically, so they no longer fail with `NOPERM`.
+- **Installer logs.** The installer no longer writes credentials to its logs, keeps its logs readable by root only, and removes temporary files that held them. `platformctl upgrade` tidies files left by older releases. `provision --backup-credentials-file` reads backup keys from a file and deletes it.
+- **Agent tokens follow their owner.** An agent token never does more than its owner's current role allows and sees only the owner's projects. Role changes apply at once, and removing or deactivating the owner stops their tokens.
+
+### Changed
+- Release bundles retry image downloads that hit a registry rate limit.
+
 ## v2.0.6 (2026-12-05)
 
 ### Added

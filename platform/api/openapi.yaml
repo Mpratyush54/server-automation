@@ -9,6 +9,8 @@ servers:
     description: Platform API base
 tags:
   - name: Health
+  - name: AgentActions
+    description: Typed actions an AI agent requests and a person approves
   - name: Auth
   - name: MFA
   - name: AgentTokens
@@ -980,16 +982,20 @@ paths:
         - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
-          description: '`{ configured, secretName: cairn-registry, registryHost?, username?, updatedAt? }`'
+          description: '`{ configured, secretName: cairn-registry, extraSecretNames, registryHost?, username?, updatedAt? }`'
         '403':
           description: No DevOps access to the project
     put:
       tags: [Projects]
-      summary: Store the pull credential (encrypted) and write cairn-registry into deployed environments
+      summary: Store the pull credential (encrypted) and write cairn-registry into every environment now
       description: |
         Needs the DevOps or Tech Lead role and DevOps access to the project. The token (e.g. a GitHub token with
-        read:packages) is never returned. Each deployed environment namespace gets the `cairn-registry`
-        dockerconfigjson Secret, listed in the imagePullSecrets of its default ServiceAccount.
+        read:packages) is never returned. Every environment namespace gets the `cairn-registry` dockerconfigjson
+        Secret right away, listed in the imagePullSecrets of its default ServiceAccount; an environment whose
+        namespace baseline is missing gets it applied first. `extraSecretNames` writes the same credential under
+        other names too (for manifests that set their own imagePullSecrets, e.g. `ghcr-pull`); a Secret of that
+        name not created by Cairn is left alone and reported in `warnings`. Omit `token` to keep the stored one;
+        omit `extraSecretNames` to keep the stored list, send `[]` to clear it.
       security:
         - bearerAuth: []
       parameters:
@@ -1000,21 +1006,26 @@ paths:
           application/json:
             schema:
               type: object
-              required: [username, token]
+              required: [username]
               properties:
                 registryHost: { type: string, default: ghcr.io }
                 username: { type: string }
-                token: { type: string, writeOnly: true }
+                token: { type: string, writeOnly: true, description: Required unless a credential is stored }
+                extraSecretNames:
+                  description: Up to 5 Secret names (list, or a comma separated string)
+                  oneOf:
+                    - { type: array, maxItems: 5, items: { type: string } }
+                    - { type: string }
       responses:
         '200':
-          description: '`{ configured, registryHost, username, updatedAt, environments: { <env>: created|updated|unchanged|not-deployed|error } }`'
+          description: '`{ configured, registryHost, username, extraSecretNames, updatedAt, environments: { <env>: created|updated|unchanged|not-deployed|error }, warnings? }`'
         '400':
-          description: Invalid host, username or token
+          description: Invalid host, username, token or extra name
         '403':
           description: Missing role or project access
     delete:
       tags: [Projects]
-      summary: Delete the pull credential and remove cairn-registry from every environment
+      summary: Delete the pull credential and remove cairn-registry and its extra names from every environment
       security:
         - bearerAuth: []
       parameters:
@@ -1387,12 +1398,72 @@ paths:
     get:
       tags: [AgentTokens]
       summary: Current agent token or human identity
+      description: |
+        For an agent token: name, scopes and actingFor (the person who created the token; audit
+        entries read "agent X on behalf of actingFor" and approved actions run as that person).
+        actingFor is null, with a warning, for tokens created before ownership was recorded.
+        A token whose owner is deactivated is refused (401).
       security:
         - bearerAuth: []
         - agentTokenAuth: []
       responses:
         '200':
           description: Identity
+  /agent-tokens/mine:
+    get:
+      tags: [AgentTokens]
+      summary: Your own agent tokens, and the permissions your role lets you grant (any signed-in person)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: '{ owner, tokens, scopeOptions, defaultExpiryDays }. Never includes token hashes.'
+    post:
+      tags: [AgentTokens]
+      summary: Create a personal token that acts for you (human JWT; step-up only if you use two-factor sign-in)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                scopes:
+                  type: array
+                  description: Defaults to your role's default scopes. Scopes above your role are refused.
+                  items:
+                    type: string
+                expiresInDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                  default: 90
+      responses:
+        '201':
+          description: Created. Includes the raw token once, createdByUserId and actingFor.
+        '401':
+          $ref: '#/components/responses/StepUpRequired'
+        '403':
+          description: An agent token tried to mint a token, or a scope is above your role (refused lists them)
+  /agent-tokens/mine/{id}:
+    delete:
+      tags: [AgentTokens]
+      summary: Revoke one of your own tokens
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Revoked
+        '404':
+          description: Not one of your tokens
   /agent-tokens:
     get:
       tags: [AgentTokens]
@@ -1540,6 +1611,204 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Rejected
+  /agent/actions:
+    post:
+      tags: [AgentActions]
+      summary: Request a typed action (agent token or connected assistant only)
+      description: |
+        An AI agent asks for a change; a person approves it in the portal (AI agents (MCP), Waiting
+        for approval), then the API carries it out through the regular route as the person the agent
+        acts for (the token owner, or the person who approved the connection). Needs the action's
+        scope: deploy -> actions:deploy, rollback -> actions:rollback, env.set/env.unset ->
+        actions:env, deploy_folder.set -> actions:deploy-folder, autoscaling.set ->
+        actions:autoscaling. Pending requests expire (AGENT_ACTION_TTL_MINUTES, default 60).
+        Rollbacks, variable removals and changes to an environment named production are
+        destructive: someone other than the person the agent acts for must approve them.
+        The env.set value is write-only: stored encrypted until the decision and never returned.
+      security:
+        - agentTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, params, reason]
+              properties:
+                type:
+                  type: string
+                  enum: [deploy, rollback, env.set, env.unset, deploy_folder.set, autoscaling.set]
+                reason:
+                  type: string
+                  maxLength: 1000
+                  description: Shown to the approver
+                params:
+                  oneOf:
+                    - title: deploy
+                      type: object
+                      required: [projectId]
+                      properties:
+                        projectId: { type: string, format: uuid }
+                        environmentId: { type: string, format: uuid }
+                        environmentName: { type: string }
+                        ref: { type: string, description: Branch or tag }
+                        commitSha: { type: string }
+                        imageTag: { type: string }
+                        version: { type: string }
+                        deployFolder: { type: string, description: 'Relative repository folder; passed to POST /deploy as gitPath and deployFolder' }
+                    - title: rollback
+                      type: object
+                      required: [projectId, deploymentId]
+                      properties:
+                        projectId: { type: string, format: uuid }
+                        deploymentId: { type: string, format: uuid }
+                    - title: env.set
+                      type: object
+                      required: [projectId, key, value]
+                      properties:
+                        projectId: { type: string, format: uuid }
+                        key: { type: string }
+                        value: { type: string, writeOnly: true }
+                        secret: { type: boolean, default: true }
+                        environmentId: { type: string, format: uuid }
+                    - title: env.unset
+                      type: object
+                      required: [projectId, key]
+                      properties:
+                        projectId: { type: string, format: uuid }
+                        key: { type: string }
+                        type: { type: string, enum: [plain, secret], default: secret }
+                        environmentId: { type: string, format: uuid }
+                    - title: deploy_folder.set
+                      type: object
+                      required: [projectId, environmentId, deployFolder]
+                      properties:
+                        projectId: { type: string, format: uuid }
+                        environmentId: { type: string, format: uuid }
+                        deployFolder: { type: string }
+                    - title: autoscaling.set
+                      type: object
+                      required: [projectId, environmentId, settings]
+                      properties:
+                        projectId: { type: string, format: uuid }
+                        environmentId: { type: string, format: uuid }
+                        settings:
+                          type: object
+                          required: [enabled, minReplicas, maxReplicas]
+                          properties:
+                            enabled: { type: boolean }
+                            minReplicas: { type: integer }
+                            maxReplicas: { type: integer }
+                            targetCpuPercent: { type: integer }
+                            targetMemoryPercent: { type: integer }
+                            targetRps: { type: number }
+      responses:
+        '202':
+          description: Pending request (AgentAction)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentAction'
+        '400':
+          description: Invalid type, parameters or missing reason
+        '403':
+          description: 'Missing scope, the person behind the token lacks the role, or the token has no owner. Body has a hint: { id, reason, suggestion, tool?, scope?, role? }'
+        '404':
+          description: Project or environment not found
+    get:
+      tags: [AgentActions]
+      summary: The calling agent's recent requests
+      security:
+        - agentTokenAuth: []
+      responses:
+        '200':
+          description: AgentAction list
+  /agent/pending-count:
+    get:
+      tags: [AgentActions]
+      summary: Number of live requests waiting for a decision, for the portal badge (human JWT, admin/devops/tech lead)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  commands:
+                    type: integer
+                  actions:
+                    type: integer
+                  total:
+                    type: integer
+        '403':
+          description: Your role does not review agent requests
+  /agent/actions/pending:
+    get:
+      tags: [AgentActions]
+      summary: Requests waiting for a decision (human JWT, admin/devops/tech lead; only projects you can access)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: AgentAction list, each with canApprove and cannotApproveReason
+  /agent/actions/{id}:
+    get:
+      tags: [AgentActions]
+      summary: One request (the requesting agent, the person it acts for, or a reviewer)
+      security:
+        - bearerAuth: []
+        - agentTokenAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: AgentAction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentAction'
+        '404':
+          description: Not found or not yours
+  /agent/actions/{id}/approve:
+    post:
+      tags: [AgentActions]
+      summary: Approve and carry out (human JWT only; agents get 403)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Executed; result holds the route's status and body
+        '403':
+          description: 'Agent token, approver role or project role too low, or four_eyes_required (destructive action requested on your behalf)'
+        '409':
+          description: Already decided
+        '410':
+          description: Expired
+        '502':
+          description: Approved, but the route refused or failed (status failed)
+  /agent/actions/{id}/reject:
+    post:
+      tags: [AgentActions]
+      summary: Reject (human JWT only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
       responses:
         '200':
           description: Rejected
@@ -2184,13 +2453,63 @@ paths:
                 version: { type: string }
                 branch: { type: string }
                 commitSha: { type: string }
+                gitPath: { type: string, description: "Deploy folder; saved as the environment's deploy folder. Relative, no '..'." }
       responses:
         '201':
           description: Deployment created (includes operationId)
+        '400':
+          description: Invalid request, or an invalid gitPath (code invalid_deploy_folder)
         '409':
-          description: Another deploy/rollback/restart/terminate holds lock:project:<id>:deploy:<env> (operationId of the holder)
+          description: Another deploy/rollback/restart/terminate holds lock:project:<id>:deploy:<env> (operationId of the holder), or the host is used by another environment (code host_conflict, conflicts[])
         '422':
           description: Idempotency-Key reused with a different body
+  /projects/{projectId}/deploy/validate:
+    post:
+      tags: [Deployments]
+      summary: Deploy form pre-check (deploy folder and hosts other environments own); changes nothing
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environmentId]
+              properties:
+                environmentId: { type: string, format: uuid }
+                gitPath: { type: string }
+      responses:
+        '200':
+          description: "{ ok, deployFolder, savedDeployFolder, folderError, host, conflicts[] }"
+        '404':
+          description: Environment not found
+  /projects/{projectId}/environments/{environmentId}/deploy-folder:
+    put:
+      tags: [Deployments]
+      summary: Set the environment's deploy folder (Argo CD source path); an existing Application follows it
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deployFolder: { type: string, nullable: true }
+      responses:
+        '200':
+          description: "{ id, deployFolder, applied: updated | next-deploy | kept | error }"
+        '400':
+          description: Invalid folder (code invalid_deploy_folder)
+        '404':
+          description: Environment not found
   /operations/{id}:
     get:
       tags: [Operations]
@@ -2231,6 +2550,51 @@ components:
               error: { type: string, example: step_up_required }
               maxAgeSec: { type: integer, example: 900 }
   schemas:
+    DenialHint:
+      type: object
+      description: Returned with refusals (command guard, missing scope or role) to say what to do instead
+      properties:
+        id: { type: string }
+        reason: { type: string }
+        suggestion: { type: string }
+        tool: { type: string, description: MCP tool to use instead }
+        scope: { type: string, description: Scope the token needs }
+        role: { type: string, description: Role the person needs }
+    AgentAction:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [action] }
+        type: { type: string }
+        label: { type: string }
+        summary: { type: string, description: 'One line for the approver; never contains a variable value' }
+        status: { type: string, enum: [pending, approved, executed, failed, rejected, expired] }
+        params: { type: object, description: 'Validated parameters, without the env.set value' }
+        projectId: { type: string, format: uuid }
+        projectName: { type: string, nullable: true }
+        environmentName: { type: string, nullable: true }
+        reason: { type: string }
+        destructive: { type: boolean }
+        requestedBy:
+          type: object
+          properties:
+            kind: { type: string, enum: [agent_token, mcp_grant] }
+            agentTokenId: { type: string, nullable: true }
+            mcpGrantId: { type: string, nullable: true }
+            name: { type: string }
+        onBehalfOf:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            name: { type: string }
+            email: { type: string }
+        actor: { type: string, example: 'agent "dee-laptop" on behalf of Dee Dev' }
+        expiresAt: { type: string, format: date-time }
+        executedAt: { type: string, format: date-time, nullable: true }
+        result: { type: object, nullable: true, description: '{ ok, status, body } of the route that carried it out' }
+        canApprove: { type: boolean, description: Only for people }
+        cannotApproveReason: { type: string }
     MfaCode:
       type: object
       required: [code]

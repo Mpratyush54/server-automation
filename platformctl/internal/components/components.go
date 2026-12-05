@@ -11,6 +11,7 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/installlog"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/manifests"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/shell"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/state"
@@ -457,12 +458,13 @@ func InstallMonitoring(cfg *config.Config) error {
 		# while the rest of the platform installs. Waiting cost ~2 minutes.
 		# Loki must not claim the default datasource: Grafana refuses to start when
 		# two datasources are marked default (the kube-prometheus datasource already is).
+		mkdir -p -m 700 /var/log/platformctl
 		helm upgrade --install loki %[3]s \
 			--namespace monitoring --create-namespace \
 			--set grafana.enabled=false \
 			--set prometheus.enabled=false \
 			--set loki.isDefault=false \
-			--timeout 10m > /tmp/platformctl-loki.log 2>&1 &
+			--timeout 10m > /var/log/platformctl/loki-install.log 2>&1 &
 		loki_pid=$!
 		helm upgrade --install kube-prometheus %[4]s \
 			--namespace monitoring --create-namespace \
@@ -472,7 +474,7 @@ func InstallMonitoring(cfg *config.Config) error {
 			--set prometheus.prometheusSpec.retention=30d \
 			--timeout 10m
 		rc=$?
-		wait "$loki_pid" || { echo "WARN: loki install failed (non-fatal):"; tail -20 /tmp/platformctl-loki.log; }
+		wait "$loki_pid" || { echo "WARN: loki install failed (non-fatal):"; tail -20 /var/log/platformctl/loki-install.log; }
 		exit $rc
 	`, shellQuote(tmpFile), shellQuote(secretFile), chart("loki-stack"), chart("kube-prometheus-stack")))
 	if err != nil {
@@ -978,6 +980,9 @@ func InstallPlatform(cfg *config.Config) error {
 	if err := applyAPIRBAC(); err != nil {
 		return err
 	}
+	if err := ReconcileHostOperations(cfg); err != nil {
+		return err
+	}
 	// Backup + platform-api-migrate Job before the API Deployment changes (#17).
 	if err := RunAPIMigrations(cfg, apiImg); err != nil {
 		return err
@@ -1024,6 +1029,11 @@ spec:
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
+        # The release this API runs: Settings > Upgrade and the upgrade banner
+        # compare it with the latest release. A new value rolls the pods.
+        env:
+        - name: PLATFORM_IMAGE_TAG
+          value: %[10]s
         # Config and keys come from Secrets only (no node mounts): the pod can
         # be rescheduled to any node. platform-credentials wins on duplicates.
         envFrom:
@@ -1153,6 +1163,7 @@ kubectl wait --for=condition=Available deployment/platform-portal -n platform --
 `, strconv.Quote(apiImg), strconv.Quote(portalImg), apiReplicas(cfg), apiPDBScript(apiReplicas(cfg)),
 		apiAffinityYAML(cfg), portalReplicas(cfg), spreadAffinityYAML(cfg, "platform-portal"),
 		rolloutStrategyYAML(apiReplicas(cfg)), rolloutStrategyYAML(portalReplicas(cfg)),
+		strconv.Quote(cfg.ImageTag),
 	))
 	if err != nil {
 		return err
@@ -1620,8 +1631,8 @@ func ProvisionComplete(cfg *config.Config) {
 	fmt.Printf("    Portainer: https://portainer.%s/  (Platform SSO; admin fallback in PORTAINER_ADMIN_PASSWORD)\n", cfg.Domain)
 	color.Cyan("\n  Login (password required):")
 	fmt.Printf("    Email:    %s\n", cfg.AdminEmail)
-	fmt.Printf("    Password: %s\n", cfg.AdminPassword)
-	fmt.Printf("    (also stored in /etc/platform/.env as ADMIN_PASSWORD)\n")
+	// Shown on an interactive terminal only; never written to a log.
+	installlog.ShowOnce("Password:", cfg.AdminPassword, "/etc/platform/.env as ADMIN_PASSWORD")
 	color.Cyan("\n  Docs / landing site:")
 	fmt.Printf("    https://cairnpaas.dev\n")
 	color.Cyan("\n  Auto-update:")

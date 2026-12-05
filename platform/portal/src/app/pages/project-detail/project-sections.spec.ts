@@ -25,6 +25,9 @@ describe('project sections (#185)', () => {
 
   it('anchorForTab points old tabs at their panel', () => {
     expect(anchorForTab('sdk-tokens')).toBe('sdk-tokens');
+    expect(sectionForTab('registry')).toBe('settings');
+    expect(anchorForTab('registry')).toBe('registry-credential');
+    expect(anchorForTab('pull-secret')).toBe('registry-credential');
     expect(anchorForTab('api-metrics')).toBe('api-latency');
     expect(anchorForTab('gitops')).toBe('gitops');
     expect(anchorForTab('deployments')).toBeNull();

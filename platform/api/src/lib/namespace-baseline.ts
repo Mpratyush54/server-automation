@@ -211,17 +211,22 @@ export function canonicalBaseline(value: any): string {
   return JSON.stringify(normalize(value));
 }
 
-export async function namespaceBaselineStatus(projectId: string, env: NamespaceEnvironment, clients?: ReturnType<typeof baselineClients>, timeoutMs = 3000) {
+/**
+ * `settings`: the settings the baseline was applied with (default: the operator file), so a
+ * project's ResourceQuota overrides do not read as "quota not applied".
+ */
+export async function namespaceBaselineStatus(projectId: string, env: NamespaceEnvironment, clients?: ReturnType<typeof baselineClients>, timeoutMs = 3000, settings?: BaselineSettings) {
   if (isReservedNamespace(env.namespace)) return { namespace: env.namespace, policyApplied: false, error: 'Shared legacy namespace; redeploy to migrate to a dedicated namespace' };
   let timer: NodeJS.Timeout | undefined;
   // Project detail must stay responsive when the cluster is slow or unreachable.
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), timeoutMs); });
-  try { return await Promise.race([readBaselineStatus(projectId, env, clients), timeout]); }
+  try { return await Promise.race([readBaselineStatus(projectId, env, clients, settings), timeout]); }
   catch { return { namespace: env.namespace, policyApplied: false, error: 'Baseline status unavailable' }; }
   finally { clearTimeout(timer); }
 }
 
-async function readBaselineStatus(projectId: string, env: NamespaceEnvironment, clients?: ReturnType<typeof baselineClients>) {
+async function readBaselineStatus(projectId: string, env: NamespaceEnvironment, clients?: ReturnType<typeof baselineClients>, settings?: BaselineSettings) {
+  let namespaceExists = false;
   try {
     const { core, network } = clients || baselineClients();
     // The namespace first: the API's rights inside a project namespace come from a
@@ -229,15 +234,26 @@ async function readBaselineStatus(projectId: string, env: NamespaceEnvironment, 
     // the reads below are refused (403) and Promise.all reported "unavailable"
     // instead of "not applied".
     const ns = await core.readNamespace({ name: env.namespace });
+    namespaceExists = true;
     const [policies, quota, limits] = await Promise.all([
       network.listNamespacedNetworkPolicy({ namespace: env.namespace }),
       core.readNamespacedResourceQuota({ namespace: env.namespace, name: 'project-quota' }),
       core.readNamespacedLimitRange({ namespace: env.namespace, name: 'project-defaults' }),
     ]);
-    const expected = namespaceBaselineManifests(projectId, env, namespaceSettings(projectId, env.name));
+    const expected = namespaceBaselineManifests(projectId, env, settings || namespaceSettings(projectId, env.name));
     const additionalPolicies = policies.items.filter(p => !expected.policies.some(e => e.metadata.name === p.metadata?.name)).map(p => p.metadata?.name);
-    const policyApplied = !additionalPolicies.length && expected.policies.every(p => policies.items.some(actual => actual.metadata?.name === p.metadata.name && canonicalBaseline(fromClientModel('NetworkPolicy', actual.spec)) === canonicalBaseline(p.spec)));
-    return { namespace: env.namespace, policyApplied, additionalPolicies, ownerMatches: ns.metadata?.labels?.['platform.io/project'] === projectId,
+    // baselinePoliciesApplied: every baseline policy is present and current (extra policies aside;
+    // re-applying the baseline never removes those, so the reconcile ignores them).
+    const baselinePoliciesApplied = expected.policies.every(p => policies.items.some(actual => actual.metadata?.name === p.metadata.name && canonicalBaseline(fromClientModel('NetworkPolicy', actual.spec)) === canonicalBaseline(p.spec)));
+    const policyApplied = !additionalPolicies.length && baselinePoliciesApplied;
+    return { namespace: env.namespace, policyApplied, baselinePoliciesApplied, additionalPolicies, ownerMatches: ns.metadata?.labels?.['platform.io/project'] === projectId,
       psa: ns.metadata?.labels?.['pod-security.kubernetes.io/enforce'], quota: { hard: quota.status?.hard || quota.spec?.hard, used: quota.status?.used || {} }, quotaApplied: canonicalBaseline(quota.spec) === canonicalBaseline(expected.quota.spec), limitsApplied: canonicalBaseline(fromClientModel('LimitRange', limits.spec)) === canonicalBaseline(expected.limits.spec) };
-  } catch (e: any) { return { namespace: env.namespace, policyApplied: false, error: e.code === 404 ? 'Baseline not applied' : 'Baseline status unavailable' }; }
+  } catch (e: any) {
+    // 404: no namespace (or no quota/limits) yet. 403 inside an existing namespace: it has no
+    // platform-namespace-baseline RoleBinding (for example Argo CD's CreateNamespace made it).
+    // Either way the baseline is not applied.
+    const code = e.code ?? e.statusCode ?? e.response?.statusCode;
+    const notApplied = code === 404 || (code === 403 && namespaceExists);
+    return { namespace: env.namespace, policyApplied: false, error: notApplied ? 'Baseline not applied' : 'Baseline status unavailable' };
+  }
 }

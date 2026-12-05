@@ -51,6 +51,7 @@ export const DOC_GROUPS: DocGroup[] = [
           p('Connect GitHub or GitLab', 'guides/git-providers'),
           p('Branches and Argo CD', 'guides/gitops-branches'),
           p('Production checklist', 'guides/production-checklist'),
+          p('Run a command', 'guides/run-command'),
         ],
       }),
     ],
@@ -60,6 +61,7 @@ export const DOC_GROUPS: DocGroup[] = [
     id: 'guides',
     pages: [
       p('Build from Git', 'guides/builds'),
+      p('Container resources and app status', 'guides/app-resources-and-status'),
       p('Databases', 'guides/databases', {
         children: [
           p('Slow queries and database health', 'operations/database-monitoring'),
@@ -126,6 +128,7 @@ export const DOC_GROUPS: DocGroup[] = [
           p('apt lock', 'troubleshooting/apt-lock', { heading: 'Install' }),
           p('DNS or IPv6 timeout', 'troubleshooting/dns-ipv6-timeout'),
           p('DNS resolution', 'troubleshooting/general-dns-resolution'),
+          p('Pods cannot resolve names', 'troubleshooting/pod-dns'),
           p('sslip.io inside the cluster', 'troubleshooting/sslip-io-dns'),
           p('k3s port conflict', 'troubleshooting/k3s-port-conflict'),
           p('Docker Hub rate limit', 'troubleshooting/dockerhub-rate-limit'),

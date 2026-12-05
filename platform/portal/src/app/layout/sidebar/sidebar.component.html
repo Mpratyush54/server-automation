@@ -39,6 +39,10 @@
               [attr.title]="isCollapsed ? item.label : null">
               <svg class="side-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[item.icon]"></path></svg>
               @if (!isCollapsed) { <span>{{ item.label }}</span> }
+              @if (item.pendingBadge && pendingAgents > 0) {
+                <span class="side-badge" [class.side-badge-dot]="isCollapsed" data-testid="nav-agents-badge"
+                  [attr.aria-label]="pendingAgents + ' waiting for approval'">{{ isCollapsed ? '' : pendingAgents }}</span>
+              }
             </a>
           } @else {
             <a class="side-link" [href]="item.href" [attr.title]="isCollapsed ? item.label : null">

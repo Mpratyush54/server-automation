@@ -1,5 +1,4 @@
 import { releaseEnv } from './release-version';
-import { ensureProjectNamespace } from './namespace-baseline';
 import { createHash } from 'crypto';
 import { assignedNamespace } from './project-namespace';
 import * as k8s from '@kubernetes/client-node';
@@ -7,7 +6,19 @@ import { PassThrough } from 'stream';
 import { deploymentRestartAnnotationsPatch, deploymentRestartJsonPatch } from './deployment-restart-patch';
 import { loadKubeConfig } from './kube-config';
 import { triggerArgoSync } from './argocd';
+import { argoSourcePath, DEFAULT_DEPLOY_FOLDER } from './deploy-folder';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
+import { ContainerResources, PREVIEW_DEFAULT_RESOURCES, containerResourcesBlock } from './app-resources';
+import { storedEnvironmentResources } from './app-resources-store';
+
+/**
+ * The namespace baseline with the project's ResourceQuota overrides (lib/environment-baselines.ts),
+ * so previews, Ingress writes and Argo CD syncs do not reset the quota set under Usage. Loaded lazily:
+ * environment-baselines pulls in the database layer.
+ */
+async function ensureProjectNamespace(projectId: string, env: { name: string; namespace: string }): Promise<unknown> {
+  return (await import('./environment-baselines')).ensureNamespaceWithProjectSettings(projectId, env);
+}
 
 export type { NodeResourceMetrics } from './node-metrics';
 export { parseResourceQuantity, buildNodeResourceMetrics } from './node-metrics';
@@ -214,7 +225,7 @@ export async function deployK8sPreview(
   imageTag: string,
   projectId: string,
   release: string = imageTag,
-  options: { pullSecret?: boolean } = {},
+  options: { pullSecret?: boolean; resources?: ContainerResources | null } = {},
 ): Promise<boolean> {
   const sanitized = branch
     .replace(/^(feature|fix|chore)\//i, '')
@@ -239,6 +250,8 @@ export async function deployK8sPreview(
     await ensureProjectNamespace(projectId, { name: 'preview', namespace });
     // Images from the build registry need the project's pull-only credential, as source workloads do.
     if (options.pullSecret) await (await import('./source-deploy')).applySourcePullSecret(namespace, projectId);
+    // Configuration > Environments > preview > Container resources, else the built-in values.
+    const resources = options.resources === undefined ? await storedEnvironmentResources(projectId, 'preview') : options.resources;
 
     // Create/patch Deployment
     const deployment: k8s.V1Deployment = {
@@ -261,7 +274,7 @@ export async function deployK8sPreview(
               // the namespace's default ServiceAccount carries cairn-registry when one is stored.
               envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }],
               env: [{ name: 'PORT', value: String(PREVIEW_CONTAINER_PORT) }, ...releaseEnv(release)],
-              resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '500m', memory: '512Mi' } },
+              resources: containerResourcesBlock(resources || PREVIEW_DEFAULT_RESOURCES),
               readinessProbe: { tcpSocket: { port: PREVIEW_CONTAINER_PORT }, periodSeconds: 2, failureThreshold: 30 },
               securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
               ports: [{ containerPort: PREVIEW_CONTAINER_PORT }],
@@ -502,11 +515,12 @@ export async function ensureAndSyncArgoApp(opts: {
   targetRevision: string;
   namespace: string;
   imageTag?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+  /** Path used for a new Application when `path` is not given (an existing one keeps its path). */
+  defaultPath?: string;
+}): Promise<{ ok: boolean; error?: string; path?: string }> {
   const {
     appName,
     repoURL,
-    path = 'k8s',
     targetRevision,
     namespace,
     imageTag,
@@ -539,6 +553,9 @@ export async function ensureAndSyncArgoApp(opts: {
     } catch {
       app = null;
     }
+
+    // Never reset the deploy folder: without an explicit path the Application keeps its own.
+    const path = argoSourcePath(opts.path || null, app?.spec?.source?.path, opts.defaultPath || DEFAULT_DEPLOY_FOLDER);
 
     const application = {
       apiVersion: 'argoproj.io/v1alpha1',
@@ -616,7 +633,7 @@ export async function ensureAndSyncArgoApp(opts: {
       console.warn(`[argo] sync trigger warning for ${appName}:`, syncErr.message);
     }
 
-    return { ok: true };
+    return { ok: true, path };
   } catch (err: any) {
     console.error(`[argo] ensureAndSyncArgoApp failed for ${appName}:`, err.message);
     return { ok: false, error: err.message };
@@ -636,7 +653,7 @@ export async function updateArgoCDApp(appName: string, imageTag: string): Promis
     });
     const app = appResponse.body || appResponse;
     const repoURL = app?.spec?.source?.repoURL;
-    const path = app?.spec?.source?.path || 'k8s';
+    const path = app?.spec?.source?.path || DEFAULT_DEPLOY_FOLDER;
     const revision = app?.spec?.source?.targetRevision || 'HEAD';
     const namespace = app?.spec?.destination?.namespace || 'default';
     if (!repoURL) return false;

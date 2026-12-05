@@ -1,4 +1,6 @@
 jest.mock('../../../src/lib/namespace-baseline', () => ({ ensureProjectNamespace: jest.fn().mockResolvedValue({}) }));
+const mockStoredResources = jest.fn();
+jest.mock('../../../src/lib/app-resources-store', () => ({ storedEnvironmentResources: (...a: unknown[]) => mockStoredResources(...a) }));
 const mockApi: any = {
   readNamespacedDeployment: jest.fn(),
   getNamespacedCustomObject: jest.fn(), replaceNamespacedCustomObject: jest.fn(),
@@ -93,4 +95,12 @@ it('rejects stored preview names owned by another project', async () => {
   mockApi.readNamespacedDeployment.mockResolvedValueOnce({ metadata: { labels: { 'platform-project-id': 'foreign' } } });
   expect(await terminateK8sPreview('feature/test', 'id-a', 'preview-foreign')).toBe(false);
   expect(mockApi.deleteNamespacedDeployment).not.toHaveBeenCalled();
+});
+
+it('applies the stored container resources of the preview environment', async () => {
+  const stored = { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '250m', memory: '256Mi' } };
+  mockStoredResources.mockResolvedValueOnce(stored);
+  await deployK8sPreview('alpha', 'feature/sized', 'nginx:alpine', 'id-a');
+  expect(mockStoredResources).toHaveBeenCalledWith('id-a', 'preview');
+  expect(mockApi.createNamespacedDeployment.mock.calls[0][0].body.spec.template.spec.containers[0].resources).toEqual(stored);
 });

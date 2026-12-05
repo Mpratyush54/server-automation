@@ -134,6 +134,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/getting-started/sdk-examples
 - https://cairnpaas.dev/docs/getting-started/upgrade-guide.md
   html: https://cairnpaas.dev/docs/getting-started/upgrade-guide
+- https://cairnpaas.dev/docs/guides/app-resources-and-status.md
+  html: https://cairnpaas.dev/docs/guides/app-resources-and-status
 - https://cairnpaas.dev/docs/guides/authentication.md
   html: https://cairnpaas.dev/docs/guides/authentication
 - https://cairnpaas.dev/docs/guides/builds.md
@@ -164,6 +166,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/guides/preview-environments
 - https://cairnpaas.dev/docs/guides/production-checklist.md
   html: https://cairnpaas.dev/docs/guides/production-checklist
+- https://cairnpaas.dev/docs/guides/run-command.md
+  html: https://cairnpaas.dev/docs/guides/run-command
 - https://cairnpaas.dev/docs/guides/secrets-management.md
   html: https://cairnpaas.dev/docs/guides/secrets-management
 - https://cairnpaas.dev/docs/guides/status-pages.md
@@ -254,6 +258,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/troubleshooting/minio-template-error
 - https://cairnpaas.dev/docs/troubleshooting/mongodb-validation.md
   html: https://cairnpaas.dev/docs/troubleshooting/mongodb-validation
+- https://cairnpaas.dev/docs/troubleshooting/pod-dns.md
+  html: https://cairnpaas.dev/docs/troubleshooting/pod-dns
 - https://cairnpaas.dev/docs/troubleshooting/portainer-oidc-ssl.md
   html: https://cairnpaas.dev/docs/troubleshooting/portainer-oidc-ssl
 - https://cairnpaas.dev/docs/troubleshooting/portainer-setup-token.md

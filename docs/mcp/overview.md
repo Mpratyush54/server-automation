@@ -1,12 +1,12 @@
 # Let an AI assistant work with your server
 
-This page helps you connect an AI assistant, such as Claude, ChatGPT, Cursor, VS Code or Claude Code, to your Cairn server. In the portal, open any project, go to **Monitoring** and pick the **AI agents** view to copy the connector URL, see connected assistants and approve requests.
+This page helps you connect an AI assistant, such as Claude, ChatGPT, Cursor, VS Code or Claude Code, to your Cairn server. In the portal, open **AI agents (MCP)** in the main menu to copy the connector URL, create your own token, see connected assistants and approve requests.
 
 Cairn uses MCP (Model Context Protocol, the standard way AI tools call outside services). The assistant gets a fixed set of tools: check health, list projects, read logs, pods and nodes, and run a short list of allowed cluster commands. It never gets a shell on your server.
 
 ## Connect an assistant
 
-1. In the portal, open a project, go to **Monitoring**, then **AI agents**, and copy the **Connector URL** (your portal address followed by `/mcp`).
+1. In the portal, open **AI agents (MCP)** in the main menu and copy the **Connector URL** (your portal address followed by `/mcp`).
 2. Paste it into your assistant as a custom connector or remote MCP server.
 3. Sign in to Cairn in the browser window that opens, check the permissions and select **Approve**.
 4. Ask the assistant: "Check Cairn health and list my projects."

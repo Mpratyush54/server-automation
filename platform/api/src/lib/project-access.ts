@@ -29,6 +29,11 @@ export async function userCanAccessProject(
   return PROJECT_ROLE_RANK[membership.role] >= PROJECT_ROLE_RANK[minRole];
 }
 
+/** The person an agent acts for: a connected assistant's approver, or an agent token's owner. */
+export function agentPerson(agent: { delegatedUser?: { id: string; role: string } | null; owner?: { id: string; role: string } | null } | null | undefined): { id: string; role: string } | null {
+  return agent?.delegatedUser || agent?.owner || null;
+}
+
 function agentHasScope(req: AuthenticatedRequest, scope: string): boolean {
   const scopes = req.agentToken?.scopes || [];
   return scopes.includes('*') || scopes.includes(scope);
@@ -39,12 +44,14 @@ export async function requireProjectAccess(
   projectId: string,
   minRole: ProjectAccessRole = ProjectAccessRole.VIEWER,
 ): Promise<{ ok: true; membership: ProjectMember | null } | { ok: false; status: number; error: string }> {
-  // Agent tokens with projects:read may view any project; mutating minRoles still require human JWT.
-  // A connected assistant (remote MCP) is further limited to the projects its person can see.
+  // Agents with projects:read may view projects; mutating minRoles still require human JWT.
+  // An agent is limited to the projects the person it acts for can see: the approver of a
+  // connected assistant (remote MCP), or the owner of an agent token. Only tokens created before
+  // ownership was recorded (no owner) keep seeing every project.
   if (req.agentToken) {
     if (minRole === ProjectAccessRole.VIEWER && agentHasScope(req, 'projects:read')) {
-      const delegated = req.agentToken.delegatedUser;
-      if (delegated && !(await userCanAccessProject(projectId, delegated, ProjectAccessRole.VIEWER))) {
+      const person = agentPerson(req.agentToken);
+      if (person && !(await userCanAccessProject(projectId, person, ProjectAccessRole.VIEWER))) {
         return { ok: false, status: 403, error: 'Forbidden: no access to this project' };
       }
       return { ok: true, membership: null };
@@ -67,14 +74,16 @@ export async function requireProjectAccess(
 
 export async function listAccessibleProjectIds(
   user: { id: string; role: string } | undefined,
-  agent?: { scopes: string[]; delegatedUser?: { id: string; role: string } } | null,
+  agent?: { scopes: string[]; delegatedUser?: { id: string; role: string }; owner?: { id: string; role: string } | null } | null,
 ): Promise<string[] | null> {
   // null = all projects
   const agentCanRead = !!agent && (agent.scopes.includes('*') || agent.scopes.includes('projects:read'));
-  if (agent?.delegatedUser) {
-    // Connected assistant: only the projects its person can see, and only with projects:read.
+  const person = agentPerson(agent);
+  if (agent && person) {
+    // Connected assistant or owned agent token: only the projects its person can see, and only
+    // with projects:read.
     if (!agentCanRead) return [];
-    user = agent.delegatedUser;
+    user = person;
   } else if (agentCanRead) {
     return null;
   }

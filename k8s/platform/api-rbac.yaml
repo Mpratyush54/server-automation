@@ -173,6 +173,11 @@ spec:
 # Source builds (#55): RBAC cannot restrict the name of a created object, so
 # the baseline "secrets: create" grant is confined here to the single image-pull
 # Secret the API writes in project namespaces (pull-only, per project).
+# Registry aliases (lib/env-secrets.ts): the project's pull credential under the
+# extra names its manifests reference in imagePullSecrets (e.g. ghcr-pull). They
+# carry platform.io/registry-alias: "true", and the unnamed secrets update/delete
+# grant is admitted only for Secrets that already carry it, so the API never
+# overwrites or deletes a Secret it did not create.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -186,18 +191,27 @@ spec:
     resourceRules:
     - apiGroups: [""]
       apiVersions: ["v1"]
-      operations: ["CREATE", "UPDATE"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
       resources: ["secrets"]
   matchConditions:
   - name: platform-api-only
     expression: "request.userInfo.username == 'system:serviceaccount:platform:platform-api'"
+  variables:
+  - name: alias
+    expression: "request.operation != 'DELETE' && !(object.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk']) && has(object.metadata.labels) && 'platform.io/registry-alias' in object.metadata.labels && object.metadata.labels['platform.io/registry-alias'] == 'true' && 'app.kubernetes.io/managed-by' in object.metadata.labels && object.metadata.labels['app.kubernetes.io/managed-by'] == 'platform'"
+  - name: oldAlias
+    expression: "request.operation != 'CREATE' && has(oldObject.metadata.labels) && 'platform.io/registry-alias' in oldObject.metadata.labels && oldObject.metadata.labels['platform.io/registry-alias'] == 'true'"
   validations:
-  - expression: "(object.metadata.name in ['source-registry', 'cairn-registry'] && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson') || (object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque')"
-    message: "The platform API may only write the source-registry and cairn-registry image-pull Secrets and the cairn-sdk Secret in project namespaces"
-  - expression: "object.metadata.name == 'cairn-sdk' || (has(object.data) && size(object.data) == 1 && '.dockerconfigjson' in object.data)"
-    message: "The source-registry and cairn-registry Secrets may only carry .dockerconfigjson"
-  - expression: "object.metadata.name != 'cairn-sdk' || (has(object.data) && size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data)"
+  - expression: "request.operation == 'DELETE' || (object.metadata.name in ['source-registry', 'cairn-registry'] && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson') || (object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque') || (variables.alias && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson')"
+    message: "The platform API may only write the source-registry and cairn-registry image-pull Secrets, labeled registry aliases and the cairn-sdk Secret in project namespaces"
+  - expression: "request.operation == 'DELETE' || object.metadata.name == 'cairn-sdk' || (has(object.data) && size(object.data) == 1 && '.dockerconfigjson' in object.data)"
+    message: "The source-registry and cairn-registry Secrets and registry aliases may only carry .dockerconfigjson"
+  - expression: "request.operation == 'DELETE' || object.metadata.name != 'cairn-sdk' || (has(object.data) && size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data)"
     message: "The cairn-sdk Secret may only carry PLATFORM_URL, PLATFORM_SDK_TOKEN, PLATFORM_PROJECT_NAME and PLATFORM_ENVIRONMENT"
+  - expression: "request.operation != 'UPDATE' || object.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk'] || variables.oldAlias"
+    message: "The platform API may only replace registry aliases it created"
+  - expression: "request.operation != 'DELETE' || oldObject.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk'] || variables.oldAlias"
+    message: "The platform API may only delete its own Secrets in project namespaces"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -244,6 +258,108 @@ metadata:
 spec:
   policyName: platform-project-serviceaccounts
   validationActions: [Deny]
+---
+# Run command (platform/api/src/lib/app-command.ts): RBAC cannot restrict the
+# shape of a created Job, so the baseline "jobs: create, delete" grant is
+# confined here to command-run Jobs: labelled, one unprivileged container, no
+# ServiceAccount token, no host namespaces, only Secret/ConfigMap/scratch
+# volumes, at most an hour, no retries and a cleanup TTL.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-project-jobs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+      - {key: platform.io/project, operator: Exists}
+    resourceRules:
+    - apiGroups: ["batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "DELETE"]
+      resources: ["jobs"]
+  matchConditions:
+  - name: platform-api-only
+    expression: "request.userInfo.username == 'system:serviceaccount:platform:platform-api'"
+  variables:
+  - name: target
+    expression: "request.operation == 'DELETE' ? oldObject : object"
+  - name: pod
+    expression: "variables.target.spec.template.spec"
+  validations:
+  - expression: "has(variables.target.metadata.labels) && 'cairn.dev/command-run' in variables.target.metadata.labels && has(variables.target.spec.template.metadata) && has(variables.target.spec.template.metadata.labels) && 'cairn.dev/command-run' in variables.target.spec.template.metadata.labels"
+    message: "The platform API may only create and delete command-run Jobs in project namespaces"
+  - expression: "has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false && !(has(variables.pod.hostNetwork) && variables.pod.hostNetwork) && !(has(variables.pod.hostPID) && variables.pod.hostPID) && !(has(variables.pod.hostIPC) && variables.pod.hostIPC)"
+    message: "Command-run pods may not mount a ServiceAccount token or use host namespaces"
+  - expression: "size(variables.pod.containers) == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && variables.pod.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == false)"
+    message: "Command-run pods run one unprivileged container"
+  - expression: "!has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.secret) || has(v.configMap) || has(v.emptyDir) || has(v.downwardAPI) || (has(v.projected) && v.projected.sources.all(s, has(s.secret) || has(s.configMap) || has(s.downwardAPI))))"
+    message: "Command-run pods may only mount Secrets, ConfigMaps and scratch volumes"
+  - expression: "has(variables.target.spec.activeDeadlineSeconds) && variables.target.spec.activeDeadlineSeconds <= 3600 && has(variables.target.spec.backoffLimit) && variables.target.spec.backoffLimit == 0 && has(variables.target.spec.ttlSecondsAfterFinished)"
+    message: "Command-run Jobs need a time limit of at most an hour, no retries and a cleanup TTL"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-project-jobs
+spec:
+  policyName: platform-project-jobs
+  validationActions: [Deny]
+---
+# Host operations started from the portal (backups, backup settings, upgrades): the API
+# runs `platformctl` on the host in a Job, with the same root/hostPID boundary
+# as the nightly platform-backup-nightly CronJob. RBAC cannot look inside a Job,
+# so this policy pins what the API may create: one container, the fixed image
+# and nsenter command, no volumes, env only from the short-lived input Secret,
+# and an exact argument list per operation. Anything else is refused, so the
+# grant cannot be used to run other commands on the host.
+#
+# Off by default: this policy does nothing until `platformctl host-operations
+# enable` applies its binding together with the Job rights
+# (platform-host-operations.yaml). Without them the API cannot create Jobs.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-host-operations
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: platform
+    resourceRules:
+    - apiGroups: ["batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["jobs"]
+  matchConditions:
+  - name: platform-api-only
+    expression: "request.userInfo.username == 'system:serviceaccount:platform:platform-api'"
+  variables:
+  - name: job
+    expression: "request.operation == 'DELETE' ? oldObject : object"
+  - name: op
+    expression: "has(variables.job.metadata.labels) && 'platform.io/host-op' in variables.job.metadata.labels ? variables.job.metadata.labels['platform.io/host-op'] : ''"
+  - name: pod
+    expression: "variables.job.spec.template.spec"
+  - name: c
+    expression: "variables.pod.containers[0]"
+  - name: args
+    expression: "has(variables.c.args) ? variables.c.args : []"
+  validations:
+  - expression: "variables.op in ['backup', 'restore-test', 'backup-target', 'backup-key', 'backup-schedule', 'upgrade']"
+    message: "The platform API may only manage its own host operation Jobs"
+  - expression: "request.operation != 'UPDATE'"
+    message: "Host operation Jobs cannot be changed after they are created"
+  - expression: "request.operation == 'DELETE' || (size(variables.pod.containers) == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && !has(variables.pod.volumes) && !has(variables.pod.hostNetwork) && !has(variables.pod.hostIPC) && has(variables.pod.hostPID) && variables.pod.hostPID == true && has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false && (!has(variables.pod.serviceAccountName) || variables.pod.serviceAccountName == 'default'))"
+    message: "Host operation Jobs run one container without volumes, host network or a service account token"
+  - expression: "request.operation == 'DELETE' || (variables.c.image == 'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391' && !has(variables.c.envFrom) && !has(variables.c.volumeMounts) && (variables.c.command == ['nsenter', '-t', '1', '-m', '-u', '-i', '-n', '--root', '--wd', '--', '/usr/local/bin/platformctl'] || variables.c.command == ['nsenter', '-t', '1', '-m', '-u', '-i', '-n', '--root', '--wd', '--', 'nice', '-n', '19', 'ionice', '-c', '3', '/usr/local/bin/platformctl']))"
+    message: "Host operation Jobs may only run /usr/local/bin/platformctl on the host"
+  - expression: "request.operation == 'DELETE' || !has(variables.c.env) || variables.c.env.all(e, e.name in ['BACKUP_S3_ACCESS_KEY', 'BACKUP_S3_SECRET_KEY', 'PLATFORMCTL_AGE_IDENTITY'] && has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name == 'platform-host-op-input')"
+    message: "Host operation Jobs read their input only from the platform-host-op-input Secret"
+  - expression: "request.operation == 'DELETE' || (variables.op == 'upgrade' && size(variables.args) == 3 && variables.args[0] == 'upgrade' && variables.args[1].matches('^--to=v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$') && variables.args[2] == '--yes') || (variables.op == 'backup' && variables.args == ['backup', '--all']) || (variables.op == 'restore-test' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'restore-test' && variables.args.all(a, a.matches('^(backup|restore-test|--identity-from-env|--from=[0-9A-Za-z.-]{1,64})$'))) || (variables.op == 'backup-target' && size(variables.args) >= 4 && variables.args[0] == 'backup' && variables.args[1] == 'target' && variables.args[2] == 'set' && variables.args.all(a, a.matches('^(backup|target|set|--endpoint=https?://[A-Za-z0-9.:/_-]{1,255}|--bucket=[a-z0-9][a-z0-9.-]{1,62}|--region=[A-Za-z0-9-]{1,32}|--prefix=[A-Za-z0-9._/-]{1,200})$'))) || (variables.op == 'backup-key' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'init' && variables.args.all(a, a.matches('^(backup|init|--replace|--recipient=age1[0-9a-z]{50,70}|--keep-(daily|weekly|monthly)=[0-9]{1,4})$'))) || (variables.op == 'backup-schedule' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'schedule' && variables.args.all(a, a.matches('^(backup|schedule|--off|--at=([01][0-9]|2[0-3]):[0-5][0-9]|--keep-(daily|weekly|monthly)=[0-9]{1,4})$')))"
+    message: "Host operation arguments are not on the allowed list"
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -316,7 +432,7 @@ metadata:
 rules:
 - apiGroups: [""]
   resources: ["configmaps"]
-  resourceNames: ["platform-backup-backup", "platform-backup-restore-test", "platform-backup-target", "platform-license-status"]
+  resourceNames: ["platform-backup-backup", "platform-backup-restore-test", "platform-backup-target", "platform-backup-settings", "platform-upgrade-history", "platform-license-status"]
   verbs: ["get"]
 - apiGroups: [""]
   resources: ["secrets"]
@@ -361,6 +477,12 @@ rules:
   resources: ["leases"]
   resourceNames: ["platform-api-leader"]
   verbs: ["get", "update"]
+# Host operations from the portal: read-only, so the portal can show the
+# status and history of server tasks. Starting them (create/delete) is the
+# opt-in platform-api-host-operations Role (platform-host-operations.yaml).
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -473,6 +595,13 @@ rules:
 - apiGroups: ["cert-manager.io"]
   resources: ["certificates"]
   verbs: ["list"]
+# Environment variable status (lib/app-status.ts): get (no list or watch) the
+# ConfigMaps a workload in this project namespace references, to report whether
+# each exists and its key names. Values are never returned. Secrets stay
+# unreadable: their state comes from pod status and events.
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get"]
 
 - apiGroups: ["autoscaling"]
   resources: ["horizontalpodautoscalers"]
@@ -520,9 +649,21 @@ rules:
   resources: ["secrets"]
   resourceNames: ["cairn-sdk", "cairn-registry"]
   verbs: ["get", "update", "delete"]
+# Registry aliases: the pull credential under extra names (create is granted
+# above). update/delete cannot be limited by name; platform-project-secrets
+# admits them only for Secrets labeled platform.io/registry-alias (the API's own
+# copies). No get or list: the API never reads other Secrets.
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["update", "delete"]
 # The default ServiceAccount lists cairn-registry in imagePullSecrets so pods from
 # user manifests pull with it; platform-project-serviceaccounts allows no other change.
 - apiGroups: [""]
   resources: ["serviceaccounts"]
   resourceNames: ["default"]
   verbs: ["get", "update"]
+# Run command (lib/app-command.ts): one-off Jobs from the app's image, confined
+# to command-run Jobs by platform-project-jobs. get reads the result back.
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "create", "delete"]

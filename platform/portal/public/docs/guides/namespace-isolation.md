@@ -2,6 +2,8 @@
 
 Each environment of each project runs in its own Kubernetes namespace (a walled-off area of the cluster). Apps in one project cannot reach apps in another, and each environment has resource limits. You can see the state on the project page under **Settings > Namespace isolation**.
 
+Cairn sets up the namespace and its rules when the environment is created: all of development, staging and production when you create the project, not on each environment's first deploy. Every 30 minutes Cairn also checks each environment and applies the rules where they are missing or changed, so environments created by older versions, or set up while the cluster was unreachable, are fixed without a deploy.
+
 ## What an app can and cannot do
 
 An app can:
@@ -35,7 +37,7 @@ A container that sets no resources gets requests of 100m CPU / 128Mi and limits 
 1. Open the project and go to **Settings**.
 2. Find **Namespace isolation**. Each environment shows its network policies, Pod Security level and quota use.
 
-A warning appears when ownership labels do not match, when extra network policies need review, or when quotas differ from the configured baseline.
+A warning appears when ownership labels do not match, when extra network policies need review, or when quotas differ from the configured baseline (including the project's quota overrides). **Baseline not applied** means the namespace, or Cairn's access to it, is missing; the check that runs every 30 minutes applies it.
 
 ## Change limits or internet access
 
@@ -156,13 +158,15 @@ Enforcement is blocked while current pods have security or resource warnings. It
 | `clusterroles/platform-namespace-baseline` | that one role | bind | reference the baseline role from that RoleBinding |
 | `networkpolicies`, `resourcequotas`, `limitranges` | each project namespace (RoleBinding to ClusterRole `platform-namespace-baseline`) | get, list, create, update | apply the baseline, status, backfill report |
 | `statefulsets` | each project namespace (same RoleBinding) | get, list, update | add the release environment variables when a deploy finalizes |
+| `secrets` | each project namespace (same RoleBinding) | get, update, delete on `cairn-sdk` and `cairn-registry`; create; update, delete on other names | [environment Secrets](environment-secrets.md) and the registry credential's extra names; never read or list other Secrets |
 
-No patch, watch, escalate or clusterrolebindings rights are granted. The only delete rights are for project deletion. Fail-closed ValidatingAdmissionPolicies limit these verbs:
+No patch, watch, escalate or clusterrolebindings rights are granted. Apart from project deletion, the only delete rights are for Secrets Cairn writes. Fail-closed ValidatingAdmissionPolicies limit these verbs:
 
 - `platform-project-namespaces` lets the API create or update only non-reserved namespaces that carry `platform.io/project` and `platform.io/env` labels, and never change an existing owner label.
 - `platform-project-namespace-delete` lets it delete only such labelled, non-reserved namespaces. The API also checks that the label holds the deleted project's own id.
 - `platform-argocd-application-delete` lets it delete only Argo CD applications it created (`app.kubernetes.io/managed-by` is `platform` or `platform-sdk`).
 - `platform-baseline-bindings` lets it create or update only the exact baseline RoleBinding, for the exact role and the Cairn API service account, in such namespaces.
+- `platform-project-secrets` lets it write only its own Secrets in project namespaces, and update or delete a Secret of another name only when it carries the `platform.io/registry-alias` label Cairn puts on its copies.
 
 A new RoleBinding reaches the authorizer with a delay, so the first baseline write retries briefly on 403. The baseline ClusterRole has no ClusterRoleBinding, and no policy, quota or limit rights exist in system or platform namespaces. Creating and labelling namespaces stays a trusted API permission, because RBAC cannot filter namespaces by label. Install the admission guards before granting bootstrap rights. Cluster administrators and GitOps permissions stay trusted and must not let tenants rewrite namespace ownership or baseline policies.
 

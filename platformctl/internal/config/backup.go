@@ -121,6 +121,20 @@ func (c *Config) PromptBackupTarget() {
 
 var askSecretFn = askSecret
 
+// PromptNightlyBackups offers encrypted nightly archives during provision.
+// With yes, provision makes the age key itself and prints the private half
+// once at the end; at is the nightly time (HH:MM UTC).
+func PromptNightlyBackups(yes *bool, at *string) {
+	color.Cyan("\n  ■ Nightly encrypted backups\n")
+	color.Yellow("    Every night Cairn can save an encrypted copy of its databases, files and settings.")
+	color.Yellow("    Cairn makes the key and shows it once at the end of the install. Keep it off this server.")
+	color.Yellow("    You can also turn this on later in the portal: Settings → Backups.\n")
+	askBool("Turn on nightly encrypted backups", yes)
+	if *yes {
+		askAlways("Time of the nightly backup (HH:MM, UTC)", at, *at)
+	}
+}
+
 func (c *Config) backupEnv() (string, error) {
 	b := c.Backup
 	for _, v := range []string{b.Mode, b.Endpoint, b.Bucket, b.Region, b.Prefix, c.PostgresEngine} {

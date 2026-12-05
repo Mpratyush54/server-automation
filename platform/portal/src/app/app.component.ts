@@ -4,6 +4,7 @@ import { SidebarComponent } from './layout/sidebar/sidebar.component';
 import { HeaderComponent } from './layout/header/header.component';
 import { StepUpModalComponent } from './shared/step-up-modal.component';
 import { FeedbackHostComponent } from './shared/feedback/feedback-host.component';
+import { UpgradeBannerComponent } from './shared/upgrade-banner.component';
 
 import { filter } from 'rxjs';
 
@@ -13,7 +14,7 @@ export const MARKETING_SEGMENTS = new Set(['', 'landing', 'about', 'pricing', 't
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, SidebarComponent, HeaderComponent, StepUpModalComponent, FeedbackHostComponent],
+  imports: [RouterOutlet, SidebarComponent, HeaderComponent, StepUpModalComponent, FeedbackHostComponent, UpgradeBannerComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })

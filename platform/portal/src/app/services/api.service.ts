@@ -39,9 +39,61 @@ export class ApiService {
   putEnvironmentAutoscaling(projectId: string, environmentId: string, settings: any): Observable<any> {
     return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`, settings);
   }
+  // Container CPU/memory and runtime status of one environment
+  getEnvironmentResources(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`);
+  }
+  putEnvironmentResources(projectId: string, environmentId: string, resources: any): Observable<any> {
+    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`, resources);
+  }
+  resetEnvironmentResources(projectId: string, environmentId: string): Observable<any> {
+    return this.http.delete(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`);
+  }
+  getEnvironmentPods(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods`);
+  }
+  getEnvironmentEvents(projectId: string, environmentId: string, filter: { object?: string; type?: string } = {}): Observable<any> {
+    const params: Record<string, string> = {};
+    if (filter.object) params['object'] = filter.object;
+    if (filter.type) params['type'] = filter.type;
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/events`, { params });
+  }
+  getContainerLogs(projectId: string, environmentId: string, pod: string, opts: { container?: string; previous?: boolean; tailLines?: number } = {}): Observable<any> {
+    const params: Record<string, string> = {};
+    if (opts.container) params['container'] = opts.container;
+    if (opts.previous) params['previous'] = 'true';
+    if (opts.tailLines) params['tailLines'] = String(opts.tailLines);
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods/${encodeURIComponent(pod)}/logs`, { params });
+  }
+  getEnvironmentVariableStatus(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/env-status`);
+  }
   deploy(data: any): Observable<any> { return this.http.post(`${this.base}/deploy`, data); }
+  /** Deploy form pre-check: deploy folder and hosts other environments own. */
+  validateDeploy(projectId: string, body: { environmentId: string; gitPath?: string }): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/deploy/validate`, body);
+  }
+  setEnvironmentDeployFolder(projectId: string, environmentId: string, deployFolder: string | null): Observable<any> {
+    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/deploy-folder`, { deployFolder });
+  }
   rollback(data: any): Observable<any> { return this.http.post(`${this.base}/rollback`, { reason: 'Manual rollback from deployment view', ...data }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); }
   restartDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/restart`, {}); }
+  // Run command: one-off commands in an app's container, with history
+  getCommandTargets(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/targets`);
+  }
+  getCommandRuns(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands`);
+  }
+  getCommandRun(projectId: string, environmentId: string, runId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}`);
+  }
+  runCommand(projectId: string, environmentId: string, body: any): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands`, body);
+  }
+  cancelCommandRun(projectId: string, environmentId: string, runId: string): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}/cancel`, {});
+  }
   getProjectDeployments(projectId: string): Observable<any> { return this.http.get(`${this.base}/deployments/${projectId}`); }
   getDeployment(id: string): Observable<any> { return this.http.get(`${this.base}/deployments/${id}`); }
   terminateDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/terminate`, {}); }
@@ -139,7 +191,7 @@ export class ApiService {
   deleteProjectToken(projectId: string, tokenId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/tokens/${tokenId}`); }
   // Per-environment secrets: registry pull credential (cairn-registry) and the cairn-sdk token.
   getRegistryCredential(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/registry-credential`); }
-  saveRegistryCredential(projectId: string, data: { registryHost: string; username: string; token: string }): Observable<any> {
+  saveRegistryCredential(projectId: string, data: { registryHost: string; username: string; token?: string; extraSecretNames?: string | string[] }): Observable<any> {
     return this.http.put(`${this.base}/projects/${projectId}/registry-credential`, data);
   }
   deleteRegistryCredential(projectId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/registry-credential`); }
@@ -236,6 +288,19 @@ export class ApiService {
   approveAgentCommand(id: string): Observable<any> { return this.http.post(`${this.base}/agent/commands/${id}/approve`, {}); }
   rejectAgentCommand(id: string, reason?: string): Observable<any> {
     return this.http.post(`${this.base}/agent/commands/${id}/reject`, reason ? { reason } : {});
+  }
+  // Typed agent actions (deploy, rollback, variables, deploy folder, autoscaling) waiting for a person.
+  getPendingAgentActions(): Observable<any> { return this.http.get(`${this.base}/agent/actions/pending`); }
+  getAgentPendingCount(): Observable<any> { return this.http.get(`${this.base}/agent/pending-count`); }
+  // Personal agent tokens: every signed-in person manages their own.
+  getMyAgentTokens(): Observable<any> { return this.http.get(`${this.base}/agent-tokens/mine`); }
+  createMyAgentToken(data: { name: string; scopes?: string[]; expiresInDays?: number }): Observable<any> {
+    return this.http.post(`${this.base}/agent-tokens/mine`, data);
+  }
+  revokeMyAgentToken(id: string): Observable<any> { return this.http.delete(`${this.base}/agent-tokens/mine/${id}`); }
+  approveAgentAction(id: string): Observable<any> { return this.http.post(`${this.base}/agent/actions/${id}/approve`, {}); }
+  rejectAgentAction(id: string, reason?: string): Observable<any> {
+    return this.http.post(`${this.base}/agent/actions/${id}/reject`, reason ? { reason } : {});
   }
   // Connected AI assistants (remote MCP, #193): own connections; admins and devops see all.
   getMcpConnections(): Observable<any> { return this.http.get(`${this.base}/mcp/connections`); }

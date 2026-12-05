@@ -6,6 +6,9 @@
 > `lookup registry-1.docker.io on 127.0.0.53:53: i/o timeout`
 > or similar "i/o timeout" DNS lookup errors.
 
+> [!NOTE]
+> This page is about the **host's** resolver. If only pods fail (the host resolves the name), or the install's pod DNS check fails, see [Pods cannot resolve names](pod-dns.md): pods do not use `127.0.0.53`.
+
 ## Root Cause
 
 `systemd-resolved` (listening on `127.0.0.53:53`) forwards DNS queries to the upstream DNS servers configured in `/etc/systemd/resolved.conf`. When the upstream is a private DNS resolver (e.g., k3d's built-in `coredns` at `10.43.0.10`, or the host's own DNS server), it may fail to resolve external names. This happens because:

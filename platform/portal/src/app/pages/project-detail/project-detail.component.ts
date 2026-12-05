@@ -1,4 +1,5 @@
 import { BuildsPanelComponent } from './builds-panel.component';
+import { RunCommandComponent } from './run-command.component';
 import { DatabaseInsightsPanelComponent } from './database-insights-panel.component';
 import { ReleasesPanelComponent } from './releases-panel.component';
 import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
@@ -7,6 +8,8 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AutoscalingComponent } from './autoscaling.component';
+import { ContainerResourcesComponent } from './container-resources.component';
+import { EnvironmentRuntimeComponent } from './environment-runtime.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ArgocdPanelComponent } from './argocd-panel.component';
@@ -28,6 +31,7 @@ import { HeatmapsComponent } from '../heatmaps/heatmaps.component';
 import { SyntheticsComponent } from '../synthetics/synthetics.component';
 import { StatusPageEditorComponent } from '../status-page/status-page-editor.component';
 import { ProjectAgentsComponent } from './project-agents.component';
+import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel } from './deploy-checks';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 
@@ -37,8 +41,8 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [AutoscalingComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
-    ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent],
+  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
+    ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
   templateUrl: './project-detail.component.html',
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
 })
@@ -101,7 +105,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   backupInProgress = false;
 
   // Form DTOs — empty until loaded from project's GitHub/GitLab repo
-  deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: 'k8s' };
+  deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: '' };
+  /** Problems the deploy pre-check found (deploy folder, host owned by another environment). */
+  deployCheckErrors: string[] = [];
   deployInProgress = false;
   /** Operation id of the last deploy started here (GET /api/operations/:id progress). */
   deployOperationId: string | null = null;
@@ -214,6 +220,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       this.project = await firstValueFrom(this.api.getProject(id));
       if (this.project?.environments?.length) {
         this.deployDto.environmentId = this.project.environments[0].id;
+        this.onDeployEnvChange(false);
       }
       this.projectSettings = {
         repositoryUrl: this.project?.repositoryUrl || '',
@@ -507,6 +514,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       return;
     }
     this.deployInProgress = true;
+    // Same checks as POST /deploy, shown in the form before anything starts.
+    if (!(await this.checkDeploy())) {
+      this.deployInProgress = false;
+      return;
+    }
+    const gitPath = this.deployDto.gitPath.trim() || undefined;
     try {
       const payload = {
         projectId: this.project.id,
@@ -515,10 +528,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         branch: this.deployDto.branch || this.project?.gitRevision || this.project?.defaultBranch || 'HEAD',
         commitSha: this.deployDto.commitSha || undefined,
         imageTag: this.deployDto.imageTag || 'latest',
-        gitPath: this.deployDto.gitPath || 'k8s',
+        // Empty keeps the environment's saved folder; a value is saved for this environment.
+        gitPath,
         pullFromGit: true,
       };
       const started: any = await firstValueFrom(this.api.deploy(payload));
+      if (gitPath && selectedEnv) selectedEnv.deployFolder = gitPath.replace(/^\.\/+/, '').replace(/\/+$/, '') || gitPath;
       this.deployOperationId = started?.operationId || null;
       await this.loadDeployments();
       this.section = 'deployments';
@@ -876,6 +891,37 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   /** A record that never ran has no image to roll back to or restart. */
   depNeverRan(dep: any): boolean {
     return deploymentNeverRan(dep);
+  }
+
+  /** Failure summary and Argo CD / pod reasons of a failed deployment. */
+  depFailure(dep: any) { return deploymentFailure(dep); }
+
+  /** "Argo CD auto-sync" for history rows recorded from Argo CD's own syncs. */
+  depSource(dep: any) { return deploymentSourceLabel(dep); }
+
+  /** The selected environment's saved deploy folder fills the form (empty keeps the current one). */
+  onDeployEnvChange(check = true) {
+    const env = this.project?.environments?.find((e: any) => e.id === this.deployDto.environmentId);
+    this.deployDto.gitPath = env?.deployFolder || '';
+    this.deployCheckErrors = [];
+    if (check) void this.checkDeploy();
+  }
+
+  /** POST /projects/:id/deploy/validate; false when the deploy would be refused. */
+  async checkDeploy(): Promise<boolean> {
+    if (!this.project?.id || !this.deployDto.environmentId) return true;
+    const local = deployFolderError(this.deployDto.gitPath);
+    if (local) { this.deployCheckErrors = [`Deploy folder: ${local}`]; return false; }
+    try {
+      const result = await firstValueFrom(this.api.validateDeploy(this.project.id, {
+        environmentId: this.deployDto.environmentId, gitPath: this.deployDto.gitPath.trim() || undefined,
+      }));
+      this.deployCheckErrors = deployCheckErrors(result);
+      return this.deployCheckErrors.length === 0;
+    } catch {
+      this.deployCheckErrors = [];
+      return true; // POST /deploy checks again
+    }
   }
 
   /** Newest live deployment for an environment (else the newest attempt). */

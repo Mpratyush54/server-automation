@@ -1,5 +1,5 @@
 import { projectRevision } from '../lib/project-revision';
-import { ensureProjectNamespace } from '../lib/namespace-baseline';
+import { ensureNamespaceWithProjectSettings, requestProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
@@ -27,6 +27,8 @@ import { gitUrlsMatch, normalizeGitUrl } from '../lib/git-url';
 import { assignedNamespace, projectSlug as makeProjectSlug } from '../lib/project-namespace';
 import { loadKubeConfig } from '../lib/kube-config';
 import { syncProjectRepoCredential } from '../lib/argocd-repo-creds';
+import { argoSourcePath, defaultDeployFolder, resolveDeployFolder } from '../lib/deploy-folder';
+import { findHostConflicts, HostConflictError, normalizeHost } from '../lib/host-conflicts';
 
 const router = Router();
 
@@ -223,6 +225,8 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
         projectId: project.id,
       });
       env = await envRepo.save(env);
+      // A new environment gets its namespace baseline and Secrets now, not on its first deploy.
+      requestProjectEnvironmentBaselines(project.id, [String(envName)]);
     } else {
       // Force server-owned domain (ignore any client override)
       let envDirty = false;
@@ -333,12 +337,10 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
 
     // Always use server project repo (already validated against SDK origin if provided)
     const repoUrl = project.repositoryUrl || '';
-    const gitPath =
-      body.gitPath ||
-      body.k8sPath ||
-      (repoUrl.toLowerCase().includes('server-automation')
-        ? 'examples/sdk-apps/k8s'
-        : 'k8s');
+    // The environment's deploy folder (lib/deploy-folder.ts): an explicit, valid path from the SDK,
+    // else the stored folder; null keeps the path an existing Application already has.
+    const requestedFolder = resolveDeployFolder({ requested: body.gitPath || body.k8sPath, environmentFolder: env.deployFolder });
+    let gitPath = requestedFolder || defaultDeployFolder(repoUrl, 'examples/sdk-apps/k8s');
     const gitRevision = resolvedRevision;
     const useGitops = body.gitops !== false && !!repoUrl;
     const slug = makeProjectSlug(project.name);
@@ -348,7 +350,7 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
     // Auto-create / refresh ArgoCD Application from SDK register (GitHub → ArgoCD)
     if (useGitops) {
       try {
-        await ensureProjectNamespace(project.id, env);
+        await ensureNamespaceWithProjectSettings(project.id, env);
         // Private GitHub repositories: give Argo CD the App credential before it clones.
         await syncProjectRepoCredential(project);
         const customApi = new k8s.KubeConfig();
@@ -391,7 +393,11 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
             group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd',
             plural: 'applications', name: appName,
           });
-          (application.metadata as any).resourceVersion = existing?.metadata?.resourceVersion;
+          const current = existing?.body || existing;
+          (application.metadata as any).resourceVersion = current?.metadata?.resourceVersion;
+          // Never reset the deploy folder of an existing Application to the default.
+          gitPath = argoSourcePath(requestedFolder, current?.spec?.source?.path, gitPath);
+          application.spec.source.path = gitPath;
           await apiClient.replaceNamespacedCustomObject({
             group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd',
             plural: 'applications', name: appName, body: application as any,
@@ -418,6 +424,21 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
           const host = env.domain || `${env.namespace}.${project.domain || process.env.DOMAIN || 'sslip.io'}`;
           const serviceName = body.serviceName || body.ingressServiceName || 'sdk-node-api';
           const servicePort = Number(body.servicePort || body.ingressServicePort || 80);
+          // Same host check as deploys (lib/host-conflicts.ts): never take over a host another
+          // environment routes. The registration still succeeds, without the Ingress.
+          const conflicts = await findHostConflicts({ projectId: project.id, environmentId: env.id, hosts: [host] });
+          if (conflicts.length) {
+            console.warn(`[sdk/register] Ingress not created: ${new HostConflictError(conflicts, project.id).message}`);
+            // The SDK caller only learns that the host is taken, not which project owns it.
+            const ownProjectId = project.id;
+            const sameProject = conflicts.every((c) => c.projectId === ownProjectId);
+            Object.assign(gitopsInfo, {
+              ingressHost: normalizeHost(host) || host, tls: false, serviceName, namespace: destNamespace,
+              repositoryUrlNormalized: normalizeGitUrl(repoUrl),
+              ingressError: { code: 'host_conflict', message: `Host ${normalizeHost(host) || host} is already used by ${sameProject ? 'another environment of this project' : 'another environment'}. The Ingress was not created: give this environment another domain, or remove the host from the other environment first.` },
+            });
+            throw new HostConflictError(conflicts, project.id);
+          }
           const ingress = await ensureProjectIngress({
             projectId: project.id, environmentName: String(env.name),
             name: appName,
@@ -436,7 +457,7 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
             await envRepo.save(env);
           }
         } catch (ingErr: any) {
-          console.warn('[sdk/register] ingress TLS setup:', ingErr.message);
+          if (!(ingErr instanceof HostConflictError)) console.warn('[sdk/register] ingress TLS setup:', ingErr.message);
         }
       } catch (e) {
         console.warn('[sdk/register] Failed to create ArgoCD Application:', (e as Error).message);

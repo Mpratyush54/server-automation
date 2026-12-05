@@ -128,6 +128,48 @@ test('remote mode (shared with the API /mcp endpoint) omits human-only tools', a
   }
 });
 
+test('platform_request_env_set sends the value once and never echoes it', async () => {
+  const seen = [];
+  const { server, baseUrl } = await startServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      seen.push({ url: req.url, method: req.method, body: raw ? JSON.parse(raw) : null });
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 202;
+      res.end(JSON.stringify({ id: 'act-1', status: 'pending', summary: 'Set secret API_KEY in staging (value hidden)' }));
+    });
+  });
+  try {
+    const client = new PlatformClient({ baseUrl, agentToken: 'plat_agent_test_token_value_123' });
+    const tool = registerTools(client).find((t) => t.name === 'platform_request_env_set');
+    const result = await tool.handler({ projectId: 'p', key: 'API_KEY', value: 'sk-very-secret', reason: 'rotate' });
+    assert.equal(seen[0].url, '/api/agent/actions');
+    assert.equal(seen[0].method, 'POST');
+    assert.deepEqual(seen[0].body, { type: 'env.set', params: { projectId: 'p', key: 'API_KEY', value: 'sk-very-secret' }, reason: 'rotate' });
+    assert.ok(!result.content[0].text.includes('sk-very-secret'));
+  } finally {
+    server.close();
+  }
+});
+
+test('refusals keep the API hint so the agent knows which tool to use', async () => {
+  const { server, baseUrl } = await startServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.statusCode = 403;
+    res.end(JSON.stringify({ error: 'Forbidden: Agent token missing required scopes', hint: { id: 'scope-actions-rollback', tool: 'platform_request_rollback' } }));
+  });
+  try {
+    const client = new PlatformClient({ baseUrl, agentToken: 'plat_agent_test_token_value_123' });
+    const tool = registerTools(client).find((t) => t.name === 'platform_request_rollback');
+    const result = await tool.handler({ projectId: 'p', deploymentId: 'd', reason: 'bad release' });
+    assert.equal(result.isError, true);
+    assert.ok(result.content[0].text.includes('platform_request_rollback'));
+  } finally {
+    server.close();
+  }
+});
+
 test('remote MCP access and refresh tokens are redacted', () => {
   const text = JSON.stringify(redactSecrets({ note: 'cairn_at_abcDEF123-_x and cairn_rt_zzz999' }));
   assert.ok(!text.includes('cairn_at_abc') && !text.includes('cairn_rt_zzz'));

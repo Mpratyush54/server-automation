@@ -205,11 +205,13 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
   expect(baseline.rules).toEqual([
     { apiGroups: ['networking.k8s.io'], resources: ['networkpolicies'], verbs: ['get', 'list', 'create', 'update'] },
     { apiGroups: [''], resources: ['resourcequotas', 'limitranges'], verbs: ['get', 'list', 'create', 'update'] },
-    // #31 live topology: read-only lists in project namespaces; never secrets/configmaps.
+    // #31 live topology: read-only lists in project namespaces; never secrets.
     { apiGroups: [''], resources: ['pods', 'services', 'persistentvolumeclaims', 'events'], verbs: ['list'] },
     { apiGroups: ['apps'], resources: ['deployments', 'replicasets'], verbs: ['list'] },
     { apiGroups: ['networking.k8s.io'], resources: ['ingresses'], verbs: ['list'] },
     { apiGroups: ['cert-manager.io'], resources: ['certificates'], verbs: ['list'] },
+    // Environment variable status: ConfigMap existence and key names (Secrets stay unreadable).
+    { apiGroups: [''], resources: ['configmaps'], verbs: ['get'] },
     { apiGroups: ['autoscaling'], resources: ['horizontalpodautoscalers'], verbs: ['get', 'list', 'create', 'update', 'delete'] },
     { apiGroups: ['keda.sh'], resources: ['scaledobjects'], verbs: ['get', 'list', 'create', 'update', 'delete'] },
     { apiGroups: ['http.keda.sh'], resources: ['httpscaledobjects'], verbs: ['get', 'create', 'update', 'delete'] },
@@ -224,7 +226,11 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
     { apiGroups: [''], resources: ['secrets'], verbs: ['create'] },
     // Environment secrets (lib/env-secrets.ts): two named Secrets and the default ServiceAccount.
     { apiGroups: [''], resources: ['secrets'], resourceNames: ['cairn-sdk', 'cairn-registry'], verbs: ['get', 'update', 'delete'] },
+    // Registry aliases: unnamed update/delete, admitted only for the API's labeled copies.
+    { apiGroups: [''], resources: ['secrets'], verbs: ['update', 'delete'] },
     { apiGroups: [''], resources: ['serviceaccounts'], resourceNames: ['default'], verbs: ['get', 'update'] },
+    // Run command: command-run Jobs only (platform-project-jobs admission policy).
+    { apiGroups: ['batch'], resources: ['jobs'], verbs: ['get', 'create', 'delete'] },
   ]);
   const secretReads = baseline.rules.filter((r: any) => r.resources.includes('secrets') && r.verbs.includes('get'));
   expect(secretReads).toEqual([

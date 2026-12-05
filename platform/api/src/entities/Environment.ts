@@ -3,6 +3,7 @@ import {
 } from 'typeorm';
 import { Project } from './Project';
 import type { AutoscalingSettings } from '../lib/autoscaling';
+import type { ContainerResources } from '../lib/app-resources';
 
 export enum EnvironmentName {
   PREVIEW = 'preview',
@@ -37,6 +38,10 @@ export class Environment {
   @Column({ type: 'jsonb', nullable: true })
   autoscaling: AutoscalingSettings | null;
 
+  /** CPU and memory for Cairn-generated workloads (source builds, previews); null: built-in values. */
+  @Column({ type: 'jsonb', nullable: true })
+  resources: ContainerResources | null;
+
   @Column({ type: 'boolean', default: false, name: 'build_on_push' })
   buildOnPush: boolean;
 
@@ -45,6 +50,10 @@ export class Environment {
 
   @Column({ type: 'text', nullable: true, name: 'source_image' })
   sourceImage: string | null;
+
+  /** Argo CD source path for this environment (lib/deploy-folder.ts); null keeps the Application's path. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'deploy_folder' })
+  deployFolder: string | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

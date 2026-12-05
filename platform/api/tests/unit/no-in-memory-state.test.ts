@@ -16,6 +16,8 @@ const ALLOWED: Record<string, string> = {
   'middleware/auth.ts': 'local cache with pub/sub invalidation',
   // Request-scoped lookup table (users by id) inside one handler.
   'routes/projects.ts': 'request-scoped',
+  // App status (pods, env var status): per-response lookup tables inside one request.
+  'lib/app-status.ts': 'request-scoped',
   // Observability proxies (#48): per-response lookup tables (series by label, graph edges).
   'lib/observability-backends.ts': 'request-scoped',
   'routes/observability.ts': 'request-scoped',
@@ -58,6 +60,9 @@ const ALLOWED: Record<string, string> = {
   'lib/usage-metrics.ts': 'function-local aggregation of one Prometheus response',
   'routes/usage.ts': 'request-scoped grouping for one response',
   'lib/redis-password-rotate.ts': 'function-local set of HA members for one rotation run',
+  // One-time act-as grants for approved agent actions: created and consumed by the same process
+  // within one loopback request (30 s TTL, single use). Never shared across replicas by design.
+  'lib/agent-act-as.ts': 'process-local single-use grants for an in-process loopback call',
 };
 
 function walk(dir: string): string[] {

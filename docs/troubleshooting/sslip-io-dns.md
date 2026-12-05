@@ -15,66 +15,48 @@ from your laptop returns `YOUR_SERVER_IP`. The break is inside CoreDNS.
 
 ## Root Cause
 
-CoreDNS by default forwards to `/etc/resolv.conf`, which on Ubuntu points at
-`127.0.0.53` (`systemd-resolved`'s stub resolver). That stub is on the **host's**
-network namespace and is unreachable from inside the CoreDNS pod. sslip.io only
-resolves through a real upstream (Google DNS, Cloudflare) — so from the pod's
-point of view every sslip.io lookup fails.
+Two things have to be right inside the cluster:
 
-Compounding this, when Cairn runs on a bare IP + sslip.io, we want internal
-services (ArgoCD, Grafana, Portainer …) to hit the *ingress controller* by name,
-not go out to the internet and come back.
+1. **The Cairn domain points at the ingress controller.** Internal services
+   (Argo CD, Grafana, Portainer, oauth2-proxy) reach `https://DOMAIN` by name.
+   The installer adds rewrite rules for the domain and its subdomains in the
+   `kube-system/coredns-custom` ConfigMap (key `platform.override`), which the
+   k3s CoreDNS imports.
+2. **CoreDNS can reach an upstream resolver.** On Ubuntu, `/etc/resolv.conf`
+   names only `127.0.0.53` (systemd-resolved's stub), which lives in the host's
+   network namespace and is unreachable from the CoreDNS pod. The installer
+   therefore gives k3s a resolver file pods can use (see
+   [Pods cannot resolve names](pod-dns.md)).
+
+Older guides told you to edit the `kube-system/coredns` ConfigMap directly.
+Do not: k3s owns it and reverts edits on restart, and a hand-written Corefile
+drops the `hosts /etc/coredns/NodeHosts` block (node names) and the
+`import /etc/coredns/custom/*.override` line, which disables the rewrite above.
 
 ## Fix
 
-The bootstrap already applies this patch during Phase 4 (`install_kubernetes`).
-If you skipped the bootstrap or restored an older CoreDNS ConfigMap, re-apply it
-manually.
-
-### 1. Point CoreDNS at real upstream DNS + rewrite `$DOMAIN` to the ingress
-
-Edit the `Corefile` inside the `coredns` ConfigMap:
+Re-run the step that configures both:
 
 ```bash
-kubectl -n kube-system edit configmap coredns
+sudo platformctl provision --auto
 ```
 
-Replace the `forward . /etc/resolv.conf` line with real resolvers and add rewrite
-rules for your domain (replace `YOUR_SERVER_IP.sslip.io` with your own):
-
-```
-.:53 {
-    errors
-    health
-    ready
-
-    # Send *.<your-domain> and <your-domain> itself to the ingress controller.
-    # Escape every dot in the regex. For an sslip.io install with the IP
-    # 203.0.113.10, the domain literal is "203.0.113.10.sslip.io" and the
-    # regex becomes: (.*)\.203\.0\.113\.10\.sslip\.io
-    rewrite name regex (.*)\.YOUR_SERVER_IP\.sslip\.io ingress-nginx-controller.ingress-nginx.svc.cluster.local
-    rewrite name YOUR_SERVER_IP.sslip.io ingress-nginx-controller.ingress-nginx.svc.cluster.local
-
-    kubernetes cluster.local in-addr.arpa ip6.arpa {
-      pods insecure
-      fallthrough in-addr.arpa ip6.arpa
-    }
-
-    prometheus :9153
-    forward . 8.8.8.8 8.8.4.4
-    cache 30
-    loop
-    reload
-    loadbalance
-}
-```
-
-### 2. Restart CoreDNS
+To check each part by hand:
 
 ```bash
-kubectl -n kube-system rollout restart deployment/coredns
-kubectl -n kube-system rollout status  deployment/coredns
+# 1. The rewrite rules for your domain
+sudo k3s kubectl -n kube-system get configmap coredns-custom -o jsonpath='{.data.platform\.override}'
+
+# 2. The resolver file k3s hands to CoreDNS
+grep resolv-conf /etc/rancher/k3s/config.yaml
+
+# 3. The k3s-managed Corefile still imports coredns-custom and NodeHosts
+sudo k3s kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' | grep -E 'import|NodeHosts'
 ```
+
+If the Corefile was edited by hand, restore it with `sudo systemctl restart k3s`.
+If upstream lookups fail, set `PLATFORM_UPSTREAM_DNS` as described in
+[Pods cannot resolve names](pod-dns.md).
 
 ## Verification
 

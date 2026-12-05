@@ -197,12 +197,13 @@ func openLog() (*log.Logger, func()) {
 	if LogPath == "" {
 		return discard, func() {}
 	}
-	if err := os.MkdirAll(filepath.Dir(LogPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(LogPath), 0o700); err != nil {
 		return discard, func() {}
 	}
-	f, err := os.OpenFile(LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return discard, func() {}
 	}
+	_ = f.Chmod(0o600) // a log from an older release may be 0644
 	return log.New(f, "", log.LstdFlags), func() { _ = f.Close() }
 }

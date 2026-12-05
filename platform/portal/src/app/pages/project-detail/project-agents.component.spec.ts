@@ -20,6 +20,12 @@ const APPROVAL = {
   requestedByAgentTokenId: 't1', requestedByUserId: null, approvalExpiresAt: '2026-11-15T11:00:00.000Z', createdAt: '2026-11-15T10:00:00.000Z',
 };
 
+const ACTION = {
+  id: 'x1', type: 'deploy', label: 'Deploy', summary: 'Deploy ref main to staging', status: 'pending',
+  projectId: 'p1', projectName: 'shop', destructive: false, requestedBy: { kind: 'agent_token', name: 'dee-laptop' },
+  onBehalfOf: { id: 'u2', name: 'Dee' }, expiresAt: '2026-11-15T11:00:00.000Z', canApprove: true,
+};
+
 describe('ProjectAgentsComponent', () => {
   let api: jasmine.SpyObj<ApiService>;
   let auth: jasmine.SpyObj<AuthService>;
@@ -47,8 +53,12 @@ describe('ProjectAgentsComponent', () => {
     api = jasmine.createSpyObj('ApiService', [
       'getAgentTokens', 'createAgentToken', 'revokeAgentToken',
       'getPendingAgentCommands', 'approveAgentCommand', 'rejectAgentCommand',
+      'getPendingAgentActions', 'approveAgentAction', 'rejectAgentAction',
       'getMcpConnections', 'disconnectMcpConnection',
     ]);
+    api.getPendingAgentActions.and.returnValue(of([ACTION]));
+    api.approveAgentAction.and.returnValue(of({ ...ACTION, status: 'executed' }));
+    api.rejectAgentAction.and.returnValue(of({ ...ACTION, status: 'rejected' }));
     dialog = jasmine.createSpyObj('DialogService', ['confirm']);
     dialog.confirm.and.returnValue(Promise.resolve(true));
     toast = jasmine.createSpyObj('ToastService', ['ok', 'warn', 'error', 'info']);
@@ -263,6 +273,25 @@ describe('ProjectAgentsComponent', () => {
       expect(table.textContent).toContain('ChatGPT');
       expect(q(f, '[data-testid="agents-acting-for"]')?.textContent).toContain('for Ravi');
     });
+  });
+
+  it('lists typed actions with the person the agent acts for, and approves after confirming', async () => {
+    const f = await render();
+    expect(q(f, '[data-testid="agents-actions-table"]')?.textContent).toContain('Deploy ref main to staging');
+    expect(q(f, '[data-testid="agents-action-for"]')?.textContent).toContain('for Dee');
+    (q(f, '[data-testid="agents-action-approve"]') as HTMLButtonElement).click();
+    await f.whenStable();
+    f.detectChanges();
+    expect(dialog.confirm).toHaveBeenCalled();
+    expect(api.approveAgentAction).toHaveBeenCalledWith('x1');
+    expect(q(f, '[data-testid="agents-actions-table"]')).toBeNull();
+  });
+
+  it('shows why a typed action cannot be approved instead of the buttons', async () => {
+    api.getPendingAgentActions.and.returnValue(of([{ ...ACTION, canApprove: false, cannotApproveReason: 'Someone else must approve it' }]));
+    const f = await render();
+    expect(q(f, '[data-testid="agents-action-approve"]')).toBeNull();
+    expect(q(f, '[data-testid="agents-action-blocked"]')?.textContent).toContain('Someone else must approve it');
   });
 
   it('creates a token and shows the plaintext once', async () => {

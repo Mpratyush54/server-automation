@@ -36,6 +36,13 @@ func TestUpgradeHealthyPods(t *testing.T) {
 		{`{"items":[{"status":{"phase":"Succeeded"}}]}`, true},
 		{`{"items":[{"metadata":{"name":"api"},"status":{"phase":"Running","conditions":[]}}]}`, false},
 		{`{"items":[{"status":{"phase":"Pending"}}]}`, false}, {`not json`, false},
+		// A failed Job pod (backup or upgrade history) does not block an upgrade...
+		{`{"items":[{"metadata":{"name":"platform-op-backup-1-x","ownerReferences":[{"kind":"Job"}]},"status":{"phase":"Failed"}}]}`, true},
+		// ...but a failed pod of a service does.
+		{`{"items":[{"metadata":{"name":"api-x","ownerReferences":[{"kind":"ReplicaSet"}]},"status":{"phase":"Failed"}}]}`, false},
+		{`{"items":[{"metadata":{"name":"bare"},"status":{"phase":"Failed"}}]}`, false},
+		// A running Job pod still has to be Ready (the upgrade's own pod is).
+		{`{"items":[{"metadata":{"name":"job","ownerReferences":[{"kind":"Job"}]},"status":{"phase":"Pending"}}]}`, false},
 	} {
 		if e := healthyPods([]byte(tt.json)); (e == nil) != tt.ok {
 			t.Fatal(tt, e)

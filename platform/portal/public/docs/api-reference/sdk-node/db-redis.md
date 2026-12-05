@@ -106,6 +106,47 @@ sub.on('message', (channel, msg) => console.log(channel, msg)); // channel === '
 await pub.publish('orders', 'created:42');
 ```
 
+### Streams, consumer groups and scripts
+
+The project user may only touch keys under the prefix (`~plat:<project>:<env>:*`). ioredis
+applies `keyPrefix` from the Redis command table, which declares no keys for container commands
+such as `XGROUP` and `XINFO`, so ioredis alone sends `XGROUP CREATE orders ...` unprefixed and
+Redis refuses it with `NOPERM`. The SDK prefixes the keys of these commands itself, in client
+methods, `client.call(...)`, pipelines and `MULTI`:
+
+| Commands | Keys prefixed |
+|---|---|
+| `XADD`, `XACK`, `XPENDING`, `XCLAIM`, `XAUTOCLAIM`, `XDEL`, `XLEN`, `XRANGE`, `XREVRANGE`, `XTRIM`, `XSETID` | the stream |
+| `XREAD`, `XREADGROUP` | every stream after `STREAMS` (not the IDs) |
+| `XGROUP CREATE` / `CREATECONSUMER` / `DELCONSUMER` / `DESTROY` / `SETID` | the stream (not the group or consumer name) |
+| `XINFO STREAM` / `GROUPS` / `CONSUMERS` | the stream |
+| `LMOVE`, `BLMOVE` | source and destination lists |
+| `EVAL`, `EVALSHA`, `EVAL_RO`, `EVALSHA_RO`, `FCALL`, `FCALL_RO` | the `numkeys` keys (`KEYS[...]`), not `ARGV` |
+
+`XREAD` and `XREADGROUP` replies name the streams without the prefix, so the names you get back
+are the ones you passed. A key that already starts with the prefix is never prefixed again, so an
+app that added the prefix by hand keeps working. Group and consumer names are not keys and need no
+prefix.
+
+```typescript
+const r = client.db.redis!.client!;
+await r.xgroup('CREATE', 'orders', 'workers', '$', 'MKSTREAM');
+await r.xadd('orders', '*', 'id', '42');
+const batch = await r.xreadgroup('GROUP', 'workers', 'w1', 'COUNT', 10, 'STREAMS', 'orders', '>');
+// batch[0][0] === 'orders'
+```
+
+Lua scripts must reach keys through `KEYS`: a key name built inside the script from `ARGV` is not
+prefixed and the ACL refuses it. `SCAN` and `KEYS` return full (prefixed) names, as with any
+ioredis `keyPrefix`.
+
+### Ready check
+
+The client is created with `enableReadyCheck: false`. ioredis' ready check sends `INFO`, which is
+in `@dangerous` and not granted to the project user; with the check on, every connect logged
+`NOPERM ... 'info'`. Nothing in your app needs to change. In Sentinel mode the master is found
+through Sentinel and a demoted master is handled by retrying on `READONLY`.
+
 ### `disconnect()`
 
 ```typescript
@@ -123,7 +164,7 @@ Closes the Redis connection via `client.quit()`.
 | `redis.isConnected` | `boolean` | Whether the client is connected |
 | `redis.health` | `{ connected, mode }` | Health-check summary |
 | `redis.mode` | `'sentinel' \| 'standalone'` | How the master is found |
-| `redis.client` | `Redis \| null` | The ioredis client, with channel prefixing |
+| `redis.client` | `Redis \| null` | The ioredis client, with channel and stream-key prefixing |
 
 ---
 

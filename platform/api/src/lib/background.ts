@@ -1,5 +1,6 @@
 import { startStorageHealth } from './storage-providers';
 import { repairArgoDefaultBranches } from './argocd-branch-repair';
+import { ARGO_SYNC_HISTORY_JOB, runArgoSyncHistory } from './argocd-sync-history';
 import { getLeadership } from './leader';
 import { registerLeaderJob, unregisterAllJobs } from './scheduler';
 import { startPreviewDecayScheduler } from './preview-decay';
@@ -18,6 +19,7 @@ import { startErrorRetention } from './error-retention';
 import { startLokiRetentionReconcile } from './loki-retention';
 import { startHeatmapRetention } from './heatmap-jobs';
 import { startUsageCollector } from './usage-collector';
+import { startEnvironmentBaselineReconcile } from './environment-baselines';
 
 /**
  * Background work inventory (every timer/loop in platform/api/src):
@@ -26,6 +28,7 @@ import { startUsageCollector } from './usage-collector';
  * |-----------------|--------------------------|------------------------------|
  * | preview-decay   | leader loop              | PREVIEW_DECAY_INTERVAL_SECONDS (900) |
  * | deploy-recovery | leader loop              | 15 s + on leadership gain    |
+ * | argocd-sync-history | leader loop          | 60 s: Argo CD auto-syncs -> deploy history (lib/argocd-sync-history) |
  * | token-cleanup   | leader loop              | hourly                       |
  * | deploy rollout  | operation (lib/deploy-op), accepting replica | per POST /deploy |
  * | operation-resume | leader loop             | 60 s + on leadership gain    |
@@ -41,6 +44,7 @@ import { startUsageCollector } from './usage-collector';
  * | loki-retention-reconcile | leader loop (full profile) | 10 min: per-project logs retention -> Loki runtime overrides (#47) |
  * | heatmaps-retention | leader loop             | hourly (heatmaps)            |
  * | usage-collector | leader loop              | 6 h: Prometheus daily rollups + quota alerts (#57) |
+ * | namespace-baseline-reconcile | leader loop | 30 min (1 min after gain): baseline + env Secrets for environments missing them |
  *
  * Any leader-loop job can instead run as a Kubernetes CronJob
  * (`node dist/jobs/<name>.js`) by listing it in JOBS_EXTERNAL.
@@ -56,6 +60,8 @@ export function startBackgroundWork(): void {
   const leadership = getLeadership();
 
   registerLeaderJob({ name: 'argocd-branch-repair', intervalMs: 60 * 60 * 1000, initialDelayMs: 5000, run: repairArgoDefaultBranches });
+  // Argo CD's own syncs (auto-sync, webhooks, polling) as deploy history rows, with their result.
+  registerLeaderJob({ name: ARGO_SYNC_HISTORY_JOB, intervalMs: 60_000, initialDelayMs: 20_000, run: runArgoSyncHistory });
   startPreviewDecayScheduler();
   registerLeaderJob({
     name: DEPLOY_RECOVERY_JOB,
@@ -101,6 +107,8 @@ export function startBackgroundWork(): void {
   });
   startHeatmapRetention(); // heatmaps: prune aggregates past #47 `heatmaps` retention
   startUsageCollector(); // usage metering (#57): daily PromQL rollups + quota alerts
+  // Environments whose namespace baseline is missing (never deployed, or failed): apply it.
+  startEnvironmentBaselineReconcile();
 
   leadership.start();
   installReleaseOnShutdown();

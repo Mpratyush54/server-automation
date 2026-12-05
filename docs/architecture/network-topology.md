@@ -304,7 +304,7 @@ kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50
 | Issue | Cause | Fix |
 |-------|-------|-----|
 | IPv6 DNS timeout | AAAA queries to non-IPv6 networks | `sysctl -w net.ipv6.conf.all.disable_ipv6=1` |
-| CoreDNS loop | systemd-resolved interference | Set `Domains=~.` in resolved.conf |
+| CoreDNS loop or external names fail in pods | Resolver file with a loopback server, or upstream DNS blocked | [Pods cannot resolve names](../troubleshooting/pod-dns.md): set `PLATFORM_UPSTREAM_DNS` |
 | cert-manager timeout | DNS propagation delay | Check `dig` resolution, increase `ACME` timeout |
 
 ## Network Policies (Future Consideration)

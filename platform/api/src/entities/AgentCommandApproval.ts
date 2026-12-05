@@ -5,15 +5,43 @@ import { User } from './User';
 import { AgentToken } from './AgentToken';
 
 export type AgentCommandRiskLevel = 'read' | 'mutating' | 'destructive' | 'denied';
-export type AgentCommandApprovalStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'expired';
+export type AgentCommandApprovalStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'expired' | 'failed';
+/** `command`: a guarded shell command. `action`: a typed action (deploy, rollback, ...; lib/agent-actions.ts). */
+export type AgentApprovalKind = 'command' | 'action';
 
 @Entity('agent_command_approvals')
 export class AgentCommandApproval {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  /** Shell command, or for typed actions a one-line summary shown to approvers. */
   @Column({ type: 'text' })
   command: string;
+
+  @Column({ type: 'varchar', length: 32, default: 'command' })
+  kind: AgentApprovalKind;
+
+  /** Typed actions only: deploy, rollback, env.set, env.unset, deploy_folder.set, autoscaling.set. */
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'action_type' })
+  actionType: string | null;
+
+  /** Typed actions only: validated parameters. Never contains a variable value. */
+  @Column({ type: 'jsonb', nullable: true, name: 'action_params' })
+  actionParams: Record<string, unknown> | null;
+
+  /**
+   * Typed actions only: write-only value (environment variable), encrypted with
+   * SECRETS_ENCRYPTION_KEY. Never returned by the API; cleared once the action is decided.
+   */
+  @Column({ type: 'text', nullable: true, name: 'action_value_enc' })
+  actionValueEnc: string | null;
+
+  @Column({ type: 'uuid', nullable: true, name: 'project_id' })
+  projectId: string | null;
+
+  /** The person the agent acts for (token owner or connection approver); typed actions run as them. */
+  @Column({ type: 'uuid', nullable: true, name: 'on_behalf_of_user_id' })
+  onBehalfOfUserId: string | null;
 
   @Column({ type: 'varchar', length: 32, name: 'risk_level' })
   riskLevel: AgentCommandRiskLevel;

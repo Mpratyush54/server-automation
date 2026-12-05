@@ -12,6 +12,9 @@ import projectArgoRoutes from './project-argocd';
 import envSecretRoutes from './env-secrets';
 import deploymentRoutes from './deployments';
 import autoscalingRoutes from './autoscaling';
+import environmentDeployRoutes from './environment-deploy';
+import appResourceRoutes from './app-resources';
+import appStatusRoutes from './app-status';
 import configRoutes from './config';
 import secretRoutes from './secrets';
 import environmentRoutes from './environment';
@@ -31,14 +34,18 @@ import dbProvisionRoutes from './db-provision';
 import versionRoutes from './version';
 import agentTokenRoutes from './agent-tokens';
 import agentCommandRoutes from './agent-commands';
+import agentActionRoutes from './agent-actions';
 import mcpConnectionRoutes from './mcp-connections';
 import notificationRoutes from './notifications';
 import { loadOpenApiJson, OpenApiUnavailableError } from '../lib/openapi-spec';
 import healthRoutes from './health';
 import buildRoutes from './builds';
+import appCommandRoutes from './app-commands';
 import registryTokenRoutes from './registry-token';
 import operationRoutes from './operations';
 import backupRoutes from './backups';
+import backupSetupRoutes from './backup-setup';
+import upgradeRoutes from './upgrade';
 import licenseRoutes from './license';
 import telemetryRoutes from './telemetry';
 import privacyRoutes from './privacy';
@@ -65,7 +72,11 @@ router.use('/', projectRoutes);
 router.use('/', projectArgoRoutes);
 router.use('/', deploymentRoutes);
 router.use('/', autoscalingRoutes);
+router.use('/', environmentDeployRoutes); // deploy folder + deploy form validation
+router.use('/', appResourceRoutes); // container CPU/memory per environment
+router.use('/', appStatusRoutes); // pods, events, container logs, env var status per environment
 router.use('/', buildRoutes);
+router.use('/', appCommandRoutes); // Run command: one-off Jobs from the app's image, with history
 router.use('/', releaseRoutes);
 router.use('/', configRoutes);
 router.use('/', secretRoutes);
@@ -88,10 +99,13 @@ router.use('/', dbProvisionRoutes);
 router.use('/', databaseInsightsRoutes);
 router.use('/', agentTokenRoutes);
 router.use('/', agentCommandRoutes);
+router.use('/', agentActionRoutes);
 router.use('/', mcpConnectionRoutes); // connected AI assistants (remote MCP grants, #193)
 router.use('/', notificationRoutes);
 router.use('/', operationRoutes);
 router.use('/', backupRoutes);
+router.use('/', backupSetupRoutes); // backups from the portal: runs platformctl on the host in a Job (#6)
+router.use('/', upgradeRoutes); // upgrade from the portal: `platformctl upgrade` in a host Job (#7)
 router.use('/', licenseRoutes);
 router.use('/', syntheticRoutes); // synthetic checks, results, status feed, browser runner (#42)
 router.use('/', observabilityRoutes); // project-scoped Prometheus/Loki/Tempo/Pyroscope query proxies, fleet view (#48)

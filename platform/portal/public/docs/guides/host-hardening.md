@@ -7,7 +7,7 @@ This page explains how the installer locks down the server Cairn runs on, and ho
 `sudo platformctl provision` secures an Ubuntu server unless you opt out:
 
 - **Firewall.** Only SSH (port 22) and web traffic (ports 80 and 443) are open to the internet.
-- **SSH.** Password sign-in is turned off, but only if you already have an SSH key set up. Root can sign in with a key only.
+- **SSH.** Password sign-in is turned off, but only if you already have an SSH key set up. Root can sign in with a key only. This happens at the start of the install, before k3s, so it is in place even if a later step fails.
 - **Brute-force protection.** Five failed SSH sign-ins in ten minutes block that address for one hour.
 - **Security updates.** Ubuntu installs security updates every day. The server never reboots by itself.
 - **Clock sync.** The clock is kept accurate, which two-factor codes and HTTPS need.
@@ -59,6 +59,10 @@ or set `PLATFORM_HARDEN=false`. The choice is saved in `/etc/platform/.env`. Ski
 
 To turn hardening back on later, set `PLATFORM_HARDEN=true` and run `sudo platformctl harden --auto`.
 
+### Keep SSH as it is
+
+To keep the rest of the baseline but leave SSH alone (password sign-in stays as it is), add `--skip-ssh-hardening` to `provision`, `harden` or `join`, or set `PLATFORM_SSH_HARDEN=false`. The choice is saved in `/etc/platform/.env`. It does not remove a drop-in that was already written; delete `/etc/ssh/sshd_config.d/00-cairn-hardening.conf` and run `sudo systemctl reload ssh` for that.
+
 ## Change the request limits
 
 ```bash
@@ -80,8 +84,9 @@ Security-only unattended upgrades, including Ubuntu ESM security pockets where t
 - Settings are in `/etc/ssh/sshd_config.d/00-cairn-hardening.conf`. sshd keeps the first value it reads, and the name sorts before cloud-image files such as `50-cloud-init.conf`, so those cannot turn password sign-in back on. If `sshd_config` has no `Include /etc/ssh/sshd_config.d/*.conf` line (older images), platformctl adds it at the top. A `60-platform.conf` left by an older release is removed.
 - Password and keyboard-interactive sign-in are turned off only when root's or `SUDO_USER`'s standard `authorized_keys` holds an unrestricted key that parses. Keys or `~/.ssh` folders writable by group or others do not count. Keys with forced commands or restrictions do not count. With no usable key you get a warning and sign-in stays as it was.
 - Root uses `PermitRootLogin prohibit-password`.
-- `sshd -t` and the effective `sshd -T` settings must pass before SSH reloads. If they fail, the previous file is restored (or the new one removed).
-- If other SSH settings still override this policy (for example a line in `sshd_config` above the `Include`), platformctl restores the previous files and stops with an error naming each conflicting file and line. It does not edit vendor files. Custom key locations or multi-factor `AuthenticationMethods` need SSH managed by you.
+- `sshd -t` and the effective `sshd -T` settings must pass before SSH reloads. If they fail, the previous file is restored (or the new one removed). `/run/sshd`, which `sshd -t` needs, is created first: on Ubuntu 24.04 with socket-activated SSH it is missing until the first SSH login.
+- If other SSH settings still override this policy (for example a line in `sshd_config` above the `Include`), platformctl restores the previous files and names each conflicting file and line. During `provision` this is a warning and the install continues with SSH unchanged; `platformctl harden` stops with the error. It does not edit vendor files. Custom key locations or multi-factor `AuthenticationMethods` need SSH managed by you.
+- `provision` writes the drop-in right after the pre-flight checks, independent of the packages, fail2ban and firewall steps. `join` applies it with the rest of the baseline at the end.
 
 ### Brute-force protection
 
@@ -117,7 +122,7 @@ platformctl owns only the `inet platform_guard` nftables table. Its input and fo
 
 **Safe apply and rollback.** Before replacing the rules, platformctl saves the current owned table, syntax-checks the new rules and arms a 120-second systemd rollback timer. A rejection or failed check restores the saved table at once. If that restore fails, the timer still fires. A pending change cannot be overwritten by another run. Only confirmed rules are saved, to `/etc/platform/firewall.nft`, and `platform-firewall.service` loads them at boot. The distribution's nftables service is not enabled, because its default flush would erase k3s rules. If a reboot clears the timer mid-change, the next run restores the saved table first, then applies again.
 
-**When it runs.** The `harden` step runs after prerequisites and after cluster routing is ready, so a long first install cannot outlast the rollback window. Confirmation checks local TCP 22/80/443/6443, an sshd listener, and `/api/health/ready` over loopback HTTPS with the Cairn host name (the internal certificate is accepted; public DNS and proxies are bypassed). With `--auto` all checks must pass. Without it, you also confirm a new SSH login and outside portal access, then type `confirm` within 90 seconds.
+**When it runs.** The firewall step runs after prerequisites and after cluster routing is ready, so a long first install cannot outlast the rollback window. Before the rules are applied, platformctl notes which of local TCP 80/443/6443 answer and whether `/api/health/ready` answers over loopback HTTPS with the Cairn host name (the internal certificate is accepted; public DNS and proxies are bypassed). Confirmation then requires TCP 22 with an sshd listener (or systemd's SSH socket) plus everything that answered before. Something that did not answer yet, such as ingress on a bare k3s host or after a failed install, is reported as not checked instead of rolling the firewall back. With `--auto` these checks decide. Without it, you also confirm a new SSH login and outside portal access, then type `confirm` within 90 seconds.
 
 ## Ingress defaults and optional WAF
 
@@ -163,7 +168,8 @@ Run this on a disposable Ubuntu 24.04 VM with console access, never on your own 
 3. Run the unattended-upgrades dry run and `chronyc tracking`. Confirm the clock is synced and `Automatic-Reboot` is false in `apt-config dump`.
 4. Inspect `kubectl -n ingress-nginx get cm ingress-nginx-controller -o yaml`. Exercise portal, API, Grafana, Argo CD, Portainer, TLS, pod DNS and outbound pod traffic. Check 429 answers under deliberate load.
 5. Re-run provision and harden. Test interactive rejection and timeout, a failed automatic health check and reboot persistence. Confirm k3s rules survive and the previous owned table returns when confirmation fails.
-6. Repeat on a clean VM with `--skip-hardening`: no hardening files, packages, jails, firewall table or service, or SSH changes should appear.
-7. Turn on `--waf`, check the controller rollout and rule-set detection logs, and repeat all sign-in flows. Test the optional auth jail against real exported error logs.
+6. Repeat on a clean VM with `--skip-hardening`: no hardening files, packages, jails, firewall table or service, or SSH changes should appear. With `--skip-ssh-hardening` only the SSH drop-in must be missing.
+7. On a host with only k3s running (no ingress), run `sudo platformctl harden --auto`: the confirmation must report 80/443 as not checked and keep the rules.
+8. Turn on `--waf`, check the controller rollout and rule-set detection logs, and repeat all sign-in flows. Test the optional auth jail against real exported error logs.
 
 Unit tests use temporary roots and fake runners and run the rollback shell with a fake `nft`. They do not check kernel nft syntax, service ordering, remote connectivity, nginx chart rendering or reboot behaviour; those need the VM run.

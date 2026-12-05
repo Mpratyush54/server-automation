@@ -174,6 +174,26 @@ func TestPgDumpKeepsPasswordOffArgvAndWritesAtomically(t *testing.T) {
 	}
 }
 
+// Settings > Upgrade and the upgrade banner read the running release from
+// PLATFORM_IMAGE_TAG; without it the API reported no current version.
+func TestInstallPlatformTellsTheAPIItsRelease(t *testing.T) {
+	calls := fakeTools(t)
+	cfg := &config.Config{ImageTag: "2.0.7", JWTSecret: strings.Repeat("j", 32), SecretsEncryptionKey: strings.Repeat("a", 64)}
+	if err := InstallPlatform(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls() {
+		joined := strings.Join(c.Args, " ")
+		if c.Tool == "bash" && strings.Contains(joined, "name: platform-api") && strings.Contains(joined, "kind: Deployment") {
+			if !strings.Contains(joined, "- name: PLATFORM_IMAGE_TAG\n          value: \"2.0.7\"") {
+				t.Fatalf("API Deployment does not carry PLATFORM_IMAGE_TAG:\n%s", joined)
+			}
+			return
+		}
+	}
+	t.Fatal("API Deployment not applied")
+}
+
 func TestInstallPlatformMigratesBeforeRollingAPI(t *testing.T) {
 	calls := fakeTools(t)
 	cfg := &config.Config{PostgresPassword: "pg-$(secret)", JWTSecret: strings.Repeat("j", 32), SecretsEncryptionKey: strings.Repeat("a", 64)}

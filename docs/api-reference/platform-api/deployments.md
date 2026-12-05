@@ -55,7 +55,7 @@ Triggers a new deployment. Creates a deployment record and runs the deploy proce
   "branch": "feature/new-feature",
   "commitSha": "def456",
   "imageTag": "my-app:2.0.0",
-  "metadata": {}
+  "gitPath": "k8s-preview"
 }
 ```
 
@@ -68,7 +68,7 @@ Triggers a new deployment. Creates a deployment record and runs the deploy proce
 | branch          | string | no       | Git branch (default: `main`)             |
 | commitSha       | string | no       | Git commit SHA (default: `unknown`)      |
 | imageTag        | string | no       | Docker image tag (default: `latest`)     |
-| metadata        | object | no       | Arbitrary metadata                       |
+| gitPath         | string | no       | Deploy folder in the repository. Saved as the environment's deploy folder. Omit it to keep the saved folder (or the Argo CD application's current path). Must be relative, without `..` |
 
 **Response `201`:**
 ```json
@@ -83,6 +83,52 @@ Triggers a new deployment. Creates a deployment record and runs the deploy proce
   "createdAt": "2026-07-01T12:00:00.000Z"
 }
 ```
+
+Before the deploy starts, the environment's host is checked against other environments and projects. A host that is already used returns `409` with `code: "host_conflict"`, a message naming the owner and a `conflicts` list. An invalid `gitPath` returns `400` with `code: "invalid_deploy_folder"`.
+
+When an Argo CD deploy fails or times out, the deployment's `metadata` contains:
+
+| Field            | Description |
+|------------------|-------------|
+| `error`          | The full message: summary and reasons |
+| `failureSummary` | For example `ArgoCD sync failed` or `ArgoCD sync timed out after 3 minutes (...)` |
+| `failureReasons` | Argo CD's operation message, failed resources, error conditions and health, plus the pod-level reason, each listed once |
+| `argo`           | Sync, health, operation phase, message and revision at the end of the deploy |
+
+Argo CD's own syncs (automatic, webhook or polling) are listed as deployments with `metadata.source: "argocd-sync"`. They also carry `automated`, `initiatedBy`, `syncStartedAt`, `syncPhase` and `argoMessage`, plus `error` and `failureReasons` when the sync failed.
+
+---
+
+## `POST` /api/projects/:projectId/deploy/validate
+
+The deploy form's check before submit. It does not change anything. **Auth:** developer access to the project.
+
+**Request Body:** `{ "environmentId": "uuid", "gitPath": "k8s-preview" }` (`gitPath` is optional)
+
+**Response `200`:**
+```json
+{
+  "ok": false,
+  "deployFolder": "k8s-preview",
+  "savedDeployFolder": "k8s",
+  "folderError": null,
+  "host": "shop-dev.example.com",
+  "conflicts": [
+    { "host": "shop-dev.example.com", "source": "cairn", "environmentName": "production", "projectName": "shop",
+      "message": "Host shop-dev.example.com is already used by the production environment of this project. ..." }
+  ]
+}
+```
+
+---
+
+## `PUT` /api/projects/:projectId/environments/:environmentId/deploy-folder
+
+Sets the environment's deploy folder. **Auth:** devops access to the project.
+
+**Request Body:** `{ "deployFolder": "k8s-preview" }`. Use `null` or an empty string to clear the folder. The environment then keeps the path its Argo CD application already has.
+
+**Response `200`:** `{ "id": "uuid", "deployFolder": "k8s-preview", "applied": "updated" }`. `applied` is `updated` when the existing Argo CD application now uses the folder, `next-deploy` when there is no application yet, `kept` when the folder was cleared, and `error` when the application could not be updated (the folder is still used from the next deploy on).
 
 ---
 
@@ -187,6 +233,8 @@ Rolls back a deployment to a previous version. Marks the current deployment as `
 | 404    | `Project not found`          | Invalid projectId                    |
 | 404    | `Environment not found`      | Invalid environmentId                |
 | 404    | `Deployment not found`       | Invalid deployment ID                |
+| 400    | `invalid_deploy_folder`      | `gitPath` is absolute, contains `..` or invalid characters |
+| 409    | `host_conflict`              | Another environment or project already uses the host |
 
 ---
 

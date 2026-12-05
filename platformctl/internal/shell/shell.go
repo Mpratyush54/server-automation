@@ -2,7 +2,6 @@ package shell
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -111,13 +110,4 @@ func Sudo(cmd string, args ...string) error {
 func SudoOutput(cmd string, args ...string) (string, error) {
 	sudoArgs := append([]string{cmd}, args...)
 	return Output("sudo", sudoArgs...)
-}
-
-func SudoWriteFile(path, content string) error {
-	tmpPath := fmt.Sprintf("/tmp/platformctl_%s", strings.ReplaceAll(path, "/", "_"))
-	if err := WriteFile(tmpPath, content); err != nil {
-		return err
-	}
-	defer os.Remove(tmpPath)
-	return Sudo("cp", tmpPath, path)
 }

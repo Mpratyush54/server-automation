@@ -1,10 +1,51 @@
 # Upgrade Cairn to a new release
 
-This page helps you move your server to a newer Cairn release. Upgrades run on the server with the `platformctl` command line tool; there is no upgrade button in the portal.
+This page helps you move your server to a newer Cairn release. Admins can upgrade from the portal, or run `platformctl upgrade` on the server. Both run the same steps.
 
 `platformctl upgrade` backs up first, checks that everything is healthy, and rolls back on its own if the new release fails its checks.
 
-## Upgrade
+## Upgrade from the portal
+
+When a new release is marked **Latest** on GitHub, admins see **Cairn vX.Y.Z is available. Upgrade →** at the top of the portal.
+
+Upgrading from the portal needs portal actions on the server, which are **off by default**. While they are off, the banner says **How to upgrade →** and **Settings** → **Upgrade** shows the command to run on the server (`sudo platformctl upgrade --to vX.Y.Z`). To upgrade from the portal, run this once on the server (or pass `--enable-portal-host-operations` to `provision`):
+
+```bash
+sudo platformctl host-operations enable
+```
+
+`sudo platformctl host-operations disable` turns it off again. The same switch covers backups from the portal; see [Turn on portal actions](backups.md#turn-on-portal-actions).
+
+1. Open **Settings** → **Upgrade**. It shows the release this server runs and the latest release, with a link to what changed.
+2. Type the version change it asks for, for example `v2.0.6 -> v2.0.7`, and select **Upgrade**. Confirm with your authenticator app.
+3. Follow the log on the page. You can leave; the upgrade keeps running on the server. The portal may stop answering for a minute while the new version starts.
+
+Only the latest release can be installed from the portal, and only one upgrade (or other server task) runs at a time. Each start is written to the audit log.
+
+**If it fails**, the page says what to do:
+
+- *The checks before the upgrade failed:* nothing was changed. Fix what the log names (for example free disk space or a pod that is not ready) and try again.
+- *The new version failed its health checks:* Cairn rolled back to the previous version on its own, as the command line does. The log says why.
+- *A database change that cannot be undone failed:* restoring the database needs your backup key, which the portal never holds. Run on the server: `cat identity.txt | ssh you@server 'sudo -n platformctl upgrade --to vX.Y.Z --yes --restore-failed-migration'`.
+
+To retry or see the full output on the server, run `sudo platformctl upgrade --to vX.Y.Z`.
+
+**Runs with no outbound internet access:** when the server cannot reach GitHub, the portal shows no banner and does not offer an upgrade. Upgrade on the server instead: see [Upgrade on the server](#upgrade-on-the-server).
+
+### How the portal runs it
+
+The portal has no upgrade code of its own. It starts a Kubernetes Job in the `platform` namespace that runs `/usr/local/bin/platformctl upgrade --to=vX.Y.Z --yes` on the server. The Job uses the same image, `nsenter` command and host access as the `platform-auto-upgrade` CronJob. platformctl downloads the target release, checks it against the release checksums, and hands over to it, exactly as over SSH (see [Finding and checking the release](#finding-and-checking-the-release)). The backup, preflight checks, health gates, rollback, history (`upgrade --history` and the ConfigMap `platform/platform-upgrade-history`) and the host lock are the same.
+
+The admission policy `platform-host-operations` lets the API create only that exact command for upgrades, with a stable `vX.Y.Z` tag: no `--allow-unreleased` and no `--restore-failed-migration`.
+
+Steps that stay on the server:
+
+- restoring the database after a failed irreversible migration, because it needs your backup key on standard input;
+- on a server with more than one node, `sudo platformctl update` on each of the other servers afterwards. The upgrade refreshes the platformctl binary and kube-vip only on the server where it ran.
+
+The latest release comes from GitHub's "Latest" release (`/releases/latest`); drafts and pre-releases are never offered. The lookup is cached for an hour. Set `PLATFORM_UPDATE_CHECK=off` in the API's environment to turn it off.
+
+## Upgrade on the server
 
 Run these on the server (the Linux host that runs the cluster):
 
@@ -64,6 +105,17 @@ It also refuses to go down a version or skip a major version.
 - **The server lost power or the process was killed:** rollback could not run. See [Interrupted upgrades](#interrupted-upgrades) below.
 
 For other problems, see [Recover a broken install](recover.md).
+
+The upgrade's output is kept in `/var/log/cairn/upgrade.log`, which only root can read. Credentials are removed from it.
+
+## Old install logs and credential files
+
+Older installs could leave credentials in files under `/root`: a saved copy of the install output (`cairn-provision.log`) or a file with the backup target keys (`cairn-backup.env`, `backup-target.env`). `upgrade` checks for them and says what it did with each:
+
+- **Install output:** made readable by root only, then credentials are removed from it. Answer `y` when asked, or pass `--yes`, to delete it instead.
+- **Backup key file:** deleted when the same keys are stored in the cluster's backup target Secret. Otherwise it is kept, readable by root only. Store the keys with `sudo platformctl backup target set`, then delete the file.
+
+`--dry-run` does not touch these files.
 
 ## Turn on automatic upgrades
 

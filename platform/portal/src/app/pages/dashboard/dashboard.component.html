@@ -96,6 +96,18 @@
   </section>
 
   <div class="db-side">
+    @if (loaded && showAgentCard) {
+      <section class="card card-flush" aria-labelledby="db-agent" data-testid="dashboard-agent-card">
+        <div class="card-header">
+          <h2 id="db-agent">Connect an AI agent</h2>
+          <button type="button" class="btn btn-ghost btn-sm" (click)="hideAgentCard()" data-testid="dashboard-agent-hide">Hide</button>
+        </div>
+        <div class="db-agent-body">
+          <p>Let Claude, Cursor or another assistant read your logs and pods, and ask to deploy. You approve every change.</p>
+          <a routerLink="/ai-agents" class="btn btn-primary btn-sm" data-testid="dashboard-agent-link">Set it up</a>
+        </div>
+      </section>
+    }
     @if (loaded && showChecklist) {
       <section class="card card-flush" aria-labelledby="db-setup">
         <div class="card-header">

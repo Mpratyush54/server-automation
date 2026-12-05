@@ -12,7 +12,7 @@ Your Cairn server's connector URL is your portal address followed by `/mcp`:
 https://cairn.example.com/mcp
 ```
 
-The portal shows it with a **Copy** button: open any project, go to **Monitoring**, then **AI agents**, and look at **Connect an AI assistant**.
+The portal shows it with a **Copy** button: open **AI agents (MCP)** in the main menu.
 
 ## 2. Paste it into your assistant
 
@@ -111,12 +111,20 @@ On the **AI agents** view, under **Connected assistants**, select **Disconnect**
 | A tool answers `403` | The assistant lacks that permission, or your role does not allow it. Disconnect and connect again to grant more. |
 | A tool answers `401` | The connection was disconnected or expired. Connect again. |
 
-## Use an agent token instead
+## Use your own token instead
 
-For scripts and clients that cannot sign in through a browser, send an agent token as a bearer header to the same connector URL.
+For clients that cannot sign in through a browser, such as scripts or a Claude Code config, use a personal token. Anyone can create one, and it acts for them.
 
-1. Create a token on the **AI agents** view, under **Agent tokens** (Admin or DevOps, with two-factor sign-in). Copy the `plat_agent_...` value. It is shown once.
-2. Configure the client with the header `Authorization: Bearer plat_agent_...`. For example, in Cursor:
+1. Open **AI agents (MCP)** in the main menu and select **Create my token**. Pick its permissions: you only see the ones your role allows. If you use two-factor sign-in, enter a code.
+2. Copy the `plat_agent_...` value. It is shown once. The page then shows ready-to-copy setup for Claude Code, Cursor, VS Code and other clients, with the token and your connector URL filled in.
+
+For example, in Claude Code:
+
+```bash
+claude mcp add --transport http cairn https://cairn.example.com/mcp --header "Authorization: Bearer plat_agent_..."
+```
+
+Or in Cursor:
 
 ```json
 {
@@ -129,7 +137,12 @@ For scripts and clients that cannot sign in through a browser, send an agent tok
 }
 ```
 
-An agent token is not tied to a person: with **Read every project** it sees every project. Revoke it under **Agent tokens**.
+Then ask the assistant to call `platform_whoami`. It names the person the token acts for. The audit log shows every action as "agent *name* on behalf of *person*".
+
+- A personal token expires after 90 days. Revoke it on the same page at any time.
+- It never gets more than your role allows. Changes it asks for still wait for approval.
+- Admins and DevOps can also create shared platform tokens under **Agent tokens**. Those act for the person who created them.
+- A browser sign-in for the local server is planned. Until then, the local server uses a token.
 
 ## Run the MCP server locally
 
@@ -178,7 +191,7 @@ PLATFORM_URL=https://cairn.example.com npm run smoke
 
 ### Approve a risky command
 
-**In the portal (easiest):** open a project, go to **Monitoring**, then **AI agents**. Under **Waiting for approval**, check the command and select **Approve** or **Reject**. Then tell the assistant to run it again with the approval.
+**In the portal (easiest):** open **AI agents (MCP)** in the main menu, or a project's **Monitoring**, then **AI agents**. Under **Waiting for approval**, check the command and select **Approve** or **Reject**. Then tell the assistant to run it again with the approval.
 
 **From the local server:** call `platform_login` with your email and password, then `platform_list_pending_commands` and `platform_approve_command`. This only works for accounts without two-factor sign-in, because `platform_login` cannot enter a code. Never put your password in the config file.
 

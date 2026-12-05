@@ -21,9 +21,11 @@ jest.mock('../../../src/config/database', () => ({
 import {
   DEFAULT_PLATFORM_SDK_URL,
   EnvSecretApi,
+  REGISTRY_ALIAS_LABEL,
   REGISTRY_SECRET_NAME,
   SDK_SECRET_NAME,
   applyRegistrySecret,
+  parseExtraSecretNames,
   buildRegistrySecret,
   ensureEnvironmentSdkSecret,
   ensureEnvironmentSecrets,
@@ -210,7 +212,7 @@ describe('registry credential', () => {
     expect(stored.tokenEnc.split(':')).toHaveLength(3); // iv:tag:ciphertext (aes-256-gcm)
     expect(JSON.stringify(publicRegistryView(row as any))).not.toContain(READ_PACKAGES_TOKEN);
     expect(JSON.stringify(publicRegistryView(row as any))).not.toContain(stored.tokenEnc);
-    expect(await loadRegistryCredential(PROJECT)).toEqual({ registryHost: 'ghcr.io', username: 'octo', token: READ_PACKAGES_TOKEN });
+    expect(await loadRegistryCredential(PROJECT)).toEqual({ registryHost: 'ghcr.io', username: 'octo', token: READ_PACKAGES_TOKEN, extraSecretNames: [] });
     // Saving again replaces the single row of the project.
     await saveRegistryCredential(PROJECT, { registryHost: 'ghcr.io', username: 'octo2', token: 'second' }, 'user-1');
     expect(repo('ProjectRegistryCredential').rows).toHaveLength(1);
@@ -306,5 +308,91 @@ describe('deploy hook', () => {
     api.secrets.set(`${NS}/${REGISTRY_SECRET_NAME}`, { type: 'kubernetes.io/dockerconfigjson', metadata: { name: REGISTRY_SECRET_NAME }, data: {} });
     const r = await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
     expect(r.registry).toBe('deleted');
+  });
+});
+
+describe('registry aliases (manifests that name their own imagePullSecrets)', () => {
+  const CRED = { registryHost: 'ghcr.io', username: 'octo', token: READ_PACKAGES_TOKEN, extraSecretNames: ['ghcr-pull'] };
+  /** The platform-project-secrets admission policy: only labeled aliases (or fixed names) may be replaced or deleted. */
+  function withAdmission() {
+    const isOurs = (s: any) => ['cairn-registry', 'cairn-sdk', 'source-registry'].includes(s?.metadata?.name) || s?.metadata?.labels?.[REGISTRY_ALIAS_LABEL] === 'true';
+    const replace = api.replaceNamespacedSecret.getMockImplementation()!;
+    const del = api.deleteNamespacedSecret.getMockImplementation()!;
+    api.replaceNamespacedSecret.mockImplementation(async (p: any) => {
+      const cur = api.secrets.get(`${p.namespace}/${p.name}`);
+      if (cur && !isOurs(cur)) throw Object.assign(new Error('denied by admission policy'), { code: 422 });
+      return replace(p);
+    });
+    api.deleteNamespacedSecret.mockImplementation(async (p: any) => {
+      const cur = api.secrets.get(`${p.namespace}/${p.name}`);
+      if (cur && !isOurs(cur)) throw Object.assign(new Error('denied by admission policy'), { code: 422 });
+      return del(p);
+    });
+  }
+
+  it('parses and validates extra names', () => {
+    expect(parseExtraSecretNames(undefined)).toEqual({ ok: true, value: undefined });
+    expect(parseExtraSecretNames(null)).toEqual({ ok: true, value: [] });
+    expect(parseExtraSecretNames('ghcr-pull, regcred ghcr-pull')).toEqual({ ok: true, value: ['ghcr-pull', 'regcred'] });
+    expect(parseExtraSecretNames(['ghcr-pull'])).toEqual({ ok: true, value: ['ghcr-pull'] });
+    expect(parseExtraSecretNames(['Bad_Name']).ok).toBe(false);
+    expect(parseExtraSecretNames(['cairn-sdk']).ok).toBe(false);
+    expect(parseExtraSecretNames(['a', 'b', 'c', 'd', 'e', 'f']).ok).toBe(false);
+    expect(parseExtraSecretNames([1]).ok).toBe(false);
+    expect(validateRegistryInput({ username: 'octo', token: 't', extraSecretNames: ['ghcr-pull'] }))
+      .toEqual({ ok: true, value: { registryHost: 'ghcr.io', username: 'octo', token: 't', extraSecretNames: ['ghcr-pull'] } });
+    expect(validateRegistryInput({ username: 'octo', token: 't', extraSecretNames: ['cairn-registry'] }).ok).toBe(false);
+  });
+
+  it('stores the list; a save without extraSecretNames keeps it and an empty list clears it', async () => {
+    await saveRegistryCredential(PROJECT, CRED, null);
+    expect((await loadRegistryCredential(PROJECT))!.extraSecretNames).toEqual(['ghcr-pull']);
+    await saveRegistryCredential(PROJECT, { registryHost: 'ghcr.io', username: 'octo', token: 'next' }, null);
+    expect((await loadRegistryCredential(PROJECT))!.extraSecretNames).toEqual(['ghcr-pull']);
+    expect(publicRegistryView(repo('ProjectRegistryCredential').rows[0])).toMatchObject({ extraSecretNames: ['ghcr-pull'] });
+    await saveRegistryCredential(PROJECT, { registryHost: 'ghcr.io', username: 'octo', token: 'next', extraSecretNames: [] }, null);
+    expect((await loadRegistryCredential(PROJECT))!.extraSecretNames).toEqual([]);
+  });
+
+  it('writes the same dockerconfigjson under each extra name, labeled, and keeps the ServiceAccount on cairn-registry', async () => {
+    withAdmission();
+    const r = await applyRegistrySecret(PROJECT, ENV, CRED, NS, client());
+    expect(r).toEqual({ secret: 'created', serviceAccount: 'added', aliases: { 'ghcr-pull': 'created' } });
+    const alias = api.secrets.get(`${NS}/ghcr-pull`);
+    const main = api.secrets.get(`${NS}/${REGISTRY_SECRET_NAME}`);
+    expect(alias.type).toBe('kubernetes.io/dockerconfigjson');
+    expect(alias.data).toEqual(main.data);
+    expect(alias.metadata.labels).toMatchObject({ [REGISTRY_ALIAS_LABEL]: 'true', 'app.kubernetes.io/managed-by': 'platform', 'platform.io/env': 'development' });
+    expect(main.metadata.labels[REGISTRY_ALIAS_LABEL]).toBeUndefined();
+    expect(api.sas.get(`${NS}/default`).imagePullSecrets).toEqual([{ name: 'other-pull' }, { name: REGISTRY_SECRET_NAME }]);
+    // The alias is never read (no get rights on arbitrary names): an existing one is replaced.
+    const again = await applyRegistrySecret(PROJECT, ENV, { ...CRED, token: 'rotated' }, NS, client());
+    expect(again.aliases).toEqual({ 'ghcr-pull': 'updated' });
+    expect(decode(api.secrets.get(`${NS}/ghcr-pull`).data['.dockerconfigjson'])).toContain('rotated');
+    expect(api.readNamespacedSecret.mock.calls.some(([p]: any) => p.name === 'ghcr-pull')).toBe(false);
+  });
+
+  it('leaves a Secret of that name it did not create alone and says so in the deploy warnings', async () => {
+    withAdmission();
+    api.secrets.set(`${NS}/ghcr-pull`, { type: 'kubernetes.io/dockerconfigjson', metadata: { name: 'ghcr-pull' }, data: { '.dockerconfigjson': 'dXNlcg==' } });
+    expect((await applyRegistrySecret(PROJECT, ENV, CRED, NS, client())).aliases).toEqual({ 'ghcr-pull': 'conflict' });
+    expect(api.secrets.get(`${NS}/ghcr-pull`).data['.dockerconfigjson']).toBe('dXNlcg==');
+    await saveRegistryCredential(PROJECT, CRED, null);
+    const report = await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
+    expect(report.warnings.join(' ')).toContain('ghcr-pull');
+    expect(report.warnings.join(' ')).not.toContain(READ_PACKAGES_TOKEN);
+  });
+
+  it('deletes dropped names it created, never a user Secret, and all of them with the credential', async () => {
+    withAdmission();
+    await applyRegistrySecret(PROJECT, ENV, { ...CRED, extraSecretNames: ['ghcr-pull', 'old-pull'] }, NS, client());
+    api.secrets.set(`${NS}/user-pull`, { type: 'kubernetes.io/dockerconfigjson', metadata: { name: 'user-pull' }, data: {} });
+    const r = await applyRegistrySecret(PROJECT, ENV, CRED, NS, client(), undefined, ['old-pull', 'user-pull', 'ghcr-pull']);
+    expect(r.aliases).toEqual({ 'old-pull': 'deleted', 'user-pull': 'kept', 'ghcr-pull': 'updated' });
+    expect(api.secrets.has(`${NS}/old-pull`)).toBe(false);
+    expect(api.secrets.has(`${NS}/user-pull`)).toBe(true);
+    const gone = await applyRegistrySecret(PROJECT, ENV, null, NS, client(), undefined, ['ghcr-pull']);
+    expect(gone).toMatchObject({ secret: 'deleted', aliases: { 'ghcr-pull': 'deleted' } });
+    expect(api.secrets.has(`${NS}/ghcr-pull`)).toBe(false);
   });
 });

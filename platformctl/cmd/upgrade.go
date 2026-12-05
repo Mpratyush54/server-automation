@@ -17,6 +17,7 @@ import (
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/diagnostics"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/helm"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/redact"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/state"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/upgrade"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/versions"
@@ -47,7 +48,7 @@ func uk(args ...string) (string, error) { return upgradeRun("kubectl", args...) 
 
 func init() {
 	c := &cobra.Command{Use: "upgrade", Short: "Upgrade a release with backup, health gates and rollback", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		err := runUpgrade(cmd, args)
+		err := redact.Err(runUpgrade(cmd, args))
 		if !upgradeDelegated && !upgradeHistory && !upgradeDry {
 			sendDiagnostics(diagnostics.KindUpgrade, err)
 		}
@@ -65,7 +66,7 @@ func init() {
 	c.Flags().BoolVar(&upgradeRestore, "restore-failed-migration", false, "explicitly permit restoring configured PostgreSQL backup after an irreversible migration fails; age identity on stdin")
 	rootCmd.AddCommand(c)
 }
-func runUpgrade(cmd *cobra.Command, _ []string) error {
+func runUpgrade(cmd *cobra.Command, _ []string) (runErr error) {
 	if !upgradeHistory {
 		if _, e := upgrade.Parse(Version); e != nil {
 			return fmt.Errorf("this platformctl was not built as a release; install a release binary (install.sh) to use upgrade")
@@ -153,6 +154,16 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 		return e
 	}
 	defer unlock()
+	if !upgradeDry {
+		cfg.RegisterSecrets()
+		sess := startRunLog("upgrade")
+		defer func() {
+			if runErr != nil {
+				sess.Note(fmt.Sprintf("upgrade failed: %v", runErr))
+			}
+			sess.Close()
+		}()
+	}
 	if e = upgradePreflight(); e != nil {
 		return fmt.Errorf("preflight refused upgrade: %w", e)
 	}
@@ -163,6 +174,11 @@ func runUpgrade(cmd *cobra.Command, _ []string) error {
 	}
 	if e = components.SyncCredentialsFromCluster(cfg); e != nil {
 		return fmt.Errorf("read current cluster credentials before taking database backup: %w", e)
+	}
+	if !upgradeDry {
+		cfg.RegisterSecrets()
+		// Console logs and backup env files of earlier installs (docs/operations/upgrades.md).
+		cleanupLegacyFiles(cmd.OutOrStdout(), cmd.InOrStdin(), upgradeYes)
 	}
 	cfg.ImageTag = strings.TrimPrefix(r.Tag, "v")
 	api, portal, e := components.ResolveUpgradeImages(cfg)
@@ -620,8 +636,11 @@ func headroomError(diskKiB, ramKiB int64) error {
 func healthyPods(raw []byte) error {
 	var list struct {
 		Items []struct {
-			Metadata struct{ Name string }
-			Status   struct {
+			Metadata struct {
+				Name            string
+				OwnerReferences []struct{ Kind string } `json:"ownerReferences"`
+			}
+			Status struct {
 				Phase      string
 				Conditions []struct{ Type, Status string }
 			}
@@ -632,6 +651,12 @@ func healthyPods(raw []byte) error {
 	}
 	for _, p := range list.Items {
 		if p.Status.Phase == "Succeeded" {
+			continue
+		}
+		// A finished, failed Job pod (a nightly backup, or a backup or upgrade
+		// started from the portal) is history, not an unhealthy service; it
+		// would otherwise block every retry of a failed upgrade.
+		if p.Status.Phase == "Failed" && len(p.Metadata.OwnerReferences) > 0 && p.Metadata.OwnerReferences[0].Kind == "Job" {
 			continue
 		}
 		ready := false

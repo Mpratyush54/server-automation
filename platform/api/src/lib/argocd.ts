@@ -52,6 +52,30 @@ export async function actOnArgoApp(client: k8s.CustomObjectsApi, name: string, a
 }
 
 /**
+ * Point an existing Cairn-managed Application at another deploy folder (`spec.source.path`).
+ * Returns false when there is no such Application (it is created with the folder on the next
+ * deploy) or it is not a single-source Application Cairn manages.
+ */
+export async function setArgoSourcePath(client: k8s.CustomObjectsApi, name: string, path: string): Promise<boolean> {
+  let app: any;
+  try {
+    const response: any = await client.getNamespacedCustomObject({ ...argoResource, name });
+    app = response.body || response;
+  } catch (err: any) {
+    if ((err?.code || err?.statusCode) === 404) return false;
+    throw err;
+  }
+  const managedBy = app?.metadata?.labels?.['app.kubernetes.io/managed-by'];
+  if (!['platform', 'platform-sdk'].includes(managedBy) || !app?.spec?.source || app.spec.sources) return false;
+  if (app.spec.source.path === path) return true;
+  await client.patchNamespacedCustomObject({ ...argoResource, name, body: [
+    { op: 'test', path: '/metadata/resourceVersion', value: app.metadata.resourceVersion },
+    { op: 'add', path: '/spec/source/path', value: path },
+  ] });
+  return true;
+}
+
+/**
  * Merge-patch body that asks Argo CD to sync an Application now (sets `.operation`).
  */
 export function argoSyncOperationPatch(revision: string, username = 'platform-ui') {

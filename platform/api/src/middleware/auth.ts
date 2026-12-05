@@ -14,6 +14,10 @@ import { getJwtSecret } from '../config/security-env';
 import { PermissionInvalidationBus, permissionPubSubEnabled } from '../lib/perm-invalidation';
 import { ACCESS_TOKEN_PREFIX, verifyAccessToken } from '../lib/mcp-oauth';
 import { isInternalMcpRequest } from '../lib/mcp-internal';
+import { actAsGrantFor, ActAsGrant } from '../lib/agent-act-as';
+import { AuditAgentContext, currentAuditAgent, runWithAuditAgent, withAgentAttribution } from '../lib/audit-context';
+import { hintForMissingRole, hintForMissingScopes } from '../lib/denial-hints';
+import { agentTokenScopesFor, rolesForScope } from '../lib/mcp-scopes';
 
 /** Only stored, revocable SDK credentials are accepted (see POST /projects/:id/tokens). */
 export const SDK_TOKEN_PREFIXES = ['sdk_live_', 'sdk_test_'];
@@ -48,13 +52,40 @@ export interface AgentPrincipal {
   /** agent_tokens.id, or mcp_grants.id for a connected assistant. */
   id: string;
   name: string;
+  /**
+   * Scopes in effect for this request. For an agent token with an owner: the lower of the token's
+   * scopes and the owner's current role (lib/mcp-scopes.ts agentTokenScopesFor).
+   */
   scopes: string[];
+  /** Agent tokens only: the scopes stored on the token, before the owner's role cap. */
+  grantedScopes?: string[];
   tokenPrefix: string;
   kind?: 'agent_token' | 'mcp_grant';
   /** Connected assistants only: public OAuth client_id. */
   clientId?: string;
   /** Connected assistants only: the approving person (current role). */
   delegatedUser?: { id: string; role: UserRole; roleId: string | null; name: string; email: string };
+  /**
+   * Agent tokens only: the person who created the token. The token acts on their behalf: audit
+   * entries name them, and approved actions run with their authority (lib/agent-action-exec.ts).
+   * Null for tokens created before ownership was recorded.
+   */
+  owner?: { id: string; role: UserRole; name: string; email: string } | null;
+}
+
+/** The person an agent principal acts for: the connection's approver, or the token's owner. */
+export function agentActingFor(agent: AgentPrincipal | undefined | null): { id: string; role: UserRole; name: string; email: string } | null {
+  if (!agent) return null;
+  if (agent.delegatedUser) return agent.delegatedUser;
+  return agent.owner || null;
+}
+
+function auditContextFor(agent: AgentPrincipal): AuditAgentContext {
+  const person = agentActingFor(agent);
+  return {
+    agent: { kind: agent.kind === 'mcp_grant' ? 'mcp_grant' : 'agent_token', id: agent.id, name: agent.name },
+    onBehalfOf: person ? { id: person.id, name: person.name, email: person.email } : null,
+  };
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -188,6 +219,23 @@ export async function verifyAgentToken(
     if (!valid) {
       return { ok: false, error: 'Unauthorized: Invalid agent token' };
     }
+    // The token belongs to the person who created it and never does more than that person's
+    // current role allows: a removed or deactivated owner disables their tokens, and a role
+    // change narrows them on the next request.
+    let owner: AgentPrincipal['owner'] = null;
+    const grantedScopes = Array.isArray(record.scopes) ? record.scopes : [];
+    let scopes = grantedScopes;
+    if (record.createdByUserId) {
+      const user = await ds.getRepository(User).findOne({ where: { id: record.createdByUserId } });
+      if (!user) {
+        return { ok: false, error: 'Unauthorized: The owner of this agent token no longer exists' };
+      }
+      if (user.isActive === false) {
+        return { ok: false, error: 'Unauthorized: The owner of this agent token is deactivated' };
+      }
+      owner = { id: user.id, role: user.role, name: user.name, email: user.email };
+      scopes = agentTokenScopesFor(grantedScopes, user.role);
+    }
     record.lastUsedAt = new Date();
     await repo.save(record).catch(() => {});
     return {
@@ -195,9 +243,11 @@ export async function verifyAgentToken(
       agent: {
         id: record.id,
         name: record.name,
-        scopes: Array.isArray(record.scopes) ? record.scopes : [],
+        scopes,
+        grantedScopes,
         tokenPrefix: record.tokenPrefix,
         kind: 'agent_token',
+        owner,
       },
     };
   } catch (err) {
@@ -213,7 +263,7 @@ async function authenticateAgentToken(rawToken: string, req: AuthenticatedReques
     return res.status(401).json({ error: result.error });
   }
   req.agentToken = result.agent;
-  return next();
+  return runWithAuditAgent(auditContextFor(result.agent), () => next());
 }
 
 /**
@@ -238,13 +288,35 @@ async function authenticateMcpAccessToken(rawToken: string, req: AuthenticatedRe
       clientId: principal.clientId,
       delegatedUser: principal.user,
     };
-    return next();
   } catch (err) {
     return sendAuthUnavailable(res, err);
   }
+  return runWithAuditAgent(auditContextFor(req.agentToken!), () => next());
+}
+
+/**
+ * The API carrying out an approved agent action (loopback only, see lib/agent-act-as.ts): the
+ * request runs as the person the agent acts for, with that person's current role.
+ */
+async function authenticateActAs(grant: ActAsGrant, req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const ds = await getDb();
+    const user = await ds.getRepository(User).findOne({ where: { id: grant.userId } });
+    if (!user) return res.status(401).json({ error: 'Unauthorized: User not found' });
+    if (user.isActive === false) return res.status(403).json({ error: 'Account is inactive. Contact an administrator.' });
+    req.user = { id: user.id, role: user.role, roleId: user.roleId, name: user.name, email: user.email };
+    req.humanJwt = true;
+    // No second factor: routes that need a fresh step-up refuse approved agent actions.
+    req.session = { amr: ['agent_action'], authTime: null, mfaEnroll: false };
+  } catch (err) {
+    return sendAuthUnavailable(res, err);
+  }
+  return runWithAuditAgent(grant.audit, () => next());
 }
 
 export async function expressAuthenticate(req: Request, res: Response, next: NextFunction) {
+  const actAs = actAsGrantFor(req);
+  if (actAs) return authenticateActAs(actAs, req as AuthenticatedRequest, res, next);
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Unauthorized: Missing token' });
@@ -334,15 +406,23 @@ export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
       const agent = authReq.agentToken;
       const ok = agent.scopes.includes('*') || scopes.some((s) => agent.scopes.includes(s));
       if (!ok) {
+        const capped = agentScopeCappedByRole(agent, scopes);
+        if (capped) return res.status(403).json({ ...capped, requiredAnyOf: scopes });
         return res.status(403).json({
           error: 'Forbidden: Agent token missing required scopes',
           requiredAnyOf: scopes,
         });
       }
-      // A connected assistant never exceeds the role of the person it acts for.
-      const delegated = agent.delegatedUser;
-      if (delegated && delegated.role !== UserRole.ADMIN && !roles.includes(delegated.role)) {
-        return res.status(403).json({ error: 'Forbidden: The person this assistant acts for lacks the required role' });
+      // An agent never exceeds the role of the person it acts for: the approver of a connected
+      // assistant, or the owner of an agent token.
+      const person = agentActingFor(agent);
+      if (person && person.role !== UserRole.ADMIN && !roles.includes(person.role)) {
+        return res.status(403).json({
+          error: agent.delegatedUser
+            ? 'Forbidden: The person this assistant acts for lacks the required role'
+            : 'Forbidden: The owner of this agent token lacks the required role',
+          hint: hintForMissingRole(roles, person.name),
+        });
       }
       return next();
     }
@@ -391,6 +471,24 @@ export function requirePermission(...permissions: Permission[]) {
   };
 }
 
+/**
+ * The refusal for scopes the agent token holds but its owner's current role no longer allows, or
+ * null when the token simply lacks them.
+ */
+export function agentScopeCappedByRole(agent: AgentPrincipal, missing: string[]): { error: string; required: string[]; missing: string[]; hint: ReturnType<typeof hintForMissingRole> } | null {
+  const granted = agent.grantedScopes;
+  const owner = agent.owner;
+  if (!granted || !owner) return null;
+  const capped = missing.filter((s) => granted.includes(s) || granted.includes('*'));
+  if (!capped.length) return null;
+  return {
+    error: `Forbidden: ${owner.name}'s role no longer allows what this token was given`,
+    required: missing,
+    missing,
+    hint: hintForMissingRole(rolesForScope(capped[0]), owner.name),
+  };
+}
+
 /** Require an agent token that includes all listed scopes. Human JWTs bypass scope checks. */
 export function requireAgentScope(...scopes: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -407,10 +505,13 @@ export function requireAgentScope(...scopes: string[]) {
 
     const missing = scopes.filter((s) => !agent.scopes.includes(s) && !agent.scopes.includes('*'));
     if (missing.length > 0) {
+      const capped = agentScopeCappedByRole(agent, missing);
+      if (capped) return res.status(403).json(capped);
       return res.status(403).json({
         error: 'Forbidden: Agent token missing required scopes',
         required: scopes,
         missing,
+        hint: hintForMissingScopes(missing),
       });
     }
     return next();
@@ -473,12 +574,14 @@ export async function logAudit(params: { userId?: string; action: string; target
   try {
     const ds = await getDb();
     const repo = ds.getRepository(AuditLog);
+    // Requests by an AI agent: name the agent and the person it acts for (lib/audit-context.ts).
+    const agentCtx = currentAuditAgent();
     await repo.save(repo.create({
-      userId: params.userId,
+      userId: params.userId || agentCtx?.onBehalfOf?.id,
       action: params.action,
       targetType: params.targetType,
       targetId: params.targetId,
-      metadata: params.metadata,
+      metadata: withAgentAttribution(params.metadata, agentCtx) as Record<string, unknown> | undefined,
       ipAddress: params.ip,
     }));
   } catch {}

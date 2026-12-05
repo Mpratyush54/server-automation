@@ -56,6 +56,19 @@ const TECH_LEAD = {
   passwordHash: TEST_HASH,
 };
 
+// Owns the agent tokens below. Their scopes include commands:execute and cluster:read, which only
+// admin and devops may use: a token never does more than its owner's current role allows.
+const OPS = {
+  id: '33333333-3333-3333-3333-333333333333',
+  email: 'ops@pratyushes.dev',
+  username: 'ops',
+  name: 'Ops Person',
+  role: 'devops',
+  roleId: null,
+  isActive: true,
+  passwordHash: TEST_HASH,
+};
+
 const RAW_AGENT_2 = 'plat_agent_99887766554433221100ffeeddccbbaa';
 const AGENT_PREFIX_2 = RAW_AGENT_2.slice(0, 20);
 const AGENT_HASH_2 = bcrypt.hashSync(RAW_AGENT_2, 4);
@@ -70,7 +83,8 @@ let agentRecord: any = {
   tokenPrefix: AGENT_PREFIX,
   tokenHash: AGENT_HASH,
   scopes: ['commands:validate', 'commands:execute', 'projects:read', 'logs:read', 'cluster:read', 'audit:read', 'bootstrap:read'],
-  createdByUserId: ADMIN.id,
+  // Owned by a devops user: destructive requests need someone other than the owner to approve (four eyes).
+  createdByUserId: OPS.id,
   lastUsedAt: null,
   expiresAt: null,
   revokedAt: null,
@@ -192,6 +206,7 @@ beforeEach(() => {
     if (id === ADMIN.id || email === ADMIN.email || username === ADMIN.username) return Promise.resolve(ADMIN);
     if (id === DEVELOPER.id || email === DEVELOPER.email || username === DEVELOPER.username) return Promise.resolve(DEVELOPER);
     if (id === TECH_LEAD.id) return Promise.resolve(TECH_LEAD);
+    if (id === OPS.id) return Promise.resolve(OPS);
     return Promise.resolve(null);
   });
 

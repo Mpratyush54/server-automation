@@ -403,6 +403,9 @@ HA servers also set:
 | `--join-settings <file>` | Servers: settings file from `token create --role server --settings-output` |
 | `--skip-preflight` | Skip the join checks |
 | `--skip-hardening` | Leave host security to the operator |
+| `--skip-ssh-hardening` | Apply the baseline but leave SSH unchanged (`PLATFORM_SSH_HARDEN=false`) |
+
+Each node picks its own resolver file for pod DNS (systemd-resolved's real servers, else `/etc/resolv.conf` without loopback servers, else `PLATFORM_UPSTREAM_DNS`, default `1.1.1.1,8.8.8.8`); see [Pods cannot resolve names](../troubleshooting/pod-dns.md). Set `PLATFORM_UPSTREAM_DNS` on a node before `join` if its network blocks the host's or public resolvers.
 
 ### Status
 
