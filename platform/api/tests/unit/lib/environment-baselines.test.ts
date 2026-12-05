@@ -146,6 +146,9 @@ describe('helpers', () => {
     expect(baselineComplete({ ...COMPLETE, limitsApplied: false })).toBe(false);
     expect(baselineComplete({ ...COMPLETE, error: 'Baseline status unavailable' })).toBe(false);
     expect(baselineComplete(null)).toBe(false);
+    // Extra NetworkPolicies are reported but re-applying the baseline would not remove them.
+    expect(baselineComplete({ ...COMPLETE, policyApplied: false, baselinePoliciesApplied: true, additionalPolicies: ['allow-metrics'] })).toBe(true);
+    expect(baselineComplete({ ...COMPLETE, policyApplied: false, baselinePoliciesApplied: false })).toBe(false);
   });
 
   it('clusterUnreachable recognises network failures only', () => {

@@ -242,8 +242,11 @@ async function readBaselineStatus(projectId: string, env: NamespaceEnvironment, 
     ]);
     const expected = namespaceBaselineManifests(projectId, env, settings || namespaceSettings(projectId, env.name));
     const additionalPolicies = policies.items.filter(p => !expected.policies.some(e => e.metadata.name === p.metadata?.name)).map(p => p.metadata?.name);
-    const policyApplied = !additionalPolicies.length && expected.policies.every(p => policies.items.some(actual => actual.metadata?.name === p.metadata.name && canonicalBaseline(fromClientModel('NetworkPolicy', actual.spec)) === canonicalBaseline(p.spec)));
-    return { namespace: env.namespace, policyApplied, additionalPolicies, ownerMatches: ns.metadata?.labels?.['platform.io/project'] === projectId,
+    // baselinePoliciesApplied: every baseline policy is present and current (extra policies aside;
+    // re-applying the baseline never removes those, so the reconcile ignores them).
+    const baselinePoliciesApplied = expected.policies.every(p => policies.items.some(actual => actual.metadata?.name === p.metadata.name && canonicalBaseline(fromClientModel('NetworkPolicy', actual.spec)) === canonicalBaseline(p.spec)));
+    const policyApplied = !additionalPolicies.length && baselinePoliciesApplied;
+    return { namespace: env.namespace, policyApplied, baselinePoliciesApplied, additionalPolicies, ownerMatches: ns.metadata?.labels?.['platform.io/project'] === projectId,
       psa: ns.metadata?.labels?.['pod-security.kubernetes.io/enforce'], quota: { hard: quota.status?.hard || quota.spec?.hard, used: quota.status?.used || {} }, quotaApplied: canonicalBaseline(quota.spec) === canonicalBaseline(expected.quota.spec), limitsApplied: canonicalBaseline(fromClientModel('LimitRange', limits.spec)) === canonicalBaseline(expected.limits.spec) };
   } catch (e: any) {
     // 404: no namespace (or no quota/limits) yet. 403 inside an existing namespace: it has no

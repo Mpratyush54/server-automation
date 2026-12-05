@@ -93,9 +93,15 @@ export async function baselineSettings(projectId: string, envName: string): Prom
   return overrides && Object.keys(overrides).length ? { ...base, quota: { ...(base.quota || {}), ...overrides } } : base;
 }
 
-/** A status from namespaceBaselineStatus that needs no work. */
+/**
+ * A status from namespaceBaselineStatus that re-applying the baseline would not change. Extra
+ * NetworkPolicies make `policyApplied` false but are never removed by the baseline, so only the
+ * baseline's own policies count here (`baselinePoliciesApplied`).
+ */
 export function baselineComplete(status: any): boolean {
-  return !!status && !status.error && status.policyApplied === true && status.quotaApplied === true && status.limitsApplied === true;
+  if (!status || status.error) return false;
+  const policies = typeof status.baselinePoliciesApplied === 'boolean' ? status.baselinePoliciesApplied : status.policyApplied;
+  return policies === true && status.quotaApplied === true && status.limitsApplied === true;
 }
 
 /**
