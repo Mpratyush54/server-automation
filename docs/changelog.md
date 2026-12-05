@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.0.6 (2026-12-05)
+
+### Added
+- **SDK settings in every environment.** Each deploy writes a `cairn-sdk` Secret into the environment's namespace with `PLATFORM_URL`, `PLATFORM_SDK_TOKEN`, `PLATFORM_PROJECT_NAME` and `PLATFORM_ENVIRONMENT`. The token works only for that project and environment, is reused across deploys, and can be rotated from project settings. Deployments Cairn generates load it automatically; your own manifests can use `envFrom: [{ secretRef: { name: cairn-sdk } }]`. See [guides/environment-secrets.md](guides/environment-secrets.md).
+- **Private registry images.** Save one registry credential per project (host, username, read-only token) in project settings. Cairn stores the token encrypted and writes a `cairn-registry` pull secret into every environment, attached to the namespace's default ServiceAccount, so private GitHub Container Registry images pull in development, staging and production alike.
+- **Redis client and pub/sub in the Node SDK.** `client.db.redis.client` returns the Redis client. Channel names get the project's prefix automatically and have it removed from received messages, so `subscribe('orders')` works under the project's Redis permissions. The Node SDK fixes ship in SDK 2.9.1.
+- **More outbound ports.** Operators can set `internetPorts` in the namespace baseline settings file to let apps reach ports other than 80 and 443 (for example 587 for email). See [guides/namespace-isolation.md](guides/namespace-isolation.md).
+
+### Fixed
+- **Redis `NOPERM … 'info'` in app logs.** The Node SDK no longer runs a Redis readiness check that project Redis users are not allowed to run.
+- **Node SDK environment.** The SDK reads `PLATFORM_ENVIRONMENT` and `PLATFORM_URL` when they are not passed to `init()`, so an app in production no longer receives the development databases.
+- **Deployments marked Deployed while broken.** Argo CD, source and preview deploys now fail with a message that says what to fix when pods cannot pull their image, crash-loop, run as root under the non-root policy ("add `USER node`"), or are rejected by pod security or the resource quota. Before, some showed **Deployed** and others waited three minutes for "readiness timed out".
+- **Branch and pull request previews.** With builds turned off, previews tried to run an image that was never built and sat in ImagePullBackOff. A preview now runs the last image Cairn built for that branch, or is skipped with the reason shown. Previews deployed from the portal wait until they start, previews listen on `$PORT` (8080) like other workloads, their links include the project, and closing a pull request removes the preview.
+- **App Service lookup.** When no Service matches the app, the deploy fails and lists the Services it found, instead of routing traffic to a Service named `sdk-demo`. The Ingress uses the Service's own port.
+- **Redis sign-in after a Redis restart.** Credentials from older releases could replace the current ones when Redis users were re-created, so apps lost access. The current credentials now always win.
+
 ## v2.0.5 (2026-12-05)
 
 v2.0.3 and v2.0.4 were tagged but not promoted. v2.0.3's Angular SDK lockfile from a dependency refresh failed to install; v2.0.4's end-to-end tests hit connections that ingress-nginx closed while reloading. v2.0.5 is the same product with the lockfile restored and the tests retrying such requests once.
