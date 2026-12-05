@@ -209,6 +209,13 @@ router.post('/agent/actions', expressAuthenticate, async (req: Request, res: Res
       const env = await ds.getRepository(Environment).findOne({ where: { id: parsed.environmentId, projectId } });
       if (!env) return res.status(404).json({ error: 'Environment not found in this project' });
       environmentName = String(env.name);
+    } else if (environmentName && environmentName.toLowerCase() !== 'preview') {
+      // A name only: resolve it now, so an unknown name is refused before anyone approves it and
+      // the stored request carries the id the target route needs (POST /deploy requires one).
+      const env = await ds.getRepository(Environment).findOne({ where: { projectId, name: environmentName.toLowerCase() as any } });
+      if (!env) return res.status(404).json({ error: 'Environment not found in this project' });
+      environmentName = String(env.name);
+      parsed = { ...parsed, environmentId: env.id, params: { ...parsed.params, environmentId: env.id, environmentName } };
     }
 
     let actionValueEnc: string | null = null;

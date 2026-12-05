@@ -204,6 +204,19 @@ describe('approval lifecycle', () => {
     expect(status.body).toMatchObject({ status: 'executed', result: { ok: true, status: 201 } });
   });
 
+  it('a deploy named by environment runs against that environment id', async () => {
+    const s = await submit('devToken', 'deploy', { projectId: PROJECT_ID, environmentName: 'staging', ref: 'main' });
+    expect(s.status).toBe(202);
+    expect(s.body.params).toMatchObject({ environmentId: STAGING_ID, environmentName: 'staging' });
+    const r = await request(app).post(`/api/agent/actions/${s.body.id}/approve`).set('Authorization', human('ops')).send({});
+    expect(r.body.status).toBe('executed');
+    expect(execMock.mock.calls[0][0]).toMatchObject({ method: 'POST', path: '/deploy', body: { projectId: PROJECT_ID, environmentId: STAGING_ID } });
+
+    const prod = await submit('adminToken', 'deploy', { projectId: PROJECT_ID, environmentName: 'production' });
+    expect(prod.body).toMatchObject({ destructive: true, params: { environmentId: PROD_ID } });
+    expect((await submit('devToken', 'deploy', { projectId: PROJECT_ID, environmentName: 'qa' })).status).toBe(404);
+  });
+
   it('records a failed run when the API route refuses it', async () => {
     execMock.mockResolvedValue({ ok: false, status: 409, body: { error: 'Another deploy is running' } });
     const s = await submit('devToken', 'deploy', { projectId: PROJECT_ID, environmentId: STAGING_ID });
