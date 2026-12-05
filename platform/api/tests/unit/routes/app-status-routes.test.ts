@@ -1,3 +1,4 @@
+jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('../../../src/config/database', () => ({ getDb: jest.fn() }));
 jest.mock('../../../src/lib/project-access', () => ({ requireProjectAccess: jest.fn() }));
 jest.mock('../../../src/lib/app-status', () => ({
