@@ -317,6 +317,9 @@ func PrepareUpdate(cfg *config.Config) error {
 	if err := applyAPIRBAC(); err != nil {
 		return err
 	}
+	if err := ReconcileHostOperations(cfg); err != nil {
+		return err
+	}
 	if err := shell.RunBash(`set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 kubectl -n platform get deployment platform-api >/dev/null 2>&1 || exit 0

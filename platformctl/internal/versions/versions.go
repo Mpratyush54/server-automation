@@ -54,8 +54,15 @@ const KubeVIPImage = "ghcr.io/kube-vip/kube-vip:v1.3.1"
 // StaticImages returns container images rendered by platformctl itself (not by
 // a Helm chart). scripts/gen-images.sh appends these to images.txt.
 func StaticImages() []string {
-	return []string{KubeVIPImage, CNPGPostgresImage, BarmanCloudPluginImage, BarmanCloudSidecarImage}
+	return []string{KubeVIPImage, CNPGPostgresImage, BarmanCloudPluginImage, BarmanCloudSidecarImage, HostToolsImage}
 }
+
+// HostToolsImage runs platformctl on the host through nsenter: the nightly
+// backup and auto-upgrade CronJobs and the portal's host-operation Jobs. It is
+// pinned by digest so the platform-host-operations admission policy can match
+// one exact reference, and listed in StaticImages so the offline bundle ships
+// it. When it changes, update every copy (TestHostToolsImageCopies).
+const HostToolsImage = "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
 
 // Barman Cloud plugin (CNPG-I) for PostgreSQL WAL archiving and base backups
 // on ha (#181). Matches manifests/data/barman-cloud-plugin.yaml.

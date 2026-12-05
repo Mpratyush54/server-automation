@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/versions"
 )
 
 // AlertsYAML is a PrometheusRule for kube-prometheus-stack (release label
@@ -155,7 +157,7 @@ spec:
           automountServiceAccountToken: false
           containers:
             - name: backup
-              image: ubuntu:24.04
+              image: ` + versions.HostToolsImage + `
               securityContext:
                 privileged: true
                 runAsUser: 0

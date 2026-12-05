@@ -176,9 +176,21 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`[""]`, `["secrets"]`, "", `["create"]`},
 		{`["coordination.k8s.io"]`, `["leases"]`, "", `["create"]`},                               // #19
 		{`["coordination.k8s.io"]`, `["leases"]`, `["platform-api-leader"]`, `["get", "update"]`}, // #19
-		{`["batch"]`, `["jobs"]`, "", `["get", "list", "create", "delete"]`},                      // portal host operations (admission-guarded: platform-host-operations)
-		{`[""]`, `["secrets"]`, `["platform-host-op-input"]`, `["delete"]`},                       // short-lived host operation input
+		{`["batch"]`, `["jobs"]`, "", `["get", "list"]`},                                          // portal host operations: status only
 	})
+	// Starting host operations is opt-in (platformctl host-operations enable).
+	optIn, err := Read("platform-host-operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rbacRules(t, string(optIn), "Role", "platform-api-host-operations", "platform")
+	wantOptIn := []rbacRule{
+		{`["batch"]`, `["jobs"]`, "", `["create", "delete"]`},               // admission-guarded: platform-host-operations
+		{`[""]`, `["secrets"]`, `["platform-host-op-input"]`, `["delete"]`}, // short-lived host operation input
+	}
+	if len(got) != len(wantOptIn) || got[0] != wantOptIn[0] || got[1] != wantOptIn[1] {
+		t.Fatalf("Role platform/platform-api-host-operations = %+v, want %+v", got, wantOptIn)
+	}
 	expect("Role", "platform-api", "databases", []rbacRule{
 		{`[""]`, `["secrets"]`, `["postgresql","redis"]`, `["get", "update"]`},
 		{`["postgresql.cnpg.io"]`, `["clusters"]`, `["postgresql"]`, `["get"]`},             // #186 backup status

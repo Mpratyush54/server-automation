@@ -1,0 +1,48 @@
+# Portal host operations (backups and upgrades from the portal). Off by default.
+# `platformctl host-operations enable` (or provision --enable-portal-host-operations)
+# applies this file; `platformctl host-operations disable` deletes it. The
+# choice is saved as PORTAL_HOST_OPERATIONS in /etc/platform/.env, so upgrades
+# keep it.
+#
+# The binding comes first: the platform-host-operations policy (in
+# platform-api-rbac.yaml) is enforced before the API gets any Job rights.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-host-operations
+spec:
+  policyName: platform-host-operations
+  validationActions: [Deny]
+---
+# Jobs that run platformctl on the host, confined by the policy above. delete
+# prunes old runs; there is no update or patch. The input Secret holds one
+# task's bucket keys or restore-test identity: created with the API's
+# namespace-wide Secret create rule, deleted as soon as the Job has read it,
+# and owned by the Job so it never outlives it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-api-host-operations
+  namespace: platform
+rules:
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["create", "delete"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: ["platform-host-op-input"]
+  verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-api-host-operations
+  namespace: platform
+subjects:
+- kind: ServiceAccount
+  name: platform-api
+  namespace: platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-api-host-operations

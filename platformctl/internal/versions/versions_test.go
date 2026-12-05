@@ -82,7 +82,7 @@ func TestSplitChartRef(t *testing.T) {
 
 func TestStaticImages(t *testing.T) {
 	imgs := StaticImages()
-	if len(imgs) != 4 || imgs[0] != KubeVIPImage || imgs[1] != CNPGPostgresImage || imgs[2] != BarmanCloudPluginImage || imgs[3] != BarmanCloudSidecarImage {
+	if len(imgs) != 5 || imgs[0] != KubeVIPImage || imgs[1] != CNPGPostgresImage || imgs[2] != BarmanCloudPluginImage || imgs[3] != BarmanCloudSidecarImage || imgs[4] != HostToolsImage {
 		t.Fatalf("StaticImages = %v", imgs)
 	}
 	if !strings.HasPrefix(KubeVIPImage, "ghcr.io/kube-vip/kube-vip:v") {
