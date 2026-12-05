@@ -8,6 +8,7 @@ import { AuditLog } from '../entities/AuditLog';
 import { AgentToken } from '../entities/AgentToken';
 import { SdkCredential, SdkTokenKind, normalizeSdkTokenKind } from '../entities/SdkCredential';
 import { Project } from '../entities/Project';
+import { Environment } from '../entities/Environment';
 import { Permission, ROLE_PRESETS } from '../config/permissions';
 import { getJwtSecret } from '../config/security-env';
 import { PermissionInvalidationBus, permissionPubSubEnabled } from '../lib/perm-invalidation';
@@ -72,6 +73,11 @@ export interface AuthenticatedRequest extends Request {
   sdkProjectName?: string;
   /** Kind of the SDK credential (set only by sdkTokenAuth): `server` or `browser`. */
   sdkTokenKind?: SdkTokenKind;
+  /**
+   * Environment an environment-bound SDK credential (the platform-managed `cairn-sdk` token) is
+   * limited to (set only by sdkTokenAuth). Undefined for project-wide tokens.
+   */
+  sdkEnvironment?: { id: string; name: string };
   /** Set by allowBrowserSdkToken: this route accepts browser SDK tokens. */
   browserSdkTokenAllowed?: boolean;
   agentToken?: AgentPrincipal;
@@ -509,6 +515,7 @@ export async function sdkTokenAuth(req: Request, res: Response, next: NextFuncti
   let projectId: string;
   let projectName: string;
   let kind: SdkTokenKind;
+  let sdkEnvironment: { id: string; name: string } | undefined;
   try {
     const ds = await getDb();
     const credential = await ds.getRepository(SdkCredential).findOne({ where: { token, status: 'active' } });
@@ -523,6 +530,14 @@ export async function sdkTokenAuth(req: Request, res: Response, next: NextFuncti
     projectId = project.id;
     projectName = project.name;
     kind = normalizeSdkTokenKind(credential.kind);
+    if (credential.environmentId) {
+      // Environment-bound token: valid only while its environment exists in this project.
+      const env = await ds.getRepository(Environment).findOne({ where: { id: credential.environmentId, projectId: project.id } });
+      if (!env || env.isActive === false) {
+        return res.status(401).json({ error: 'Unauthorized: SDK token environment no longer exists' });
+      }
+      sdkEnvironment = { id: env.id, name: String(env.name) };
+    }
   } catch (err) {
     return sendAuthUnavailable(res, err);
   }
@@ -537,7 +552,21 @@ export async function sdkTokenAuth(req: Request, res: Response, next: NextFuncti
   (req as AuthenticatedRequest).sdkTokenKind = kind;
   (req as AuthenticatedRequest).projectId = projectId;
   (req as AuthenticatedRequest).sdkProjectName = projectName;
+  if (sdkEnvironment) (req as AuthenticatedRequest).sdkEnvironment = sdkEnvironment;
   next();
+}
+
+/**
+ * For environment-bound SDK credentials: does a client-supplied environment reference (id or
+ * name) refer to the token's environment? Project-wide tokens match any reference; an empty
+ * reference means "the token's environment".
+ */
+export function sdkEnvironmentMatches(req: AuthenticatedRequest, ref: unknown): boolean {
+  const env = req.sdkEnvironment;
+  if (!env) return true;
+  if (ref === undefined || ref === null || ref === '') return true;
+  if (typeof ref !== 'string') return false;
+  return ref === env.id || ref === env.name;
 }
 
 /** True when the bearer token looks like a stored SDK credential. */

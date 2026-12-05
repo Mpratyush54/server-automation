@@ -37,6 +37,7 @@ This file provides a machine-readable index of all documentation pages for LLM c
 - `docs/operations/ha.md` — Run Cairn on several servers: ha profile, join, failover, datastores
 - `docs/operations/postgres-replication.md` — Synchronous or asynchronous database replication on three servers: what each risks, which to choose, how to switch
 - `docs/guides/host-hardening.md` — Secure the server: firewall, SSH, ingress defaults, optional WAF
+- `docs/guides/environment-secrets.md` — Secrets Cairn writes into each environment: cairn-sdk (SDK token) and cairn-registry (private image pulls)
 - `docs/guides/namespace-isolation.md` — How projects are kept apart: namespaces, network policies, quotas
 - `docs/operations/image-signing.md` — Check that Cairn images are genuine: scanning, signing, admission
 - `docs/mcp/overview.md` — Let an AI assistant work with your server: MCP overview

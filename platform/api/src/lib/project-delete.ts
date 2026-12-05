@@ -8,7 +8,7 @@
  *  4. stop-apps          Argo CD Applications (cascade), previews, running builds
  *  5. remove-namespaces  every project namespace (workloads, ingresses, certificates, secrets…)
  *  6. remove-monitoring  synthetic checks, alert rules and their cluster objects, status page
- *  7. revoke-access      SDK tokens, secrets and variables, pending agent approvals
+ *  7. revoke-access      SDK tokens, secrets and variables, registry credential, pending agent approvals
  *  8. remove-databases   drop (deleteDatabases) or keep detached and locked
  *  9. remove-data        telemetry, replays, heatmaps, files, registry images…
  * 10. finish             mark the project deleted: its name is free again
@@ -26,6 +26,7 @@ import { SdkCredential } from '../entities/SdkCredential';
 import { Secret } from '../entities/Secret';
 import { SecretVersion } from '../entities/SecretVersion';
 import { AgentCommandApproval } from '../entities/AgentCommandApproval';
+import { ProjectRegistryCredential } from '../entities/ProjectRegistryCredential';
 import { logAudit } from '../middleware/auth';
 import { acquireLockOrThrow, projectLockKey } from './locks';
 import { createOperation, defineOperation, newOperationId, publicOperation, resolveOperationStore, runOperation } from './operations';
@@ -310,6 +311,8 @@ export const projectDeleteOperation = defineOperation<ProjectDeleteState>({
         const secrets = await ds.getRepository(Secret).find({ where: { projectId: s.projectId }, select: { id: true } as any });
         if (secrets.length) await ds.getRepository(SecretVersion).delete({ secretId: In(secrets.map((x) => x.id)) });
         const removedSecrets = (await ds.getRepository(Secret).delete({ projectId: s.projectId }))?.affected ?? 0;
+        // Registry pull credential: the cairn-registry / cairn-sdk Secrets went with the namespaces.
+        const registryCredentials = (await ds.getRepository(ProjectRegistryCredential).delete({ projectId: s.projectId }))?.affected ?? 0;
         // Agent approvals are not tied to a project; expire pending ones aimed at its namespaces.
         let approvals = 0;
         const namespaces = (s.namespaces || []).filter((ns) => ns.length >= 8);
@@ -321,8 +324,8 @@ export const projectDeleteOperation = defineOperation<ProjectDeleteState>({
             approvals++;
           }
         }
-        ctx.setOutput({ sdkTokens: tokens?.affected ?? 0, secrets: removedSecrets, agentApprovals: approvals });
-        await audit(s, 'project.delete.access_revoked', { operationId: ctx.operationId, sdkTokens: tokens?.affected ?? 0, secrets: removedSecrets, agentApprovals: approvals });
+        ctx.setOutput({ sdkTokens: tokens?.affected ?? 0, secrets: removedSecrets, registryCredentials, agentApprovals: approvals });
+        await audit(s, 'project.delete.access_revoked', { operationId: ctx.operationId, sdkTokens: tokens?.affected ?? 0, secrets: removedSecrets, registryCredentials, agentApprovals: approvals });
       },
     },
     {

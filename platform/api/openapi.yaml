@@ -970,6 +970,87 @@ paths:
           description: '`{ projectId, environmentId, environment, capabilities, conflicts, variables }`'
         '403':
           description: Not a member of the project
+  /projects/{projectId}/registry-credential:
+    get:
+      tags: [Projects]
+      summary: Registry pull credential of the project (host and username; never the token)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: '`{ configured, secretName: cairn-registry, registryHost?, username?, updatedAt? }`'
+        '403':
+          description: No DevOps access to the project
+    put:
+      tags: [Projects]
+      summary: Store the pull credential (encrypted) and write cairn-registry into deployed environments
+      description: |
+        Needs the DevOps or Tech Lead role and DevOps access to the project. The token (e.g. a GitHub token with
+        read:packages) is never returned. Each deployed environment namespace gets the `cairn-registry`
+        dockerconfigjson Secret, listed in the imagePullSecrets of its default ServiceAccount.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, token]
+              properties:
+                registryHost: { type: string, default: ghcr.io }
+                username: { type: string }
+                token: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: '`{ configured, registryHost, username, updatedAt, environments: { <env>: created|updated|unchanged|not-deployed|error } }`'
+        '400':
+          description: Invalid host, username or token
+        '403':
+          description: Missing role or project access
+    delete:
+      tags: [Projects]
+      summary: Delete the pull credential and remove cairn-registry from every environment
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: '`{ configured: false, environments }`'
+        '404':
+          description: No credential stored
+  /projects/{projectId}/environments/{environmentId}/sdk-secret:
+    get:
+      tags: [Projects]
+      summary: Metadata of the environment's platform-managed SDK token (cairn-sdk); never the token
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, description: Environment id or name, schema: { type: string } }
+      responses:
+        '200':
+          description: '`{ secretName, environmentId, environment, namespace, token: { id, name, createdAt } | null }`'
+  /projects/{projectId}/environments/{environmentId}/sdk-secret/rotate:
+    post:
+      tags: [Projects]
+      summary: Revoke the environment's SDK token, mint a new one and rewrite cairn-sdk
+      description: Needs the DevOps or Tech Lead role. Running pods keep the old value until restarted.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, description: Environment id or name, schema: { type: string } }
+      responses:
+        '200':
+          description: '`{ secretName, environmentId, tokenId, secret: created|updated|unchanged|error, warning?, note }`'
+        '404':
+          description: Unknown environment
   /projects/{projectId}/environment/{key}:
     put:
       tags: [Projects]

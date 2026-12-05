@@ -335,6 +335,9 @@ router.get('/projects/:projectId/tokens', expressAuthenticate, async (req: Reque
       token: `${t.token.substring(0, 14)}...${t.token.substring(t.token.length - 4)}`,
       kind: normalizeSdkTokenKind(t.kind),
       status: t.status,
+      // Platform-managed cairn-sdk token of one environment (lib/env-secrets.ts).
+      environmentId: t.environmentId ?? null,
+      managed: t.managed === true,
       createdAt: t.createdAt
     }));
     return res.json(maskedTokens);

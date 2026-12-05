@@ -116,6 +116,7 @@ async function createProject(name = 'shop') {
   expect(res.status).toBe(201);
   const id = res.body.id as string;
   repo('SdkCredential').rows.push({ id: 'tok-1', projectId: id, name: 't', token: 'sdk_live_x', status: 'active', kind: 'server' });
+  repo('ProjectRegistryCredential').rows.push({ id: 'reg-1', projectId: id, registryHost: 'ghcr.io', username: 'u', tokenEnc: 'x' });
   repo('Secret').rows.push({ id: 'sec-1', projectId: id, environmentId: 'production', key: 'API_KEY', encryptedValue: 'x', isActive: true });
   repo('SecretVersion').rows.push({ id: 'sv-1', secretId: 'sec-1' });
   return id;
@@ -184,6 +185,7 @@ describe('delete', () => {
     expect(project.isActive).toBe(false);
     expect(project.deletedAt).toBeInstanceOf(Date);
     expect(repo('SdkCredential').rows.every((t: any) => t.status === 'revoked')).toBe(true);
+    expect(repo('ProjectRegistryCredential').rows).toHaveLength(0);
     expect(repo('Secret').rows).toHaveLength(0);
     expect(repo('SecretVersion').rows).toHaveLength(0);
     expect(repo('ProjectMember').rows.filter((m: any) => m.projectId === id)).toHaveLength(0);

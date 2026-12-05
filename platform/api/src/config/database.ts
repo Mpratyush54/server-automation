@@ -16,6 +16,7 @@ import { Role } from '../entities/Role';
 import { AuditLog } from '../entities/AuditLog';
 import { ClickupTaskLink } from '../entities/ClickupTaskLink';
 import { SdkCredential } from '../entities/SdkCredential';
+import { ProjectRegistryCredential } from '../entities/ProjectRegistryCredential';
 import { DbBackup } from '../entities/DbBackup';
 import { SmtpConfig } from '../entities/SmtpConfig';
 import { StorageProvider } from '../entities/StorageProvider';
@@ -82,6 +83,8 @@ export const AppDataSource = new DataSource({
     OAuthClient, McpGrant, McpToken,
     // Usage metering (#57): daily rollups, quotas, unit prices.
     UsageDailyRollup, UsageQuota, UsageSettings,
+    // Per-project image pull credential for private registries (cairn-registry Secret).
+    ProjectRegistryCredential,
     // Alerting and on-call (#43).
     ...ALERTING_ENTITIES],
   // Schema changes ship as reviewed, versioned migrations (src/migrations),
