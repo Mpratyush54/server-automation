@@ -247,6 +247,13 @@ func runProvision() error {
 			return fmt.Errorf("pre-flight checks failed")
 		}
 	}
+	// SSH goes first: key-only login must not depend on the rest of the
+	// install (or the firewall confirmation) succeeding. The background
+	// hardening below then leaves sshd alone.
+	if sshHardeningEnabled() {
+		sshBaseline()
+		sshHandledEarly = true
+	}
 
 	fail := func(step string, err error) error {
 		color.Red("  ✗ %s failed: %v", step, err)

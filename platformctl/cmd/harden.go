@@ -41,6 +41,9 @@ var hardenCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(hardenCmd)
 	provisionCmd.Flags().BoolVar(&cfg.SkipHardening, "skip-hardening", cfg.SkipHardening, "leave host security to the operator (PLATFORM_HARDEN=false)")
+	for _, c := range []*cobra.Command{provisionCmd, hardenCmd} {
+		c.Flags().BoolVar(&cfg.SkipSSHHardening, "skip-ssh-hardening", cfg.SkipSSHHardening, "leave sshd unchanged: keep password login (PLATFORM_SSH_HARDEN=false)")
+	}
 	rootCmd.PersistentFlags().BoolVar(&cfg.WAF, "waf", cfg.WAF, "enable ingress ModSecurity + OWASP CRS in detection mode (PLATFORM_WAF)")
 	rootCmd.PersistentFlags().BoolVar(&cfg.NginxAuthJail, "nginx-auth-jail", cfg.NginxAuthJail, "ban ingress basic-auth failures from /var/log/platform/ingress-error.log (requires log export)")
 }
@@ -52,7 +55,7 @@ func hardeningHost() harden.Host {
 			keys = append(keys, filepath.Join(u.HomeDir, ".ssh", "authorized_keys"))
 		}
 	}
-	h := harden.Host{Run: shell.Output, KeyFiles: keys, NginxAuth: cfg.NginxAuthJail, Warn: func(s string) { fmt.Println("WARNING: " + s) }}
+	h := harden.Host{Run: shell.Output, KeyFiles: keys, NginxAuth: cfg.NginxAuthJail, SkipSSH: cfg.SkipSSHHardening || sshHandledEarly, Warn: func(s string) { fmt.Println("WARNING: " + s) }}
 	if cfg.IsHA() && cfg.APIVIP != "" {
 		addr, err := netip.ParseAddr(strings.TrimSpace(cfg.APIVIP))
 		if err != nil || !addr.Is4() {
@@ -112,8 +115,59 @@ func confirmHardening(in io.Reader, out io.Writer, interactive bool) {
 }
 
 func hardeningPreflight() {
-	if !cfg.SkipHardening && !hardeningHost().HasLoginKey() {
+	if !sshHardeningEnabled() {
+		return
+	}
+	if !hardeningHost().HasLoginKey() {
 		fmt.Println("WARNING: No unrestricted root/SUDO_USER authorized key; hardening will retain SSH password authentication. Add a login key before provisioning to disable it safely.")
+	}
+}
+
+// sshHandledEarly is set once provision applied the sshd drop-in itself.
+var sshHandledEarly bool
+
+// sshHardeningEnabled reports whether this run manages sshd.
+func sshHardeningEnabled() bool { return !cfg.SkipHardening && !cfg.SkipSSHHardening }
+
+// applySSH, sshKeyPresent and canManageHost are swapped in tests.
+var (
+	applySSH      = func() error { return hardeningHost().SSH() }
+	sshKeyPresent = func() bool { return hardeningHost().HasLoginKey() }
+	canManageHost = func() bool { return runtime.GOOS == "linux" && os.Geteuid() == 0 }
+)
+
+// sshBaseline writes the key-only sshd drop-in early in provision, before
+// k3s, so a run that fails later (or whose firewall confirmation fails)
+// still leaves SSH safe. Only when root or the sudo user has an
+// unrestricted authorized key (otherwise password login stays as it is);
+// the drop-in is checked with `sshd -t` before sshd reloads, and provider
+// drop-ins are never edited. A failure is restored and only warns: the
+// install goes on with sshd unchanged.
+func sshBaseline() {
+	if !sshHardeningEnabled() {
+		return
+	}
+	if !canManageHost() {
+		return
+	}
+	if err := applySSH(); err != nil {
+		fmt.Printf("WARNING: SSH hardening not applied, sshd left unchanged: %v\n", err)
+		fmt.Println("  Fix the reported setting and run: sudo platformctl harden --auto (or keep sshd as is with --skip-ssh-hardening)")
+		markSSHState(false)
+		return
+	}
+	if sshKeyPresent() {
+		markSSHState(true)
+		fmt.Println("  SSH: key-only login (" + harden.SSHPath + ")")
+	}
+}
+
+// markSSHState records whether sshd is key-only (`platformctl status`).
+var markSSHState = func(keyOnly bool) {
+	if keyOnly {
+		_ = state.MarkDone("harden-ssh")
+	} else {
+		_ = state.Clear("harden-ssh")
 	}
 }
 
@@ -222,13 +276,17 @@ func hardenFirewall() error {
 		return err
 	}
 	h.ClusterPeers = peers
-	if err := h.ApplyFirewall(func() bool { return confirmFirewall(cfg.NonInteractive, localHardeningHealth) }); err != nil {
+	health := func() bool { return joinedNodeHealth(joinedRole()) }
+	if joinedRole() == "" {
+		health = captureHardeningBaseline(cfg).healthy
+	}
+	if err := h.ApplyFirewall(func() bool { return confirmFirewall(cfg.NonInteractive, health) }); err != nil {
 		return err
 	}
-	if h.HasLoginKey() {
-		_ = state.MarkDone("harden-ssh")
-	} else {
-		_ = state.Clear("harden-ssh")
+	// sshBaseline already recorded the SSH state of this provision; SSH left
+	// alone (PLATFORM_SSH_HARDEN=false) is never key-only by our doing.
+	if !sshHandledEarly {
+		markSSHState(!cfg.SkipSSHHardening && h.HasLoginKey())
 	}
 	return state.MarkHardeningDone()
 }
@@ -253,34 +311,94 @@ func startHardenPrepare() <-chan error {
 	return done
 }
 
-// Probes are bounded well below the 120s rollback window. Auto never confirms
-// a bare host: provision calls this after ingress and the API are available.
-func localHardeningHealth() bool {
-	if role := joinedRole(); role != "" {
-		return joinedNodeHealth(role)
-	}
-	ingress := ingressProbeHost(cfg)
-	for _, p := range []struct{ host, port string }{{"127.0.0.1", "22"}, {ingress, "80"}, {ingress, "443"}, {"127.0.0.1", "6443"}} {
-		c, err := net.DialTimeout("tcp", net.JoinHostPort(p.host, p.port), 3*time.Second)
+// hardeningProbe is a local TCP endpoint the firewall must keep reachable.
+type hardeningProbe struct{ host, port string }
+
+// Probes are swapped in tests; each is bounded well below the 120 s
+// rollback window.
+var (
+	dialProbe = func(host, port string) bool {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 3*time.Second)
 		if err != nil {
-			fmt.Printf("Firewall confirmation: %s port %s unavailable\n", p.host, p.port)
 			return false
 		}
 		_ = c.Close()
+		return true
 	}
-	out, err := shell.Output("ss", "-tlnp", "sport = :22")
-	if err != nil || !strings.Contains(out, "sshd") {
-		return false
+	// sshdListening: sshd owns port 22, or systemd does for a
+	// socket-activated ssh (Ubuntu 24.04) that has not started sshd yet.
+	sshdListening = func() bool {
+		out, err := shell.Output("ss", "-tlnp", "sport = :22")
+		return err == nil && (strings.Contains(out, "sshd") || strings.Contains(out, "\"systemd\""))
 	}
-	// Local readiness checks the platform API through real ingress routing.
+	// platformAPIReady checks the platform API through real ingress routing.
 	// -k permits the documented internal CA/fake-certificate bootstrap path;
 	// --resolve pins the connection to the ingress address, independent of
 	// public DNS.
-	if cfg.Domain == "" {
+	platformAPIReady = func(domain, ingress string) bool {
+		if domain == "" {
+			return false
+		}
+		_, err := shell.Output("curl", "--noproxy", "*", "-kfsS", "--max-time", "10", "--resolve", domain+":443:"+ingress, "https://"+domain+"/api/health/ready")
+		return err == nil
+	}
+)
+
+// hardeningBaseline is what answered before the firewall was applied. The
+// confirmation requires SSH and everything that answered before: a firewall
+// must not break what worked, but ingress or the API not being up yet (a
+// bare k3s host, `harden --auto` before or after a failed provision) is no
+// reason to roll it back. That used to fail every such confirmation on
+// "127.0.0.1 port 80 unavailable".
+type hardeningBaseline struct {
+	domain, ingress string
+	probes          []hardeningProbe
+	open            map[hardeningProbe]bool
+	api             bool
+}
+
+func captureHardeningBaseline(c *config.Config) hardeningBaseline {
+	ingress := ingressProbeHost(c)
+	b := hardeningBaseline{
+		domain:  c.Domain,
+		ingress: ingress,
+		probes:  []hardeningProbe{{"127.0.0.1", "22"}, {ingress, "80"}, {ingress, "443"}, {"127.0.0.1", "6443"}},
+		open:    map[hardeningProbe]bool{},
+	}
+	for _, p := range b.probes {
+		b.open[p] = dialProbe(p.host, p.port)
+	}
+	b.api = b.open[hardeningProbe{ingress, "443"}] && platformAPIReady(c.Domain, ingress)
+	for _, p := range b.probes[1:] {
+		if !b.open[p] {
+			fmt.Printf("Firewall confirmation: %s port %s does not answer yet; it is not checked\n", p.host, p.port)
+		}
+	}
+	if b.open[hardeningProbe{ingress, "443"}] && !b.api {
+		fmt.Println("Firewall confirmation: the platform API is not ready yet; it is not checked")
+	}
+	return b
+}
+
+// healthy is the confirmation after the firewall is applied: SSH always,
+// plus every port (and the API) that answered before.
+func (b hardeningBaseline) healthy() bool {
+	for _, p := range b.probes {
+		required := p.port == "22" || b.open[p]
+		if required && !dialProbe(p.host, p.port) {
+			fmt.Printf("Firewall confirmation: %s port %s unavailable\n", p.host, p.port)
+			return false
+		}
+	}
+	if !sshdListening() {
+		fmt.Println("Firewall confirmation: sshd is not listening on port 22")
 		return false
 	}
-	_, err = shell.Output("curl", "--noproxy", "*", "-kfsS", "--max-time", "10", "--resolve", cfg.Domain+":443:"+ingress, "https://"+cfg.Domain+"/api/health/ready")
-	return err == nil
+	if b.api && !platformAPIReady(b.domain, b.ingress) {
+		fmt.Println("Firewall confirmation: the platform API stopped answering through ingress")
+		return false
+	}
+	return true
 }
 
 // ingressProbeHost is the address on which this server reaches ingress-nginx.
@@ -310,15 +428,12 @@ func hardeningPorts(role string) []string {
 
 func joinedNodeHealth(role string) bool {
 	for _, port := range hardeningPorts(role) {
-		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 3*time.Second)
-		if err != nil {
+		if !dialProbe("127.0.0.1", port) {
 			fmt.Printf("Firewall confirmation: local port %s unavailable\n", port)
 			return false
 		}
-		_ = c.Close()
 	}
-	out, err := shell.Output("ss", "-tlnp", "sport = :22")
-	return err == nil && strings.Contains(out, "sshd")
+	return sshdListening()
 }
 
 // stdinIsTerminal reports whether standard input is an interactive terminal.
@@ -360,7 +475,7 @@ func confirmFirewallInput(auto bool, healthy func() bool, input io.Reader, timeo
 func printHardeningStatus() {
 	status := "not applied (or last attempt incomplete)"
 	if state.IsDone("harden") {
-		status = "applied; SSH password auth retained (no login key)"
+		status = "applied; SSH password auth retained (no login key, or PLATFORM_SSH_HARDEN=false)"
 		if state.IsDone("harden-ssh") {
 			status = "applied; SSH key-only"
 		}

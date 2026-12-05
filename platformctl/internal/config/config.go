@@ -31,8 +31,15 @@ type Config struct {
 	SkipPreflight  bool
 	ResetPortainer bool
 	SkipHardening  bool
-	WAF            bool
-	NginxAuthJail  bool
+	// SkipSSHHardening keeps sshd as it is (PLATFORM_SSH_HARDEN=false). By
+	// default provision writes the key-only sshd drop-in early, when root or
+	// the sudo user has an authorized key.
+	SkipSSHHardening bool
+	// UpstreamDNS overrides the resolvers CoreDNS forwards to
+	// (PLATFORM_UPSTREAM_DNS, comma separated); empty uses the host's.
+	UpstreamDNS   string
+	WAF           bool
+	NginxAuthJail bool
 
 	// Ingress per-client-IP limits. Zero disables the corresponding limit.
 	IngressIPRateLimit   int
@@ -209,6 +216,8 @@ func Load() *Config {
 		AutoUpdate:                  getEnvBool("AUTO_UPDATE", true),
 		AutoUpgrade:                 getEnvBool("AUTO_UPGRADE", false),
 		SkipHardening:               !getEnvBool("PLATFORM_HARDEN", true) || getEnvBool("SKIP_HARDENING", false),
+		SkipSSHHardening:            !getEnvBool("PLATFORM_SSH_HARDEN", true),
+		UpstreamDNS:                 strings.TrimSpace(os.Getenv("PLATFORM_UPSTREAM_DNS")),
 		WAF:                         getEnvBool("PLATFORM_WAF", false),
 		NginxAuthJail:               getEnvBool("PLATFORM_NGINX_AUTH_JAIL", false),
 		IngressIPRateLimit:          getEnvIngressLimit("INGRESS_IP_RATE_LIMIT", 1000, 1000000),
@@ -679,6 +688,12 @@ func (c *Config) SaveEnvFile(path string) error {
 	b.WriteString(fmt.Sprintf("AUTO_UPDATE=%t\n", c.AutoUpdate))
 	b.WriteString(fmt.Sprintf("AUTO_UPGRADE=%t\n", c.AutoUpgrade))
 	b.WriteString(fmt.Sprintf("PLATFORM_HARDEN=%t\nPLATFORM_WAF=%t\n", !c.SkipHardening, c.WAF))
+	if c.SkipSSHHardening {
+		b.WriteString("PLATFORM_SSH_HARDEN=false\n")
+	}
+	if v := strings.TrimSpace(c.UpstreamDNS); v != "" && !strings.ContainsAny(v, "\r\n") {
+		b.WriteString(fmt.Sprintf("PLATFORM_UPSTREAM_DNS=%s\n", v))
+	}
 	if c.LicenseEnforce {
 		b.WriteString("PLATFORM_LICENSE_ENFORCE=true\n")
 	}

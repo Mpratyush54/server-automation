@@ -20,6 +20,8 @@ type Host struct {
 	KeyFiles  []string
 	Warn      func(string)
 	NginxAuth bool
+	// SkipSSH leaves sshd untouched (PLATFORM_SSH_HARDEN=false).
+	SkipSSH bool
 	// APIVIP and NodeSubnet enable the optional control-plane VIP firewall rule
 	// (ha profile with API_VIP). Both must be set for the rule to appear.
 	APIVIP     netip.Addr
@@ -107,8 +109,10 @@ func (h Host) Prepare() error {
 			return err
 		}
 	}
-	if err := h.SSH(); err != nil {
-		return err
+	if !h.SkipSSH {
+		if err := h.SSH(); err != nil {
+			return err
+		}
 	}
 	jail := "# Optional nginx auth jail disabled\n"
 	if h.NginxAuth {
@@ -180,6 +184,10 @@ func (h Host) SSH() error {
 			}
 		}
 	}
+	// `sshd -t` needs its privilege separation directory, which only exists
+	// once ssh.service ran: on socket-activated Ubuntu (24.04) installed from
+	// a console it may not yet.
+	_ = os.MkdirAll(h.Path("/run/sshd"), 0755)
 	if err := h.run("sshd", "-t"); err != nil {
 		restore()
 		return err
