@@ -2,6 +2,8 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { getDb } from '../config/database';
 import { AgentCommandApproval } from '../entities/AgentCommandApproval';
 import { validateCommand } from '../lib/command-guard';
+import { hintForCommand } from '../lib/denial-hints';
+import { ownerMayApproveDestructive } from '../lib/agent-actions';
 import { executeValidatedCommand } from '../lib/command-exec';
 import {
   AuthenticatedRequest,
@@ -10,6 +12,7 @@ import {
   requireHumanJwt,
   logAudit,
   expressRequireRole,
+  agentActingFor,
 } from '../middleware/auth';
 import { UserRole } from '../entities/User';
 
@@ -67,13 +70,16 @@ function requesterWhere(authReq: AuthenticatedRequest) {
 
 /** Requester columns for a new approval row. */
 function requesterColumns(authReq: AuthenticatedRequest) {
+  const onBehalfOfUserId = agentActingFor(authReq.agentToken)?.id || authReq.user?.id || null;
   if (isConnectedAssistant(authReq)) {
-    return { requestedByAgentTokenId: null, requestedByMcpGrantId: authReq.agentToken!.id, requestedByUserId: null };
+    return { kind: 'command' as const, requestedByAgentTokenId: null, requestedByMcpGrantId: authReq.agentToken!.id, requestedByUserId: null, onBehalfOfUserId };
   }
   return {
+    kind: 'command' as const,
     requestedByAgentTokenId: authReq.agentToken?.id || null,
     requestedByMcpGrantId: null,
     requestedByUserId: authReq.user?.id || null,
+    onBehalfOfUserId,
   };
 }
 
@@ -83,10 +89,11 @@ function requesterColumns(authReq: AuthenticatedRequest) {
  */
 function actingForMeta(authReq: AuthenticatedRequest): Record<string, unknown> {
   const agent = authReq.agentToken;
-  if (agent?.kind !== 'mcp_grant' || !agent.delegatedUser) return {};
+  const person = agentActingFor(agent);
+  if (!agent || !person) return {};
   return {
-    assistantName: agent.name,
-    actingFor: { id: agent.delegatedUser.id, name: agent.delegatedUser.name, email: agent.delegatedUser.email },
+    ...(agent.kind === 'mcp_grant' ? { assistantName: agent.name } : { agentName: agent.name }),
+    actingFor: { id: person.id, name: person.name, email: person.email },
   };
 }
 
@@ -101,6 +108,7 @@ function actorMeta(authReq: AuthenticatedRequest) {
   return {
     agentTokenId: authReq.agentToken?.id || null,
     userId: authReq.user?.id || null,
+    ...(authReq.agentToken ? { onBehalfOfUserId: agentActingFor(authReq.agentToken)?.id || null } : {}),
   };
 }
 
@@ -160,10 +168,12 @@ router.post(
       }
     }
 
+    const hint = hintForCommand(validation);
     return res.json({
       ...validation,
       approvalId,
       actor: actorMeta(authReq),
+      ...(hint ? { hint } : {}),
     });
   },
 );
@@ -185,7 +195,7 @@ router.post(
 
       const validation = validateCommand(command);
       if (!validation.allowed) {
-        return res.status(403).json({ error: validation.message, validation });
+        return res.status(403).json({ error: validation.message, validation, hint: hintForCommand(validation) });
       }
 
       if (validation.requiresConfirm && confirm !== true) {
@@ -317,11 +327,12 @@ router.get(
   async (_req: Request, res: Response) => {
     try {
       const ds = await getDb();
+      // Typed actions have their own list and approval route (GET /agent/actions/pending).
       const pending = await ds.getRepository(AgentCommandApproval).find({
-        where: { status: 'pending' },
+        where: { status: 'pending', kind: 'command' },
         order: { createdAt: 'DESC' },
       });
-      return res.json(pending);
+      return res.json(pending.map(({ actionValueEnc: _hidden, ...row }) => row));
     } catch (err: any) {
       return res.status(500).json({ error: err.message || 'Failed to list pending commands' });
     }
@@ -341,8 +352,20 @@ router.post(
       const repo = ds.getRepository(AgentCommandApproval);
       const approval = await repo.findOne({ where: { id: req.params.id } });
       if (!approval) return res.status(404).json({ error: 'Approval not found' });
+      if (approval.kind === 'action') {
+        return res.status(409).json({ error: 'This is a typed agent action; use POST /agent/actions/:id/approve' });
+      }
       if (approval.status !== 'pending') {
         return res.status(409).json({ error: `Cannot approve approval in status ${approval.status}` });
+      }
+      // Four eyes: a destructive command asked for on your behalf needs someone else's approval.
+      if (approval.riskLevel === 'destructive' && approval.onBehalfOfUserId
+        && approval.onBehalfOfUserId === authReq.user!.id && !ownerMayApproveDestructive()) {
+        return res.status(403).json({
+          error: 'This destructive command was requested on your behalf; someone else must approve it',
+          code: 'four_eyes_required',
+          hint: { id: 'four-eyes', reason: 'Destructive agent requests need a second person.', suggestion: 'Ask another admin or DevOps engineer to approve it.' },
+        });
       }
 
       // Conditional update: only one approver can move pending -> approved.
@@ -388,6 +411,9 @@ router.post(
       const repo = ds.getRepository(AgentCommandApproval);
       const approval = await repo.findOne({ where: { id: req.params.id } });
       if (!approval) return res.status(404).json({ error: 'Approval not found' });
+      if (approval.kind === 'action') {
+        return res.status(409).json({ error: 'This is a typed agent action; use POST /agent/actions/:id/reject' });
+      }
       if (approval.status !== 'pending') {
         return res.status(409).json({ error: `Cannot reject approval in status ${approval.status}` });
       }

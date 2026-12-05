@@ -73,9 +73,13 @@ router.get('/agent-tokens/me', expressAuthenticate, async (req: Request, res: Re
       if (!token) {
         return res.status(404).json({ error: 'Agent token not found' });
       }
+      // Every token acts for the person who created it (audit entries and approved actions name them).
+      const owner = authReq.agentToken.owner;
       return res.json({
         type: 'agent_token',
         ...publicTokenView(token),
+        actingFor: owner ? { id: owner.id, name: owner.name, email: owner.email, role: owner.role } : null,
+        ...(owner ? {} : { warning: 'This token has no owner. Create your own token on the AI agents (MCP) page; tokens without an owner cannot request actions.' }),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || 'Failed to load agent token' });

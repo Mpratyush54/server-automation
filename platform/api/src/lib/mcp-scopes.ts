@@ -78,6 +78,47 @@ export const MCP_SCOPES: McpScopeDef[] = [
     default: false,
     readOnly: false,
   },
+  // Typed actions (routes/agent-actions.ts): each request waits for a person to approve it.
+  {
+    id: 'actions:deploy',
+    label: 'Ask to deploy',
+    description: 'Request deploys of a branch, commit or image. A person approves each one in Cairn.',
+    roles: [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD, UserRole.DEVELOPER],
+    default: false,
+    readOnly: false,
+  },
+  {
+    id: 'actions:rollback',
+    label: 'Ask to roll back',
+    description: 'Request a rollback to the previous release. Someone other than you approves it.',
+    roles: [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD],
+    default: false,
+    readOnly: false,
+  },
+  {
+    id: 'actions:env',
+    label: 'Ask to change variables',
+    description: 'Request to set or remove environment variables and secrets. Values are never shown back.',
+    roles: [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD, UserRole.DEVELOPER],
+    default: false,
+    readOnly: false,
+  },
+  {
+    id: 'actions:deploy-folder',
+    label: 'Ask to change the deploy folder',
+    description: 'Request a different repository folder for an environment. A person approves it.',
+    roles: [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD],
+    default: false,
+    readOnly: false,
+  },
+  {
+    id: 'actions:autoscaling',
+    label: 'Ask to change autoscaling',
+    description: 'Request new replica limits and scaling targets. A person approves it.',
+    roles: [UserRole.ADMIN, UserRole.DEVOPS],
+    default: false,
+    readOnly: false,
+  },
 ];
 
 export const MCP_SCOPE_IDS = MCP_SCOPES.map((s) => s.id);
