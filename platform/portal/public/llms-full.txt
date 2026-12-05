@@ -134,6 +134,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/getting-started/sdk-examples
 - https://cairnpaas.dev/docs/getting-started/upgrade-guide.md
   html: https://cairnpaas.dev/docs/getting-started/upgrade-guide
+- https://cairnpaas.dev/docs/guides/app-resources-and-status.md
+  html: https://cairnpaas.dev/docs/guides/app-resources-and-status
 - https://cairnpaas.dev/docs/guides/authentication.md
   html: https://cairnpaas.dev/docs/guides/authentication
 - https://cairnpaas.dev/docs/guides/builds.md

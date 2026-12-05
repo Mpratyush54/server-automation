@@ -60,6 +60,7 @@ export const DOC_GROUPS: DocGroup[] = [
     id: 'guides',
     pages: [
       p('Build from Git', 'guides/builds'),
+      p('Container resources and app status', 'guides/app-resources-and-status'),
       p('Databases', 'guides/databases', {
         children: [
           p('Slow queries and database health', 'operations/database-monitoring'),

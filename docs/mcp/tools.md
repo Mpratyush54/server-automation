@@ -25,6 +25,19 @@ These tools only read. They are the safest choice and the assistant should prefe
 
 Example: "List the pods in the `platform` namespace and show the last logs of the API pod."
 
+### App status of one environment
+
+On the local MCP server, four more read-only tools look at one project environment. Each takes `projectId` and `environmentId` (from `platform_get_project`). They work for any project the token or person can see, without cluster-wide rights.
+
+| Tool | What it does | Permission it needs |
+|---|---|---|
+| `platform_app_pods` | Pods with phase, restarts, and each container's state, reason and exit code. | Read every project |
+| `platform_app_events` | Kubernetes events, newest first. Optional `object` (pod or deployment name) and `type` (`Warning`). | Read every project |
+| `platform_app_logs` | One container's logs (`pod`, optional `container`, `previous`, `tailLines`). `previous: true` reads the container that crashed. | Read every project and Read logs |
+| `platform_app_env_status` | Variable names, and each referenced Secret and ConfigMap: exists or not, missing keys. Never values. | Read every project |
+
+Example: "Why is staging restarting? Check the pods, then read the previous container's logs." More: [Container resources and app status](../guides/app-resources-and-status.md).
+
 ## Run a cluster command
 
 `platform_run_command` takes one `command`, plus optional `reason`, `confirm` and `approvalId`. It always works in two steps:
@@ -153,6 +166,9 @@ Tool to API mapping:
 | `platform_search_logs` | `GET /api/logs/search` |
 | `platform_list_pods` / `platform_list_nodes` | `GET /api/bootstrap/pods`, `GET /api/bootstrap/nodes` |
 | `platform_get_pod_logs` | `GET /api/bootstrap/pods/:namespace/:podName/logs` |
+| `platform_app_pods` / `platform_app_events` | `GET /api/projects/:projectId/environments/:environmentId/pods`, `.../events` |
+| `platform_app_logs` | `GET /api/projects/:projectId/environments/:environmentId/pods/:pod/logs` |
+| `platform_app_env_status` | `GET /api/projects/:projectId/environments/:environmentId/env-status` |
 | `platform_audit_logs` | `GET /api/audit-logs` |
 | `platform_run_command` | `POST /api/agent/commands/validate`, then `POST /api/agent/commands/execute` |
 | `platform_list_pending_commands` | `GET /api/agent/commands/pending` |
