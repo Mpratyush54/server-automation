@@ -154,6 +154,11 @@
     <app-env-secrets-panel [project]="project" [canManage]="canCreateSdkTokens"></app-env-secrets-panel>
   }
 
+  <!-- Deploy folder (Argo CD source path) per environment -->
+  @if (project?.id) {
+    <app-deploy-folders-panel [project]="project" [canManage]="canCreateSdkTokens"></app-deploy-folders-panel>
+  }
+
   <!-- Privacy -->
   @if (project?.id) {
     <div id="privacy" class="stack">

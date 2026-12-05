@@ -12,6 +12,7 @@ import projectArgoRoutes from './project-argocd';
 import envSecretRoutes from './env-secrets';
 import deploymentRoutes from './deployments';
 import autoscalingRoutes from './autoscaling';
+import environmentDeployRoutes from './environment-deploy';
 import configRoutes from './config';
 import secretRoutes from './secrets';
 import environmentRoutes from './environment';
@@ -65,6 +66,7 @@ router.use('/', projectRoutes);
 router.use('/', projectArgoRoutes);
 router.use('/', deploymentRoutes);
 router.use('/', autoscalingRoutes);
+router.use('/', environmentDeployRoutes); // deploy folder + deploy form validation
 router.use('/', buildRoutes);
 router.use('/', releaseRoutes);
 router.use('/', configRoutes);

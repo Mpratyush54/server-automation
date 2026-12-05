@@ -28,6 +28,7 @@ import { gitUrlsMatch, normalizeGitUrl } from '../lib/git-url';
 import { assignedNamespace, projectSlug as makeProjectSlug } from '../lib/project-namespace';
 import { loadKubeConfig } from '../lib/kube-config';
 import { syncProjectRepoCredential } from '../lib/argocd-repo-creds';
+import { argoSourcePath, defaultDeployFolder, resolveDeployFolder } from '../lib/deploy-folder';
 
 const router = Router();
 
@@ -336,12 +337,10 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
 
     // Always use server project repo (already validated against SDK origin if provided)
     const repoUrl = project.repositoryUrl || '';
-    const gitPath =
-      body.gitPath ||
-      body.k8sPath ||
-      (repoUrl.toLowerCase().includes('server-automation')
-        ? 'examples/sdk-apps/k8s'
-        : 'k8s');
+    // The environment's deploy folder (lib/deploy-folder.ts): an explicit, valid path from the SDK,
+    // else the stored folder; null keeps the path an existing Application already has.
+    const requestedFolder = resolveDeployFolder({ requested: body.gitPath || body.k8sPath, environmentFolder: env.deployFolder });
+    let gitPath = requestedFolder || defaultDeployFolder(repoUrl, 'examples/sdk-apps/k8s');
     const gitRevision = resolvedRevision;
     const useGitops = body.gitops !== false && !!repoUrl;
     const slug = makeProjectSlug(project.name);
@@ -394,7 +393,11 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
             group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd',
             plural: 'applications', name: appName,
           });
-          (application.metadata as any).resourceVersion = existing?.metadata?.resourceVersion;
+          const current = existing?.body || existing;
+          (application.metadata as any).resourceVersion = current?.metadata?.resourceVersion;
+          // Never reset the deploy folder of an existing Application to the default.
+          gitPath = argoSourcePath(requestedFolder, current?.spec?.source?.path, gitPath);
+          application.spec.source.path = gitPath;
           await apiClient.replaceNamespacedCustomObject({
             group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd',
             plural: 'applications', name: appName, body: application as any,

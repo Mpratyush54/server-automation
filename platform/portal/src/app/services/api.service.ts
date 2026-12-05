@@ -40,6 +40,13 @@ export class ApiService {
     return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`, settings);
   }
   deploy(data: any): Observable<any> { return this.http.post(`${this.base}/deploy`, data); }
+  /** Deploy form pre-check: deploy folder and hosts other environments own. */
+  validateDeploy(projectId: string, body: { environmentId: string; gitPath?: string }): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/deploy/validate`, body);
+  }
+  setEnvironmentDeployFolder(projectId: string, environmentId: string, deployFolder: string | null): Observable<any> {
+    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/deploy-folder`, { deployFolder });
+  }
   rollback(data: any): Observable<any> { return this.http.post(`${this.base}/rollback`, { reason: 'Manual rollback from deployment view', ...data }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); }
   restartDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/restart`, {}); }
   getProjectDeployments(projectId: string): Observable<any> { return this.http.get(`${this.base}/deployments/${projectId}`); }

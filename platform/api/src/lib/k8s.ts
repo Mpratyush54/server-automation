@@ -7,6 +7,7 @@ import { PassThrough } from 'stream';
 import { deploymentRestartAnnotationsPatch, deploymentRestartJsonPatch } from './deployment-restart-patch';
 import { loadKubeConfig } from './kube-config';
 import { triggerArgoSync } from './argocd';
+import { argoSourcePath, DEFAULT_DEPLOY_FOLDER } from './deploy-folder';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
 
 export type { NodeResourceMetrics } from './node-metrics';
@@ -502,11 +503,12 @@ export async function ensureAndSyncArgoApp(opts: {
   targetRevision: string;
   namespace: string;
   imageTag?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+  /** Path used for a new Application when `path` is not given (an existing one keeps its path). */
+  defaultPath?: string;
+}): Promise<{ ok: boolean; error?: string; path?: string }> {
   const {
     appName,
     repoURL,
-    path = 'k8s',
     targetRevision,
     namespace,
     imageTag,
@@ -539,6 +541,9 @@ export async function ensureAndSyncArgoApp(opts: {
     } catch {
       app = null;
     }
+
+    // Never reset the deploy folder: without an explicit path the Application keeps its own.
+    const path = argoSourcePath(opts.path || null, app?.spec?.source?.path, opts.defaultPath || DEFAULT_DEPLOY_FOLDER);
 
     const application = {
       apiVersion: 'argoproj.io/v1alpha1',
@@ -616,7 +621,7 @@ export async function ensureAndSyncArgoApp(opts: {
       console.warn(`[argo] sync trigger warning for ${appName}:`, syncErr.message);
     }
 
-    return { ok: true };
+    return { ok: true, path };
   } catch (err: any) {
     console.error(`[argo] ensureAndSyncArgoApp failed for ${appName}:`, err.message);
     return { ok: false, error: err.message };
@@ -636,7 +641,7 @@ export async function updateArgoCDApp(appName: string, imageTag: string): Promis
     });
     const app = appResponse.body || appResponse;
     const repoURL = app?.spec?.source?.repoURL;
-    const path = app?.spec?.source?.path || 'k8s';
+    const path = app?.spec?.source?.path || DEFAULT_DEPLOY_FOLDER;
     const revision = app?.spec?.source?.targetRevision || 'HEAD';
     const namespace = app?.spec?.destination?.namespace || 'default';
     if (!repoURL) return false;

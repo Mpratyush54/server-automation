@@ -46,6 +46,10 @@ export class Environment {
   @Column({ type: 'text', nullable: true, name: 'source_image' })
   sourceImage: string | null;
 
+  /** Argo CD source path for this environment (lib/deploy-folder.ts); null keeps the Application's path. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'deploy_folder' })
+  deployFolder: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }
