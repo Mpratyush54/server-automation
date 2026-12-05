@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.8 (2026-12-05)
+
+### Fixed
+- **Audit log details.** Each entry now lists its details as labelled values, such as *Environment: production* or *Duration: 1.5 s*, instead of raw JSON behind a **Show** link. Actions read as words with their code underneath, people are shown by name, and dates in local time.
+
 ## v2.0.7 (2026-12-05)
 
 ### Added

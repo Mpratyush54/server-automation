@@ -38,16 +38,20 @@
                 </div>
               </td>
               <td>
+                <div class="al-what">
+                  <span class="al-action-text">{{ log.actionText }}</span>
+                  @if (log.targetType) { <span class="badge al-target">{{ log.targetType }}</span> }
+                </div>
                 <span class="mono al-action">{{ log.action }}</span>
-                @if (log.targetType) { <span class="badge al-target">{{ log.targetType }}</span> }
               </td>
               <td class="mono al-ip">{{ log.ip || '—' }}</td>
               <td>
-                @if (log.metadataStr) {
-                  <details class="al-details">
-                    <summary>Show</summary>
-                    <pre class="al-meta">{{ log.metadataStr }}</pre>
-                  </details>
+                @if (log.details.length) {
+                  <dl class="al-details">
+                    @for (item of log.details; track $index) {
+                      <div class="al-detail"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+                    }
+                  </dl>
                 } @else {
                   <span class="muted">—</span>
                 }
