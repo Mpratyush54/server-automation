@@ -95,12 +95,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export function mergeStoredRedisUsers(groups: Array<{ projectId: string; environment: string; values: Record<string, string> }>): StoredRedisUser[] {
   const ordered = [...groups].sort((a, b) => Number(UUID.test(a.environment)) - Number(UUID.test(b.environment)));
-  const byUser = new Map<string, StoredRedisUser>();
+  // A plain object per call (no Map: see tests/unit/no-in-memory-state.test.ts).
+  const byUser: Record<string, StoredRedisUser> = {};
   for (const { projectId, environment, values: v } of ordered) {
     if (!(v.REDIS_USERNAME?.startsWith('plat_') && v.REDIS_PASSWORD && v.REDIS_KEY_PREFIX)) continue;
-    byUser.set(`${projectId}\u0000${v.REDIS_USERNAME}`, { projectId, environment, username: v.REDIS_USERNAME, password: v.REDIS_PASSWORD, keyPrefix: v.REDIS_KEY_PREFIX });
+    byUser[`${projectId}\u0000${v.REDIS_USERNAME}`] = { projectId, environment, username: v.REDIS_USERNAME, password: v.REDIS_PASSWORD, keyPrefix: v.REDIS_KEY_PREFIX };
   }
-  return [...byUser.values()];
+  return Object.values(byUser);
 }
 
 async function reconcileOnAdmin(

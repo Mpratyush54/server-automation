@@ -25,7 +25,7 @@ jest.mock('../../../src/lib/github-app', () => ({ githubWebhookSecrets: async ()
 jest.mock('../../../src/lib/gitlab-app', () => ({ gitlabWebhookSecrets: async () => [], verifyGitlabTokenAgainst: () => mockVerify() }));
 jest.mock('../../../src/lib/k8s', () => ({ deployK8sPreview: jest.fn(), terminateK8sPreview: jest.fn(), previewResourceName: () => 'preview-name', previewNamespace: () => 'preview-ns' }));
 jest.mock('../../../src/lib/gitlab', () => ({ triggerPipeline: jest.fn() }));
-jest.mock('../../../src/lib/clickup', () => ({}));
+jest.mock('../../../src/lib/clickup', () => ({ extractTaskId: () => null, postComment: jest.fn(), formatPreviewComment: jest.fn() }));
 import router from '../../../src/routes/webhooks';
 const app = express(); app.use(express.json(), router);
 beforeEach(() => { jest.clearAllMocks(); jest.spyOn(console, 'log').mockImplementation(() => {}); mockBuildsEnabled.mockReturnValue(false); mockEnvironments.mockResolvedValue([]); mockFindProject.mockResolvedValue({ id: 'p' }); mockClaim.mockResolvedValue(true); mockVerify.mockResolvedValue(true); mockPush.mockResolvedValue('queued'); });
