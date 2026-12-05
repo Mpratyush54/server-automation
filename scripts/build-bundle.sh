@@ -238,12 +238,37 @@ docker_save() { docker save "$@"; }
 # adds the repo@sha256 name after k3s imports the archive
 # (images.AliasDigestRefs), so the pinned reference resolves without a
 # registry. The archive's integrity is covered by SHA256SUMS and the .sha256.
+# Registries throttle CI runners (ECR Public answers "toomanyrequests: Rate
+# exceeded"), which used to fail whole release builds. A pull that fails with a
+# rate limit or a transient network error is retried with growing waits; any
+# other failure (e.g. no image for this architecture) fails at once.
+PULL_ATTEMPTS="${PULL_ATTEMPTS:-6}"
+PULL_RETRY_DELAY="${PULL_RETRY_DELAY:-15}"
+[[ "$PULL_ATTEMPTS" =~ ^[1-9][0-9]?$ ]] || die "PULL_ATTEMPTS must be 1-99"
+[[ "$PULL_RETRY_DELAY" =~ ^[0-9]+$ ]] || die "PULL_RETRY_DELAY must be a number of seconds"
+pull_with_retry() {
+  local ref="$1" attempt=1 delay="$PULL_RETRY_DELAY" err
+  while :; do
+    if err="$(docker pull --quiet --platform "linux/$ARCH" "$ref" 2>&1 >/dev/null)"; then
+      return 0
+    fi
+    if ((attempt >= PULL_ATTEMPTS)) ||
+      ! grep -qiE 'toomanyrequests|rate exceeded|rate limit|429|50[234]|timeout|timed out|connection reset|tls handshake|eof' <<<"$err"; then
+      [[ -n "$err" ]] && printf '%s\n' "$err" >&2
+      return 1
+    fi
+    log "pull $ref failed (attempt $attempt/$PULL_ATTEMPTS): ${err##*$'\n'}; retrying in ${delay}s"
+    sleep "$delay"
+    attempt=$((attempt + 1))
+    delay=$((delay * 2))
+  done
+}
 available=()
 save_refs=()
 for img in "${IMAGES[@]}"; do
   log "docker pull --platform linux/$ARCH $img"
   got_arch=""
-  if docker pull --quiet --platform "linux/$ARCH" "$img" >/dev/null; then
+  if pull_with_retry "$img"; then
     got_arch="$(docker_inspect_arch "$img")"
   fi
   if [[ "$got_arch" == "$ARCH" ]]; then

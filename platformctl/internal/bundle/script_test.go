@@ -44,7 +44,15 @@ esac
 echo "docker $*" >> "$STUB_LOG"
 case "$1" in
   info) ;;
-  pull) case "$*" in *"${STUB_MISSING:-no-such-image}"*) exit 1 ;; esac ;;
+  pull)
+    case "$*" in *"${STUB_MISSING:-no-such-image}"*) exit 1 ;; esac
+    case "$*" in *"${STUB_RATELIMIT:-no-such-image}"*)
+      if [ ! -e "$STUB_LOG.ratelimited" ]; then
+        : > "$STUB_LOG.ratelimited"
+        echo "toomanyrequests: Rate exceeded" >&2
+        exit 1
+      fi ;;
+    esac ;;
   image)
     case "$*" in
       *RepoDigests*) ref="${*: -1}"; printf '%s@sha256:%s\n' "${ref%:*}" "$(printf %s "$ref" | sha256sum | cut -c1-64)" ;;
@@ -253,6 +261,20 @@ func TestBuildBundleScriptRequiresCairnImages(t *testing.T) {
 	r := runBuildBundle(t, "", "STUB_MISSING=platform-portal:")
 	if r.err == nil || !strings.Contains(r.out, "ghcr.io/mpratyush54/platform-portal:0.0.0-test is not available") {
 		t.Fatalf("want missing image failure, got %v:\n%s", r.err, r.out)
+	}
+}
+
+// A rate-limited registry pull is retried instead of failing the build.
+func TestBuildBundleScriptRetriesRateLimitedPull(t *testing.T) {
+	r := runBuildBundle(t, "", "STUB_RATELIMIT=registry.k8s.io/pause", "PULL_RETRY_DELAY=0")
+	if r.err != nil {
+		t.Fatalf("build-bundle.sh: %v\n%s", r.err, r.out)
+	}
+	if !strings.Contains(r.out, "retrying in 0s") {
+		t.Fatalf("want a retry after the rate limit, got:\n%s", r.out)
+	}
+	if n := strings.Count(r.log, "docker pull --quiet --platform linux/amd64 registry.k8s.io/pause"); n != 2 {
+		t.Fatalf("want 2 pulls of the rate-limited image, got %d:\n%s", n, r.log)
 	}
 }
 
