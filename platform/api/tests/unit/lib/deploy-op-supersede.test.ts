@@ -26,3 +26,39 @@ it('fails a rollout only after the same fatal pod problem is seen on consecutive
   await expect(tracker.check('ns', 'web')).rejects.toBeInstanceOf(WorkloadProblemError);
   expect(diagnose).toHaveBeenCalledWith('ns', 'web');
 });
+
+describe('the Service an Argo CD app is routed to', () => {
+  const svc = (name: string, extra: any = {}) => ({ metadata: { name, ...(extra.labels ? { labels: extra.labels } : {}) }, spec: { ports: extra.ports || [{ port: 80 }] } });
+  let mod: typeof import('../../../src/lib/deploy-op');
+  beforeAll(async () => { mod = await import('../../../src/lib/deploy-op'); });
+
+  it('never falls back to a made-up Service name', () => {
+    const expected = mod.appServiceNames('Shop', 'shop-production-abc');
+    expect(mod.selectAppService([], expected)).toBeNull();
+    // Several Services and none matches: no guess either.
+    expect(mod.selectAppService([svc('db'), svc('worker')], expected)).toBeNull();
+  });
+
+  it('prefers the labelled Service, then the expected names, then the only Service', () => {
+    const expected = mod.appServiceNames('Shop', 'shop-production-abc');
+    expect(expected).toEqual(['Shop', 'shop', 'shop-production-abc', 'sdk-demo']);
+    expect(mod.selectAppService([svc('shop'), svc('web', { labels: { 'platform.io/ingress': 'true' } })], expected)?.name).toBe('web');
+    expect(mod.selectAppService([svc('worker'), svc('shop')], expected)?.name).toBe('shop');
+    expect(mod.selectAppService([svc('frontend')], expected)?.name).toBe('frontend');
+  });
+
+  it('routes to the Service port named http, else its first port', () => {
+    expect(mod.selectAppService([svc('shop', { ports: [{ name: 'metrics', port: 9090 }, { name: 'http', port: 3000 }] })], ['shop'])).toEqual({ name: 'shop', port: 3000 });
+    expect(mod.selectAppService([svc('shop', { ports: [{ port: 4200 }] })], ['shop'])).toEqual({ name: 'shop', port: 4200 });
+  });
+
+  it('says which Service names and label it expected', () => {
+    const message = mod.missingServiceMessage('shop-ns', 'k8s', ['shop', 'sdk-demo'], [{ metadata: { name: 'db' } }]);
+    expect(message).toContain('shop-ns');
+    expect(message).toContain('found 1 Services (db) but none matches');
+    expect(message).toContain('"shop" or "sdk-demo"');
+    expect(message).toContain('platform.io/ingress: "true"');
+    expect(mod.missingServiceMessage('ns', 'k8s', ['a'], [])).toContain('found no Service');
+    expect(mod.missingServiceMessage('ns', 'k8s', ['a'], [], 'forbidden')).toContain('could not be listed (forbidden)');
+  });
+});

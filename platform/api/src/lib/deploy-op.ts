@@ -60,6 +60,43 @@ function kubeConfig(): k8s.KubeConfig {
 const POLL_INTERVAL_MS = 5000;
 const POLL_ATTEMPTS = 36;
 
+/** Polls (5 s apart) for the app's Service after an Argo CD sync before the deploy fails. */
+const SERVICE_WAIT_ATTEMPTS = 12;
+/** Label that marks the Service the Ingress routes to when the name does not match. */
+export const INGRESS_SERVICE_LABEL = 'platform.io/ingress';
+
+/** Service names the Ingress looks for, in order of preference. */
+export function appServiceNames(projectName: string, appName: string): string[] {
+  const slug = projectName.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
+  // sdk-demo: the Service of the bundled example app (examples/sdk-demo/k8s).
+  return [...new Set([projectName, slug, appName, 'sdk-demo'].filter(Boolean))];
+}
+
+/**
+ * The app's Service: one labelled platform.io/ingress=true, else the first expected name, else
+ * the only Service in the namespace. Port: the one named http, else the first. Null when no
+ * Service qualifies (never a guessed name).
+ */
+export function selectAppService(services: any[], expectedNames: string[]): { name: string; port: number } | null {
+  const named = (name: string) => services.find(s => s.metadata?.name === name);
+  const svc = services.find(s => s.metadata?.labels?.[INGRESS_SERVICE_LABEL] === 'true')
+    || expectedNames.map(named).find(Boolean)
+    || (services.length === 1 ? services[0] : undefined);
+  if (!svc?.metadata?.name) return null;
+  const ports: any[] = svc.spec?.ports || [];
+  const port = (ports.find(p => p.name === 'http') || ports[0])?.port;
+  return { name: svc.metadata.name, port: Number(port) || 80 };
+}
+
+export function missingServiceMessage(namespace: string, gitPath: string, expected: string[], found: any[], readError = ''): string {
+  const names = found.map(s => s.metadata?.name).filter(Boolean);
+  const seen = readError ? `the Services could not be listed (${readError})`
+    : names.length ? `found ${names.length} Services (${names.join(', ')}) but none matches` : 'found no Service';
+  return `No Service to route the app's domain to in namespace ${namespace}: ${seen}. `
+    + `Add a Service to the manifests in ${gitPath} named ${expected.map(n => `"${n}"`).join(' or ')}, `
+    + `or label the app's Service ${INGRESS_SERVICE_LABEL}: "true".`;
+}
+
 /** A rollout that cannot become ready without a change (image, credential, manifest). */
 export class WorkloadProblemError extends Error {}
 
@@ -195,23 +232,31 @@ export const deployOperation = defineOperation<DeployState>({
         ctx.state.appName = appName;
         ctx.state.destNs = destNs;
 
-        // Discover a Service in the dest namespace to wire Ingress (prefer common names)
-        let serviceName = 'sdk-demo';
-        try {
-          const core = kubeConfig().makeApiClient(k8s.CoreV1Api);
-          const svcs: any = await core.listNamespacedService({ namespace: destNs });
-          const items = (svcs.body || svcs).items || [];
-          if (items.length) {
-            const preferred = items.find((s: any) => ['sdk-demo', appName, project.name].includes(s.metadata?.name));
-            serviceName = preferred?.metadata?.name || items[0].metadata.name;
-          }
-        } catch {}
+        // The Service the Ingress routes to. Argo CD applies the manifests asynchronously, so a
+        // first deploy may not have it yet: wait for it, then fail with what was expected instead
+        // of routing to a made-up Service name.
+        const core = kubeConfig().makeApiClient(k8s.CoreV1Api);
+        const expected = appServiceNames(project.name, appName);
+        let found: any[] = [];
+        let picked: { name: string; port: number } | null = null;
+        let readError = '';
+        for (let attempt = 0; attempt < SERVICE_WAIT_ATTEMPTS && !picked; attempt++) {
+          if (attempt) await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
+          try {
+            const svcs: any = await core.listNamespacedService({ namespace: destNs });
+            found = (svcs.body || svcs).items || [];
+            readError = '';
+            picked = selectAppService(found, expected);
+          } catch (e: any) { readError = e?.message || String(e); }
+        }
+        if (!picked) throw new Error(missingServiceMessage(destNs, gitPath, expected, found, readError));
+        const serviceName = picked.name;
 
         const host = env.domain || `${appName}.${project.domain || process.env.DOMAIN || 'sslip.io'}`;
         ctx.state.host = host;
         await ensureProjectIngress({
           projectId: project.id, environmentName: String(env.name),
-          name: appName, namespace: destNs, host, serviceName, servicePort: 80,
+          name: appName, namespace: destNs, host, serviceName, servicePort: picked.port,
         });
         ctx.setOutput({ appName, namespace: destNs, revision, host });
       },
