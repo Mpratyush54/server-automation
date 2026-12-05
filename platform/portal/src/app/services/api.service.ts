@@ -137,6 +137,15 @@ export class ApiService {
   getProjectTokens(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/tokens`); }
   createProjectToken(projectId: string, name: string, kind: 'server' | 'browser' = 'server'): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/tokens`, { name, kind }); }
   deleteProjectToken(projectId: string, tokenId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/tokens/${tokenId}`); }
+  // Per-environment secrets: registry pull credential (cairn-registry) and the cairn-sdk token.
+  getRegistryCredential(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/registry-credential`); }
+  saveRegistryCredential(projectId: string, data: { registryHost: string; username: string; token: string }): Observable<any> {
+    return this.http.put(`${this.base}/projects/${projectId}/registry-credential`, data);
+  }
+  deleteRegistryCredential(projectId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/registry-credential`); }
+  rotateEnvironmentSdkSecret(projectId: string, environmentId: string): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/sdk-secret/rotate`, {});
+  }
   getArgoCDStatus(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/argocd-status`); }
   getProjectGitBranches(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/git/branches`); }
   getProjectGitCommits(projectId: string, branch: string, limit = 20): Observable<any> {

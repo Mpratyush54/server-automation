@@ -149,6 +149,11 @@
     </section>
   </div>
 
+  <!-- Environment secrets: registry pull credential + cairn-sdk rotation -->
+  @if (project?.id) {
+    <app-env-secrets-panel [project]="project" [canManage]="canCreateSdkTokens"></app-env-secrets-panel>
+  }
+
   <!-- Privacy -->
   @if (project?.id) {
     <div id="privacy" class="stack">

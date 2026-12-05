@@ -2,6 +2,7 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PrivacyTabComponent } from './privacy-tab/privacy-tab.component';
+import { EnvSecretsPanelComponent } from './env-secrets-panel.component';
 
 /**
  * Settings section (#185): namespace isolation, project access, SDK tokens and
@@ -12,7 +13,7 @@ import { PrivacyTabComponent } from './privacy-tab/privacy-tab.component';
 @Component({
   selector: 'app-project-settings-section',
   standalone: true,
-  imports: [CommonModule, FormsModule, PrivacyTabComponent],
+  imports: [CommonModule, FormsModule, PrivacyTabComponent, EnvSecretsPanelComponent],
   templateUrl: './project-settings-section.component.html',
   styleUrls: ['./project-section-shared.css', './project-settings-section.component.css'],
 })
