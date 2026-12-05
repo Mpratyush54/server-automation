@@ -215,7 +215,7 @@ export function buildChecklist(i: ChecklistInput): ChecklistItem[] {
   ];
   if (i.mfaEnabled !== undefined) list.push({ id: 'mfa', label: 'Turn on two-factor sign-in', hint: 'Protects your account with a second step.', done: i.mfaEnabled, link: '/profile' });
   if (i.userCount !== null) list.push({ id: 'team', label: 'Invite a teammate', hint: 'Give others their own account and role.', done: i.userCount > 1, link: '/users' });
-  if (i.backupOk !== null) list.push({ id: 'backup', label: 'Check backups run', hint: 'A recent successful backup is shown here.', done: i.backupOk, link: '/settings' });
+  if (i.backupOk !== null) list.push({ id: 'backup', label: 'Turn on backups', hint: 'Choose a bucket and a nightly time. Cairn tests the restore too.', done: i.backupOk, link: '/settings', query: { tab: 'backups' } });
   return list;
 }
 

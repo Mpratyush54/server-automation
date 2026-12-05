@@ -10,6 +10,41 @@ What goes there:
 
 The portal shows where backups go, when each kind last ran and how far back you can restore, in **Settings** → **Security** under **Recovery backups** (DevOps role).
 
+## Set up backups in the portal
+
+Admins can do the whole setup without SSH, in **Settings** → **Backups**. The dashboard's setup list links there too.
+
+1. **Where backups go.** Enter the endpoint (leave it empty for AWS S3), bucket, region, folder, access key and secret, then select **Save destination**. Cairn writes a test file, reads it back and deletes it before it saves anything.
+2. **Encryption key.** Select **Create key**. The private key is shown **once**: download or copy it and keep it off the server, for example in a password manager. Cairn keeps only the public half. **Replace key** makes a new one; archives made before still need the old key.
+3. **Nightly backup.** Pick the time (UTC) and how many daily, weekly and monthly backups to keep, then select **Turn on nightly backups**.
+4. **Run now.** **Back up now** takes an archive at once. **Run restore test** asks for the key, decrypts the newest archive and restores its databases into a scratch database. Live data is not touched.
+
+Each step shows its progress and log. **History** lists earlier runs, who started them and their logs. If a step fails, the log says why; nothing is half changed, so fix the cause and try again.
+
+Changes need the admin role and a fresh two-factor confirmation, and each one is written to the audit log. DevOps users can see the page but not change it.
+
+The installer offers the same thing: `sudo platformctl provision` asks whether to turn on nightly encrypted backups and at what time, and prints the key once at the end. With `--auto`, pass `--backup-generate-key` (and optionally `--backup-at 03:00`), or `--backup-recipient age1...` to use a key you made yourself.
+
+### How the portal runs it
+
+The portal does not have its own backup code. Each step starts a Kubernetes Job in the `platform` namespace that runs the installed `/usr/local/bin/platformctl` on the server, the same way as the nightly CronJob:
+
+| Step | Command the Job runs |
+|---|---|
+| Where backups go | `platformctl backup target set --bucket=... --endpoint=... --region=... --prefix=...` |
+| Encryption key | `platformctl backup init --recipient=age1... --keep-daily=... [--replace]` |
+| Nightly backup | `platformctl backup schedule --at=HH:MM --keep-daily=...` or `--off` |
+| Back up now | `platformctl backup --all` (low priority) |
+| Run restore test | `platformctl backup restore-test --identity-from-env [--from=ID]` |
+
+- The key pair is made in the API's memory. Only the public half goes to platformctl; the private half goes to your browser once and is not stored or logged.
+- The bucket keys and the restore-test key are passed in the Secret `platform/platform-host-op-input`. It belongs to the Job and is deleted as soon as the Job has started. They never appear in the Job, the log or the audit log. platformctl stores the bucket keys in Kubernetes Secrets (encrypted at rest), as `backup target set` always does.
+- Only one such task runs at a time, and platformctl's host lock also keeps it apart from the nightly job and from commands run over SSH. The last 10 runs of each kind are kept as Jobs; that is the history.
+- The admission policy `platform-host-operations` limits what the API may create: one container from `ubuntu:24.04`, the fixed `nsenter ... /usr/local/bin/platformctl` command, no volumes, input only from that Secret, and an exact list of allowed arguments per step. The API cannot use it to run anything else on the server.
+- The non-secret settings (public key, retention, components, nightly time) are published in the ConfigMap `platform/platform-backup-settings` by `backup init` and `backup schedule`.
+- The Job needs the `ubuntu:24.04` image on the node, like the nightly backup. Without outbound internet access, import it first; the portal says so when the image cannot be pulled.
+- On `ha`, the Job runs on a server node; keep `/etc/platform/backup.json` on every server, or run the step there over SSH.
+
 ## Choose where backups go
 
 You need a bucket and an access key that can list, read, write and delete in it. Use a dedicated bucket, or a folder (prefix) inside one that holds nothing else.
@@ -73,7 +108,7 @@ The database change log and snapshots start by themselves. The nightly archive o
    cat identity.txt | ssh you@server 'sudo -n platformctl backup restore-test'
    ```
 
-Nightly archives run at 02:15 UTC. By default Cairn keeps the newest archive of each of the last 7 days, 4 weeks and 12 months.
+Nightly archives run at 02:15 UTC unless you pick another time (`backup schedule --at HH:MM`, or the portal). By default Cairn keeps the newest archive of each of the last 7 days, 4 weeks and 12 months.
 
 > [!WARNING]
 > Plain `platformctl backup`, without `--all`, only copies settings and passwords to a folder on the same server. It is not encrypted and does not survive losing the disk.
@@ -238,7 +273,9 @@ Every backup or restore checks for the tools it needs before touching anything a
 
 ### Settings
 
-- `backup init` writes `/etc/platform/backup.json` (mode 0600). It holds only the target and the public key. It refuses to overwrite an existing file. The target defaults to `external`, which means the backup target, or to a local folder when backups are local-only.
+- `backup init` writes `/etc/platform/backup.json` (mode 0600). It holds only the target and the public key. It refuses to overwrite an existing file unless you pass `--replace`.
+- `backup schedule --at HH:MM` sets the nightly time in UTC (default: keep the current time, or 02:15). `--keep-daily`, `--keep-weekly` and `--keep-monthly` on `backup schedule` change retention in `backup.json` and keep the key. `backup schedule --off` removes the nightly job; archives and settings stay.
+- `backup restore-test --identity-from-env` reads the key from `PLATFORMCTL_AGE_IDENTITY` instead of standard input (the portal uses this). The target defaults to `external`, which means the backup target, or to a local folder when backups are local-only.
 - If you omit `--recipient`, `backup init` generates a key and prints the private half **once** without saving it. Do this in a private terminal without session logging and move the key off the server at once.
 - Retention flags on `backup init`: `--keep-daily` (default 7, at least 1), `--keep-weekly` (4) and `--keep-monthly` (12).
 - `--components` lists what to protect. The default is `config,postgres,mongo,redis,minio,k3s`; `config` and `postgres` are required. Remove components your install does not have, for example `--components config,postgres,k3s`. A selected component that is missing makes the backup fail; nothing is silently skipped.
@@ -250,7 +287,7 @@ Every backup or restore checks for the tools it needs before touching anything a
 
 `backup schedule` installs the `platform-backup-nightly` CronJob and, when the monitoring stack is present, the `monitoring/platform-backups` alert rules. It only works with the default settings path. The job:
 
-- runs at 02:15 UTC, never overlaps, and has a four-hour deadline;
+- runs at 02:15 UTC (or the time set with `--at`), never overlaps, and has a four-hour deadline;
 - has low priority, requests 50m CPU and 64Mi memory, is limited to 1 CPU and 512Mi, and runs with `nice` and `ionice`;
 - uses a privileged pod in the host's process namespace, to take k3s snapshots and read installer credentials. This is root-level host maintenance; restrict who can change this CronJob;
 - takes the installer's shared lock, so backup, restore, provision and repair never run at the same time.
@@ -332,6 +369,15 @@ Operator sign-in (DevOps role) is required.
 |---|---|
 | `GET /api/settings/backups` | Latest backup and restore-test status (`items`), where backups go (`storage`: mode, `localOnly`, target endpoint host, bucket, prefix and region, never keys), PostgreSQL recovery (`postgres`: archiving state, last archived WAL, last base backup, recovery window) and `lastFullBackupAt` |
 | `GET /api/settings/backups/metrics` | The same data in Prometheus text format |
+| `GET /api/settings/backups/setup` | Backup settings (public key, retention, nightly time), where backups go, the running task and history |
+| `GET /api/settings/backups/operations/<name>` | One task's status and log |
+| `PUT /api/settings/backups/destination` with `{ "endpoint", "bucket", "region", "prefix", "accessKey", "secretKey" }` | Sets where backups go (admin, step-up) |
+| `POST /api/settings/backups/key` with `{ "replace": false, "retention": { "daily": 7, "weekly": 4, "monthly": 12 } }` | Makes a key pair; the answer carries the private key once (admin, step-up) |
+| `PUT /api/settings/backups/schedule` with `{ "enabled": true, "time": "02:15", "retention": {...} }` | Sets or turns off the nightly backup (admin, step-up) |
+| `POST /api/settings/backups/run` | Backs up now (admin, step-up) |
+| `POST /api/settings/backups/restore-test` with `{ "identity": "AGE-SECRET-KEY-...", "backupId": "optional" }` | Runs a restore test (admin, step-up) |
+
+Changes answer `202` with the started task, `409` while another server task runs, and `401 step_up_required` without a recent second factor.
 | `POST /api/projects/<projectId>/databases/backup` with `{ "dbName": "...", "environment": "production" }` | Starts a project database backup |
 | `GET /api/projects/<projectId>/databases/backups` | The project's last 50 database backups (viewer access) |
 | `POST /api/projects/<projectId>/databases/backups/<backupId>/restore` | Restores a completed backup |
