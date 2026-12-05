@@ -16,7 +16,8 @@ import { ACCESS_TOKEN_PREFIX, verifyAccessToken } from '../lib/mcp-oauth';
 import { isInternalMcpRequest } from '../lib/mcp-internal';
 import { actAsGrantFor, ActAsGrant } from '../lib/agent-act-as';
 import { AuditAgentContext, currentAuditAgent, runWithAuditAgent, withAgentAttribution } from '../lib/audit-context';
-import { hintForMissingScopes } from '../lib/denial-hints';
+import { hintForMissingRole, hintForMissingScopes } from '../lib/denial-hints';
+import { agentTokenScopesFor, rolesForScope } from '../lib/mcp-scopes';
 
 /** Only stored, revocable SDK credentials are accepted (see POST /projects/:id/tokens). */
 export const SDK_TOKEN_PREFIXES = ['sdk_live_', 'sdk_test_'];
@@ -51,7 +52,13 @@ export interface AgentPrincipal {
   /** agent_tokens.id, or mcp_grants.id for a connected assistant. */
   id: string;
   name: string;
+  /**
+   * Scopes in effect for this request. For an agent token with an owner: the lower of the token's
+   * scopes and the owner's current role (lib/mcp-scopes.ts agentTokenScopesFor).
+   */
   scopes: string[];
+  /** Agent tokens only: the scopes stored on the token, before the owner's role cap. */
+  grantedScopes?: string[];
   tokenPrefix: string;
   kind?: 'agent_token' | 'mcp_grant';
   /** Connected assistants only: public OAuth client_id. */
@@ -212,14 +219,22 @@ export async function verifyAgentToken(
     if (!valid) {
       return { ok: false, error: 'Unauthorized: Invalid agent token' };
     }
-    // The token belongs to the person who created it; a deactivated owner disables their tokens.
+    // The token belongs to the person who created it and never does more than that person's
+    // current role allows: a removed or deactivated owner disables their tokens, and a role
+    // change narrows them on the next request.
     let owner: AgentPrincipal['owner'] = null;
+    const grantedScopes = Array.isArray(record.scopes) ? record.scopes : [];
+    let scopes = grantedScopes;
     if (record.createdByUserId) {
       const user = await ds.getRepository(User).findOne({ where: { id: record.createdByUserId } });
-      if (user && user.isActive === false) {
+      if (!user) {
+        return { ok: false, error: 'Unauthorized: The owner of this agent token no longer exists' };
+      }
+      if (user.isActive === false) {
         return { ok: false, error: 'Unauthorized: The owner of this agent token is deactivated' };
       }
-      if (user) owner = { id: user.id, role: user.role, name: user.name, email: user.email };
+      owner = { id: user.id, role: user.role, name: user.name, email: user.email };
+      scopes = agentTokenScopesFor(grantedScopes, user.role);
     }
     record.lastUsedAt = new Date();
     await repo.save(record).catch(() => {});
@@ -228,7 +243,8 @@ export async function verifyAgentToken(
       agent: {
         id: record.id,
         name: record.name,
-        scopes: Array.isArray(record.scopes) ? record.scopes : [],
+        scopes,
+        grantedScopes,
         tokenPrefix: record.tokenPrefix,
         kind: 'agent_token',
         owner,
@@ -390,15 +406,23 @@ export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
       const agent = authReq.agentToken;
       const ok = agent.scopes.includes('*') || scopes.some((s) => agent.scopes.includes(s));
       if (!ok) {
+        const capped = agentScopeCappedByRole(agent, scopes);
+        if (capped) return res.status(403).json({ ...capped, requiredAnyOf: scopes });
         return res.status(403).json({
           error: 'Forbidden: Agent token missing required scopes',
           requiredAnyOf: scopes,
         });
       }
-      // A connected assistant never exceeds the role of the person it acts for.
-      const delegated = agent.delegatedUser;
-      if (delegated && delegated.role !== UserRole.ADMIN && !roles.includes(delegated.role)) {
-        return res.status(403).json({ error: 'Forbidden: The person this assistant acts for lacks the required role' });
+      // An agent never exceeds the role of the person it acts for: the approver of a connected
+      // assistant, or the owner of an agent token.
+      const person = agentActingFor(agent);
+      if (person && person.role !== UserRole.ADMIN && !roles.includes(person.role)) {
+        return res.status(403).json({
+          error: agent.delegatedUser
+            ? 'Forbidden: The person this assistant acts for lacks the required role'
+            : 'Forbidden: The owner of this agent token lacks the required role',
+          hint: hintForMissingRole(roles, person.name),
+        });
       }
       return next();
     }
@@ -447,6 +471,24 @@ export function requirePermission(...permissions: Permission[]) {
   };
 }
 
+/**
+ * The refusal for scopes the agent token holds but its owner's current role no longer allows, or
+ * null when the token simply lacks them.
+ */
+export function agentScopeCappedByRole(agent: AgentPrincipal, missing: string[]): { error: string; required: string[]; missing: string[]; hint: ReturnType<typeof hintForMissingRole> } | null {
+  const granted = agent.grantedScopes;
+  const owner = agent.owner;
+  if (!granted || !owner) return null;
+  const capped = missing.filter((s) => granted.includes(s) || granted.includes('*'));
+  if (!capped.length) return null;
+  return {
+    error: `Forbidden: ${owner.name}'s role no longer allows what this token was given`,
+    required: missing,
+    missing,
+    hint: hintForMissingRole(rolesForScope(capped[0]), owner.name),
+  };
+}
+
 /** Require an agent token that includes all listed scopes. Human JWTs bypass scope checks. */
 export function requireAgentScope(...scopes: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -463,6 +505,8 @@ export function requireAgentScope(...scopes: string[]) {
 
     const missing = scopes.filter((s) => !agent.scopes.includes(s) && !agent.scopes.includes('*'));
     if (missing.length > 0) {
+      const capped = agentScopeCappedByRole(agent, missing);
+      if (capped) return res.status(403).json(capped);
       return res.status(403).json({
         error: 'Forbidden: Agent token missing required scopes',
         required: scopes,

@@ -325,8 +325,11 @@ router.delete('/users/:id', expressAuthenticate, expressRequireRole([UserRole.AD
     if (grantErr) return res.status(grantErr.status).json({ error: grantErr.error });
 
     // project_members has no FK cascade: drop the user's memberships with the user.
+    // agent_tokens.created_by_user_id is ON DELETE SET NULL, which would leave the user's tokens
+    // without an owner (and so without the owner's role cap): revoke them first.
     await ds.transaction(async (tx) => {
       await tx.query('DELETE FROM project_members WHERE user_id = $1', [user.id]);
+      await tx.query('UPDATE agent_tokens SET is_active = false, revoked_at = NOW() WHERE created_by_user_id = $1 AND revoked_at IS NULL', [user.id]);
       await tx.getRepository(User).remove(user);
     });
 

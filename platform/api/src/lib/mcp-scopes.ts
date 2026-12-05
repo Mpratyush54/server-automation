@@ -171,3 +171,35 @@ export function consentScopeOptions(requested: string[], role: string | null | u
     checked: allowed.has(s.id) && s.readOnly && (asked ? requestedSet.has(s.id) : s.default),
   }));
 }
+
+/**
+ * Scopes an agent token (`plat_agent_*`) may use right now: the lower of what the token was given
+ * and what its owner's current role allows. Applied on every request, so a role downgrade narrows
+ * the owner's tokens at once.
+ *
+ * - Admin owners keep the token's scopes as stored.
+ * - `*` stands for every scope the owner's role allows.
+ * - MCP scopes (MCP_SCOPES) the role does not allow are dropped.
+ * - Other scopes (`replays:read`, `errors:sourcemaps:<project>`) have no role ceiling of their own:
+ *   they are kept, and the routes that use them check the owner's project access.
+ * - An unknown role gets nothing.
+ */
+export function agentTokenScopesFor(granted: unknown, role: string | null | undefined): string[] {
+  const list = Array.isArray(granted) ? granted.filter((s): s is string => typeof s === 'string') : [];
+  if (role === UserRole.ADMIN) return list;
+  const allowed = allowedScopesForRole(role);
+  if (!allowed.length) return [];
+  const allowedSet = new Set(allowed);
+  const out = new Set<string>();
+  for (const scope of list) {
+    if (scope === '*') allowed.forEach((s) => out.add(s));
+    else if (isMcpScope(scope)) { if (allowedSet.has(scope)) out.add(scope); }
+    else out.add(scope);
+  }
+  return [...out];
+}
+
+/** Roles whose ceiling includes `scope` (empty for scopes outside MCP_SCOPES). */
+export function rolesForScope(scope: string): UserRole[] {
+  return MCP_SCOPES.find((s) => s.id === scope)?.roles || [];
+}

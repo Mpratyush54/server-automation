@@ -25,6 +25,7 @@ import { UserRole } from '../entities/User';
 import {
   AuthenticatedRequest,
   agentActingFor,
+  agentScopeCappedByRole,
   expressAuthenticate,
   expressRequireRole,
   logAudit,
@@ -158,6 +159,9 @@ router.post('/agent/actions', expressAuthenticate, async (req: Request, res: Res
   }
   const def = AGENT_ACTIONS[type];
   if (!agent.scopes.includes('*') && !agent.scopes.includes(def.scope)) {
+    // The token has the scope, but its owner's current role no longer allows it.
+    const capped = agentScopeCappedByRole(agent, [def.scope]);
+    if (capped) return res.status(403).json(capped);
     return res.status(403).json({
       error: 'Forbidden: Agent token missing required scopes',
       required: [def.scope],

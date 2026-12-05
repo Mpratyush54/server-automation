@@ -80,6 +80,8 @@ router.get('/agent-tokens/me', expressAuthenticate, async (req: Request, res: Re
       return res.json({
         type: 'agent_token',
         ...publicTokenView(token),
+        // What the token may do now: its scopes, capped by the owner's current role.
+        effectiveScopes: authReq.agentToken.scopes,
         actingFor: owner ? { id: owner.id, name: owner.name, email: owner.email, role: owner.role } : null,
         ...(owner ? {} : { warning: 'This token has no owner. Create your own token on the AI agents (MCP) page; tokens without an owner cannot request actions.' }),
       });

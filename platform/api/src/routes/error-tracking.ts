@@ -53,6 +53,11 @@ router.post('/projects/:id/releases/:version/sourcemaps', limiter, expressAuthen
     // CI agents require an explicit project-bound grant. Global projects:read is insufficient.
     if (auth.agentToken) {
       if (!auth.agentToken.scopes.includes(`errors:sourcemaps:${req.params.id}`)) return res.status(403).json({ error: 'Missing project source-map upload scope' });
+      // Never more than the person the token acts for may do: uploading needs write access.
+      const person = auth.agentToken.delegatedUser || auth.agentToken.owner;
+      if (person && !(await userCanAccessProject(req.params.id, person, ProjectAccessRole.DEVELOPER))) {
+        return res.status(403).json({ error: 'The owner of this agent token cannot change this project' });
+      }
     } else if (!(await access(req, res, true))) return;
     if (typeof req.body?.file !== 'string' || !req.body.file || req.body.file.length > 2048) return res.status(400).json({ error: 'file is required' });
     try { const { parseSourceMap } = await import('../lib/error-sourcemaps'); parseSourceMap(req.body.map); }
