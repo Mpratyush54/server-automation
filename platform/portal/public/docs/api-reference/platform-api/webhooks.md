@@ -10,9 +10,11 @@ Receives GitHub webhook events. Supports `push` and `pull_request` events. Signa
 
 **Events handled:**
 - **Push to `main`/`master`:** Queues a source build when an environment builds on push from that branch; otherwise nothing is deployed.
-- **Push to other branches:** Creates a preview environment with K8s deployment and posts a ClickUp comment if the branch name contains a task ID.
-- **PR opened/synchronized:** Deploys a preview environment.
+- **Push to other branches:** Deploys a preview of the last image Cairn built for that branch and posts a ClickUp comment if the branch name contains a task ID. When no image was built for the branch (source builds off, or no environment builds it), the push is skipped and the reason is written to the audit log and the webhook response.
+- **PR opened/synchronized:** Same as a push; a skipped preview also shows as a Skipped deployment with its reason.
 - **PR closed (unmerged):** Terminates the preview environment.
+
+Preview containers run as a non-root user with `PORT=8080` and must listen on that port, like source-built workloads.
 
 **Auth:** Bearer token (authenticated)
 
@@ -58,8 +60,8 @@ Receives GitLab webhook events. Supports `Push Hook` and `Merge Request Hook` ev
 
 **Events handled:**
 - **Push to `main`/`master`:** Queues a source build when an environment builds on push from that branch; otherwise nothing is deployed.
-- **Push to other branches:** Deploys a preview environment and posts a ClickUp comment.
-- **MR opened/updated:** Deploys a preview environment.
+- **Push to other branches:** Deploys a preview of the last image Cairn built for that branch (or skips it with a reason, as for GitHub) and posts a ClickUp comment.
+- **MR opened/updated:** Same as a push; a skipped preview shows as a Skipped deployment.
 - **MR closed/merged:** Terminates or marks the preview deployment.
 
 **Auth:** Bearer token (authenticated)

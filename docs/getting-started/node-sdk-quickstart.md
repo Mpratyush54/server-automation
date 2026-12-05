@@ -92,9 +92,10 @@ A mismatched SDK git origin returns **409**.
 
 | Option | Description |
 |--------|-------------|
-| `projectName` / `platformUrl` | Required |
+| `projectName` | Required |
+| `platformUrl` | Or `PLATFORM_URL` |
 | `sdkToken` | Or `PLATFORM_SDK_TOKEN` |
-| `environmentName` | Default `development` |
+| `environmentName` | Or `PLATFORM_ENVIRONMENT`; default `development` |
 | `databases` | `postgres` · `mongo` · `redis` |
 | `repositoryUrl` / `gitPath` / `gitRevision` | GitOps |
 | `domain` / `serviceName` / `servicePort` | Ingress |

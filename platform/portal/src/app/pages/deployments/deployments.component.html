@@ -75,6 +75,7 @@
               <td class="mono dp-branch">{{ d.branch }}</td>
               <td>
                 <span class="status"
+                  [attr.title]="d.metadata?.skippedReason || d.metadata?.error || null"
                   [class.status-ok]="d.status === 'active' || d.status === 'deployed'"
                   [class.status-warn]="(d.status === 'pending' || d.status === 'building') && !neverRan(d)"
                   [class.status-down]="d.status === 'failed'">{{ neverRan(d) ? 'Skipped' : (d.status | titlecase) }}</span>
