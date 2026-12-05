@@ -44,6 +44,18 @@ export class SdkCredential {
   @Column({ type: 'varchar', length: 20, default: 'server' })
   kind: SdkTokenKind;
 
+  /**
+   * Environment the token is bound to. Null for tokens made in the portal (valid for every
+   * environment of the project); set for the per-environment `cairn-sdk` tokens the API mints
+   * on deploy (lib/env-secrets.ts), which SDK routes refuse for any other environment.
+   */
+  @Column({ type: 'uuid', nullable: true, name: 'environment_id' })
+  environmentId: string | null;
+
+  /** Minted and rotated by the platform for the environment's `cairn-sdk` Secret. */
+  @Column({ type: 'boolean', default: false })
+  managed: boolean;
+
   @ManyToOne(() => Project, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'project_id' })
   project: Project;

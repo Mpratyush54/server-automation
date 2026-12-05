@@ -9,7 +9,7 @@ import { ServiceRegistration } from '../entities/ServiceRegistration';
 import { DbConnection, DbConnectionStatus, DbType } from '../entities/DbConnection';
 import { ProjectConfig } from '../entities/ProjectConfig';
 import { Secret } from '../entities/Secret';
-import { sdkTokenAuth, allowBrowserSdkToken, expressAuthenticate, sdkProjectMatches, AuthenticatedRequest } from '../middleware/auth';
+import { sdkTokenAuth, allowBrowserSdkToken, expressAuthenticate, sdkProjectMatches, sdkEnvironmentMatches, AuthenticatedRequest } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
 import { decryptValue } from '../lib/secrets-encryption';
 import { ingestTelemetry, TelemetryBackpressureError, TelemetryPayloadTooLargeError } from '../lib/telemetry-queue';
@@ -52,6 +52,18 @@ function rejectForeignProject(req: Request, res: Response, ...refs: unknown[]): 
       res.status(403).json({ error: 'Forbidden: SDK token is not valid for this project' });
       return true;
     }
+  }
+  return false;
+}
+
+/**
+ * Environment-bound SDK credentials (the platform-managed `cairn-sdk` token of one environment)
+ * may only act on that environment. Respond 403 and return true for any other reference.
+ */
+function rejectForeignEnvironment(req: Request, res: Response, ref: unknown): boolean {
+  if (!sdkEnvironmentMatches(req as AuthenticatedRequest, ref)) {
+    res.status(403).json({ error: 'Forbidden: SDK token is not valid for this environment' });
+    return true;
   }
   return false;
 }
@@ -160,6 +172,7 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
       return res.status(400).json({ error: 'environmentName is required' });
     }
     if (rejectForeignProject(req, res, body.projectName, body.projectId)) return;
+    if (rejectForeignEnvironment(req, res, body.environmentName)) return;
     const ds = await getDb();
 
     // The project is always the one the SDK token was issued for — never created or
@@ -573,14 +586,16 @@ router.get('/sdk/config', sdkTokenAuth, async (req: Request, res: Response) => {
     if (environmentId !== undefined && typeof environmentId !== 'string') {
       return res.status(400).json({ error: 'environmentId must be a string' });
     }
+    if (rejectForeignEnvironment(req, res, environmentId)) return;
     // Always the token's project — never resolved from the query.
     const resolvedProjectId = (req as AuthenticatedRequest).projectId!;
 
     const ds = await getDb();
-    const environmentRef = environmentId;
+    // An environment-bound token reads its own environment when none is named.
+    const environmentRef = environmentId || (req as AuthenticatedRequest).sdkEnvironment?.id;
     // Rows are keyed by the environment id or, for database credentials saved by earlier
     // releases, by its name: serve both (id-keyed values win).
-    const scope = await resolveEnvironmentScope(ds, resolvedProjectId, environmentId);
+    const scope = await resolveEnvironmentScope(ds, resolvedProjectId, environmentRef);
 
     const repo = ds.getRepository(ProjectConfig);
     const allConfigs = await repo.find({
@@ -632,6 +647,7 @@ router.get('/sdk/db-credentials', sdkTokenAuth, async (req: Request, res: Respon
     if ((dbTypes !== undefined && typeof dbTypes !== 'string') || (environment !== undefined && typeof environment !== 'string')) {
       return res.status(400).json({ error: 'dbTypes and environment must be strings' });
     }
+    if (rejectForeignEnvironment(req, res, environment)) return;
 
     const ds = await getDb();
     const project = await ds.getRepository(Project).findOne({ where: { id: (req as AuthenticatedRequest).projectId } });
@@ -639,7 +655,9 @@ router.get('/sdk/db-credentials', sdkTokenAuth, async (req: Request, res: Respon
       return res.status(404).json({ error: 'Project not found' });
     }
 
-    const envName = environment || 'development';
+    const boundEnv = (req as AuthenticatedRequest).sdkEnvironment;
+    // Database identities are keyed by environment name: map an id reference to the bound name.
+    const envName = boundEnv && (!environment || environment === boundEnv.id) ? boundEnv.name : (environment || 'development');
     const types = dbTypes ? dbTypes.split(',').map((t) => t.trim()).filter(Boolean) : ['postgres', 'mongo', 'redis'];
     const { resolveProjectDbCredentials } = await import('../lib/project-db-ensure');
     const result = await resolveProjectDbCredentials(project.id, project.name, envName, types);

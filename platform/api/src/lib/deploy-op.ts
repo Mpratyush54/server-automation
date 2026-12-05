@@ -15,6 +15,7 @@ import { ensureProjectNamespace } from './namespace-baseline';
 import { defineOperation } from './operations';
 import { loadKubeConfig } from './kube-config';
 import { applyEnvironmentAutoscaling } from './autoscaling-k8s';
+import { ensureEnvironmentSecrets } from './env-secrets';
 
 export const DEPLOY_OPERATION = 'deployment.deploy';
 
@@ -175,9 +176,14 @@ export const deployOperation = defineOperation<DeployState>({
         if (baselineReport.desired.namespace.metadata.labels['pod-security.kubernetes.io/enforce'] !== 'restricted') {
           namespaceWarnings.unshift('PSA restricted is in warn/audit mode; enforcement awaits administrator migration.');
         }
-        dep.metadata = { ...(dep.metadata || {}), namespaceWarnings };
-        for (const warning of namespaceWarnings) console.warn(`[deploy:${dep.id}] ${warning}`);
+        // cairn-sdk (PLATFORM_URL + an environment-bound SDK token) and cairn-registry (the
+        // project's pull credential, also listed on the default ServiceAccount). Never fatal.
+        const secrets = await ensureEnvironmentSecrets(project.id, { id: env.id, name: String(env.name), namespace: target.namespace }, target.namespace);
+        const secretWarnings = secrets.warnings;
+        dep.metadata = { ...(dep.metadata || {}), namespaceWarnings, ...(secretWarnings.length ? { secretWarnings } : {}) };
+        for (const warning of [...namespaceWarnings, ...secretWarnings]) console.warn(`[deploy:${dep.id}] ${warning}`);
         if (namespaceWarnings.length) ctx.setOutput({ namespaceWarnings: namespaceWarnings.length });
+        ctx.setOutput({ sdkSecret: secrets.sdk ?? 'error', registrySecret: secrets.registry ?? 'error' });
 
         dep.status = DeploymentStatus.BUILDING;
         await repo.save(dep);

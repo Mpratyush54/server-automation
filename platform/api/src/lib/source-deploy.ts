@@ -22,7 +22,9 @@ export function sourceWorkload(namespace: string, name: string, image: string, p
       securityContext: { runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
       // Always: the kubelet re-authorizes every pull with this namespace's credential, so an image
       // another project already cached on the node cannot be started by digest without access.
-      containers: [{ name: 'app', image, imagePullPolicy: 'Always', ports: [{ containerPort: 8080 }], env: [{ name: 'PORT', value: '8080' }, ...(release ? releaseEnv(release) : [])],
+      // cairn-sdk (lib/env-secrets.ts): PLATFORM_URL + the environment's SDK token; optional so a
+      // namespace written before it existed still starts.
+      containers: [{ name: 'app', image, imagePullPolicy: 'Always', ports: [{ containerPort: 8080 }], envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }], env: [{ name: 'PORT', value: '8080' }, ...(release ? releaseEnv(release) : [])],
         readinessProbe: { tcpSocket: { port: 8080 }, initialDelaySeconds: 3, periodSeconds: 5 },
         resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '1', memory: '512Mi' } },
         securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },

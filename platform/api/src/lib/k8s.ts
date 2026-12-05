@@ -257,6 +257,9 @@ export async function deployK8sPreview(
               image,
               // Same contract as source workloads: the app listens on $PORT (8080). A non-root
               // container without capabilities cannot bind port 80.
+              // cairn-sdk is written by the deploy (lib/env-secrets.ts). No imagePullSecrets here:
+              // the namespace's default ServiceAccount carries cairn-registry when one is stored.
+              envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }],
               env: [{ name: 'PORT', value: String(PREVIEW_CONTAINER_PORT) }, ...releaseEnv(release)],
               resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '500m', memory: '512Mi' } },
               readinessProbe: { tcpSocket: { port: PREVIEW_CONTAINER_PORT }, periodSeconds: 2, failureThreshold: 30 },

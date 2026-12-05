@@ -9,6 +9,7 @@ import mfaRoutes from './mfa';
 import oidcRoutes from './oidc';
 import projectRoutes from './projects';
 import projectArgoRoutes from './project-argocd';
+import envSecretRoutes from './env-secrets';
 import deploymentRoutes from './deployments';
 import autoscalingRoutes from './autoscaling';
 import configRoutes from './config';
@@ -69,6 +70,7 @@ router.use('/', releaseRoutes);
 router.use('/', configRoutes);
 router.use('/', secretRoutes);
 router.use('/', environmentRoutes); // merged config + secrets view for the Environment tab (#29)
+router.use('/', envSecretRoutes); // cairn-sdk token rotation + per-project registry pull credential
 router.use('/', storageRoutes);
 router.use('/', alertRoutes);
 router.use('/', alertingRoutes); // monitors, SLOs, silences, channels, on-call, incidents (#43)
