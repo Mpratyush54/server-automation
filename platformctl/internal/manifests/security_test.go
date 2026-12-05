@@ -26,7 +26,11 @@ func TestAPIRBACIsDedicatedAndResourceScoped(t *testing.T) {
 	}
 	for _, required := range []string{"kind: ServiceAccount", "name: platform-api", "resourceNames:", "platform-env", "platform-rotate-pending", "platform-credentials", "platform-oidc-signing-key", "namespace: databases", "namespace: argocd", "name: platform-namespace-baseline", "kind: ValidatingAdmissionPolicy", "name: platform-project-namespaces", "failurePolicy: Fail",
 		// #55: the project-namespace "secrets: create" grant is limited to the named pull Secret.
-		"name: platform-project-secrets", "object.metadata.name == 'source-registry'", "object.type == 'kubernetes.io/dockerconfigjson'", "key: platform.io/project, operator: Exists",
+		"name: platform-project-secrets", "object.metadata.name in ['source-registry', 'cairn-registry']", "object.type == 'kubernetes.io/dockerconfigjson'", "key: platform.io/project, operator: Exists",
+		// Environment secrets: cairn-sdk carries exactly PLATFORM_URL + PLATFORM_SDK_TOKEN; the default
+		// ServiceAccount may only gain or lose the cairn-registry pull secret.
+		"object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque'", "size(object.data) == 2 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data",
+		"name: platform-project-serviceaccounts", "object.metadata.name == 'default'", "s.name != 'cairn-registry'",
 		// Project deletion: namespace and Argo CD Application deletes are confined by admission.
 		"name: platform-project-namespace-delete", "operations: [\"DELETE\"]", "name: platform-argocd-application-delete", "['platform', 'platform-sdk']",
 		// Argo CD repository credentials: argocd Secret writes are confined to cairn-repo-* repository Secrets.
@@ -128,7 +132,8 @@ func rbacRules(t *testing.T, manifest, kind, name, namespace string) []rbacRule 
 // TestAPIRBACIsExactlyTheWaveOneUnion pins the platform-api grants to what the
 // API code uses: the pre-existing rules plus #19 (leader Lease), #20 (named
 // config Secrets), #21 (backup status ConfigMaps), #22 (namespace baseline),
-// and #55 (source workload reads and the named registry pull Secret).
+// #55 (source workload reads and the named registry pull Secret), and the
+// per-environment cairn-sdk / cairn-registry Secrets with the default ServiceAccount.
 // Anything broader must be added here deliberately.
 func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 	embedded, err := Read("platform-api-rbac.yaml")
@@ -163,7 +168,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 	expect("Role", "platform-api", "platform", []rbacRule{
 		{`[""]`, `["configmaps"]`, `["platform-backup-backup","platform-backup-restore-test","platform-backup-target","platform-license-status"]`, `["get"]`}, // #21, #186
 		{`[""]`, `["secrets"]`, `["platform-env","platform-rotate-pending"]`, `["get", "update"]`},
-		{`[""]`, `["secrets"]`, `["platform-backup-target"]`, `["get"]`}, // off-site target for pre-delete backups
+		{`[""]`, `["secrets"]`, `["platform-backup-target"]`, `["get"]`},                                     // off-site target for pre-delete backups
 		{`[""]`, `["secrets"]`, `["platform-credentials","platform-oidc-signing-key"]`, `["get", "update"]`}, // #20
 		{`[""]`, `["secrets"]`, `["platform-rotate-pending"]`, `["delete"]`},
 		{`[""]`, `["secrets"]`, `["registry-token-signer"]`, `["get"]`}, // #55
@@ -179,7 +184,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 	})
 	expect("Role", "platform-api", "argocd", []rbacRule{
 		{`[""]`, `["secrets"]`, `["argocd-secret","argocd-initial-admin-secret"]`, `["get", "update"]`},
-		{`[""]`, `["secrets"]`, "", `["create", "update", "delete"]`}, // repository credentials (admission-guarded: cairn-repo-* only)
+		{`[""]`, `["secrets"]`, "", `["create", "update", "delete"]`},                                         // repository credentials (admission-guarded: cairn-repo-* only)
 		{`["argoproj.io"]`, `["applications"]`, "", `["get", "list", "create", "update", "patch", "delete"]`}, // list/delete: project deletion (admission-guarded)
 	})
 	expect("ClusterRole", "platform-namespace-baseline", "", []rbacRule{
@@ -200,6 +205,8 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`[""]`, `["services"]`, "", `["get"]`},
 		{`[""]`, `["secrets"]`, `["source-registry"]`, `["get", "update"]`},
 		{`[""]`, `["secrets"]`, "", `["create"]`},
+		{`[""]`, `["secrets"]`, `["cairn-sdk","cairn-registry"]`, `["get", "update", "delete"]`}, // environment secrets (admission-guarded)
+		{`[""]`, `["serviceaccounts"]`, `["default"]`, `["get", "update"]`},                      // cairn-registry imagePullSecrets (admission-guarded)
 	})
 	if strings.Contains(manifest, "kind: ClusterRoleBinding\nmetadata:\n  name: platform-namespace-baseline") {
 		t.Fatal("platform-namespace-baseline must only be bound per project namespace")
