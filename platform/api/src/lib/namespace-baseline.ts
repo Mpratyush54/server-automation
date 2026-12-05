@@ -6,6 +6,8 @@ export interface NamespaceEnvironment { name: string; namespace: string }
 export interface BaselineSettings {
   internetEgress?: boolean;
   internetCidrs?: string[];
+  /** TCP ports apps may use to reach public addresses. Default [80, 443]. */
+  internetPorts?: number[];
   quota?: Record<string, string>;
   databases?: Array<'postgres' | 'mongo' | 'redis'>;
 }
@@ -36,6 +38,10 @@ export function namespaceBaselineManifests(projectId: string, env: NamespaceEnvi
     throw new Error('Dedicated project namespace and valid project/environment identity required');
   }
   if (settings.internetEgress !== undefined && typeof settings.internetEgress !== 'boolean') throw new Error('internetEgress must be boolean');
+  if (settings.internetPorts !== undefined && (!Array.isArray(settings.internetPorts) || !settings.internetPorts.length ||
+      settings.internetPorts.some(port => !Number.isInteger(port) || port < 1 || port > 65535))) {
+    throw new Error('internetPorts must be a non-empty list of TCP ports (1-65535)');
+  }
   if (settings.databases && (!Array.isArray(settings.databases) || settings.databases.some(type => !['postgres', 'mongo', 'redis'].includes(type)))) throw new Error('Unknown database type');
   const metadata = (name: string) => ({ name, namespace: env.namespace, labels: managed });
   const policy = (name: string, spec: any) => ({ apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: metadata(name), spec: { podSelector: {}, ...spec } });
@@ -84,7 +90,7 @@ export function namespaceBaselineManifests(projectId: string, env: NamespaceEnvi
     });
     return { ipBlock: { cidr, ...(except.length ? { except } : {}) } };
   });
-  policies.push(policy('allow-internet', { policyTypes: ['Egress'], egress: settings.internetEgress === false || !publicPeers.length ? [] : [{ to: publicPeers, ports: [{ protocol: 'TCP', port: 80 }, { protocol: 'TCP', port: 443 }] }] }));
+  policies.push(policy('allow-internet', { policyTypes: ['Egress'], egress: settings.internetEgress === false || !publicPeers.length ? [] : [{ to: publicPeers, ports: [...new Set(settings.internetPorts || [80, 443])].map(port => ({ protocol: 'TCP', port })) }] }));
   const production = env.name === 'production';
   if (env.name === 'preview') policies.push(policy('allow-preview-activator', { policyTypes: ['Ingress'],
     ingress: [{ from: [nsPeer('keda', { 'app.kubernetes.io/component': 'interceptor' })] }],
