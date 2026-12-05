@@ -84,7 +84,7 @@ func WriteTimingTable(w io.Writer, total time.Duration) {
 // SaveTimingTable writes the summary to <dir>/timings.txt and the same data
 // as JSON to <dir>/timings.json (best effort; CI reads the JSON).
 func SaveTimingTable(dir string, total time.Duration) (string, error) {
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	p := filepath.Join(dir, "timings.txt")

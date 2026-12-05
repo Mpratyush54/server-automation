@@ -11,6 +11,7 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/installlog"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/manifests"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/shell"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/state"
@@ -457,12 +458,13 @@ func InstallMonitoring(cfg *config.Config) error {
 		# while the rest of the platform installs. Waiting cost ~2 minutes.
 		# Loki must not claim the default datasource: Grafana refuses to start when
 		# two datasources are marked default (the kube-prometheus datasource already is).
+		mkdir -p -m 700 /var/log/platformctl
 		helm upgrade --install loki %[3]s \
 			--namespace monitoring --create-namespace \
 			--set grafana.enabled=false \
 			--set prometheus.enabled=false \
 			--set loki.isDefault=false \
-			--timeout 10m > /tmp/platformctl-loki.log 2>&1 &
+			--timeout 10m > /var/log/platformctl/loki-install.log 2>&1 &
 		loki_pid=$!
 		helm upgrade --install kube-prometheus %[4]s \
 			--namespace monitoring --create-namespace \
@@ -472,7 +474,7 @@ func InstallMonitoring(cfg *config.Config) error {
 			--set prometheus.prometheusSpec.retention=30d \
 			--timeout 10m
 		rc=$?
-		wait "$loki_pid" || { echo "WARN: loki install failed (non-fatal):"; tail -20 /tmp/platformctl-loki.log; }
+		wait "$loki_pid" || { echo "WARN: loki install failed (non-fatal):"; tail -20 /var/log/platformctl/loki-install.log; }
 		exit $rc
 	`, shellQuote(tmpFile), shellQuote(secretFile), chart("loki-stack"), chart("kube-prometheus-stack")))
 	if err != nil {
@@ -1620,8 +1622,8 @@ func ProvisionComplete(cfg *config.Config) {
 	fmt.Printf("    Portainer: https://portainer.%s/  (Platform SSO; admin fallback in PORTAINER_ADMIN_PASSWORD)\n", cfg.Domain)
 	color.Cyan("\n  Login (password required):")
 	fmt.Printf("    Email:    %s\n", cfg.AdminEmail)
-	fmt.Printf("    Password: %s\n", cfg.AdminPassword)
-	fmt.Printf("    (also stored in /etc/platform/.env as ADMIN_PASSWORD)\n")
+	// Shown on an interactive terminal only; never written to a log.
+	installlog.ShowOnce("Password:", cfg.AdminPassword, "/etc/platform/.env as ADMIN_PASSWORD")
 	color.Cyan("\n  Docs / landing site:")
 	fmt.Printf("    https://cairnpaas.dev\n")
 	color.Cyan("\n  Auto-update:")

@@ -97,7 +97,8 @@ sudo platformctl provision --auto --parallel 2 # gentler on small servers
 sudo platformctl provision --auto --parallel 1 # serial, live output (old behaviour)
 ```
 
-- Per-step logs: `/var/log/platformctl/<step>.log` (the last lines are printed if a step fails)
+- Install log: `/var/log/cairn/provision.log` (also `upgrade.log` and `recover.log`). Only root can read it; credentials are removed.
+- Per-step logs: `/var/log/platformctl/<step>.log` (the last lines are printed if a step fails; only root can read them)
 - Background image pre-pull log: `/var/log/platformctl/prepull.log`
 - Timing summary: printed at the end and saved to `/var/log/platformctl/timings.txt`
 

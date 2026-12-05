@@ -108,15 +108,15 @@ Use this when the old server is gone. You need the backup target settings and ke
      | ssh you@new-server 'sudo install -m 600 /dev/stdin /root/backup-target.env'
    ```
 
-3. Install Cairn and restore in one step. The age key goes over SSH, is held in memory and is never written to the server. The key file from step 2 is deleted as soon as it has been read:
+3. Install Cairn and restore in one step. The age key goes over SSH, is held in memory and is never written to the server. `provision` deletes the key file from step 2 as soon as it has read it, also when the install fails:
 
    ```bash
    cat identity.txt | ssh you@new-server \
-     'sudo -n bash -c "set -a; . /root/backup-target.env; set +a; rm -f /root/backup-target.env
-        exec env DOMAIN=example.com ADMIN_EMAIL=ops@example.com \
+     'sudo -n env DOMAIN=example.com ADMIN_EMAIL=ops@example.com \
         BACKUP_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com BACKUP_S3_BUCKET=cairn-backups \
         BACKUP_S3_REGION=auto BACKUP_S3_PREFIX=server-a \
-        platformctl provision --auto --restore-from external BACKUP_ID"'
+        platformctl provision --auto --backup-credentials-file /root/backup-target.env \
+        --restore-from external BACKUP_ID'
    ```
 
    `external` means the backup target this provision has just set up. The key is checked before the install starts.

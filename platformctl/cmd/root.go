@@ -10,6 +10,7 @@ import (
 
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/components"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/diagnostics"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/redact"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/state"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/versions"
@@ -152,7 +153,10 @@ After recover:
   sudo platformctl update`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		os.Setenv("KUBECONFIG", "/etc/rancher/k3s/k3s.yaml")
-		return components.RecoverAccess(cfg)
+		cfg.RegisterSecrets()
+		sess := startRunLog("recover")
+		defer sess.Close()
+		return redact.Err(components.RecoverAccess(cfg))
 	},
 }
 

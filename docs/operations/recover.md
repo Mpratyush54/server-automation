@@ -32,7 +32,7 @@ sudo platformctl update
 ```
 
 1. `backup` copies `/etc/platform/.env` and the platform Secrets to `/var/lib/platform/backups/<timestamp>/`.
-2. `recover` writes the working passwords to `/etc/platform/.env` and `/etc/platform/credentials/` first, then reconnects the database. It only changes a database password when no saved password still works.
+2. `recover` writes the working passwords to `/etc/platform/.env` and `/etc/platform/credentials/` first, then reconnects the database. It only changes a database password when no saved password still works. It shows the admin password only on an interactive terminal, and keeps its output, without credentials, in `/var/log/cairn/recover.log`.
 3. `update` rolls the Cairn API and portal so they pick up the passwords.
 
 To read the admin password afterwards:
@@ -78,11 +78,13 @@ read -rp 'Access key ID: ' KEY_ID; read -rsp 'Secret access key: ' SECRET; echo
 printf 'BACKUP_S3_ACCESS_KEY=%s\nBACKUP_S3_SECRET_KEY=%s\n' "$KEY_ID" "$SECRET" \
   | ssh you@new-server 'sudo install -m 600 /dev/stdin /root/backup-target.env'
 cat identity.txt | ssh you@new-server \
-  'sudo -n bash -c "set -a; . /root/backup-target.env; set +a; rm -f /root/backup-target.env
-     exec env DOMAIN=example.com ADMIN_EMAIL=ops@example.com \
+  'sudo -n env DOMAIN=example.com ADMIN_EMAIL=ops@example.com \
      BACKUP_S3_BUCKET=cairn-backups BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_PREFIX=server-a \
-     platformctl provision --auto --restore-from external BACKUP_ID"'
+     platformctl provision --auto --backup-credentials-file /root/backup-target.env \
+     --restore-from external BACKUP_ID'
 ```
+
+`provision` deletes `/root/backup-target.env` as soon as it has read the keys, also when the install fails.
 
 Then bring PostgreSQL forward to the last saved change with `sudo platformctl restore --pitr latest --source-server <old archive name> --confirm`. The private key stays on your computer and is passed over SSH. Every step, with the checks to do afterwards, is in [Rebuild everything on a new server](backups.md#rebuild-everything-on-a-new-server).
 
