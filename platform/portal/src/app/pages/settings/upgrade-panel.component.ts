@@ -67,6 +67,17 @@ export function upgradeFailureAdvice(log: string | undefined, to: string): strin
             <button type="button" class="btn btn-primary btn-sm st-fit" [disabled]="busy || confirm.trim() !== info.confirmation" (click)="start()">Upgrade to {{ info.latest.tag }}</button>
           </div>
         </div>
+      } @else if (info.updateAvailable && !running && info.hostOperations?.enabled === false) {
+        <div class="st-row">
+          <div class="st-label">
+            <label>Upgrade on the server</label>
+            <p>Portal actions on the server are off. Run this on the server; it backs up first and rolls back on its own if the new version fails its checks.</p>
+          </div>
+          <div class="st-field">
+            <pre class="st-pre mono" data-testid="upgrade-server-command">{{ info.serverCommand }}</pre>
+            <span class="form-hint">To upgrade from the portal instead, run <code>{{ info.hostOperations.enableCommand }}</code> on the server once.</span>
+          </div>
+        </div>
       } @else if (!info.updateAvailable && info.latest) {
         <p class="st-body st-note">This server runs the latest release.</p>
       }
@@ -157,6 +168,12 @@ export class UpgradePanelComponent implements OnInit, OnDestroy {
       this.confirm = '';
       if (res?.operation?.name) this.follow(res.operation.name);
     } catch (err: any) {
+      if (err?.status === 403 && err.error?.code === 'host_operations_disabled') {
+        // Turned off on the server since this page loaded: show the server command instead.
+        this.toast.error(err.error.error || 'Portal actions on the server are off.');
+        await this.load();
+        return;
+      }
       const cmd = err?.error?.serverCommand ? ` On the server: ${err.error.serverCommand}` : '';
       this.toast.error(`Upgrade did not start: ${errorText(err)}.${cmd}`);
     } finally {

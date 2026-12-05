@@ -8,6 +8,14 @@ This page helps you move your server to a newer Cairn release. Admins can upgrad
 
 When a new release is marked **Latest** on GitHub, admins see **Cairn vX.Y.Z is available. Upgrade →** at the top of the portal.
 
+Upgrading from the portal needs portal actions on the server, which are **off by default**. While they are off, the banner says **How to upgrade →** and **Settings** → **Upgrade** shows the command to run on the server (`sudo platformctl upgrade --to vX.Y.Z`). To upgrade from the portal, run this once on the server (or pass `--enable-portal-host-operations` to `provision`):
+
+```bash
+sudo platformctl host-operations enable
+```
+
+`sudo platformctl host-operations disable` turns it off again. The same switch covers backups from the portal; see [Turn on portal actions](backups.md#turn-on-portal-actions).
+
 1. Open **Settings** → **Upgrade**. It shows the release this server runs and the latest release, with a link to what changed.
 2. Type the version change it asks for, for example `v2.0.6 -> v2.0.7`, and select **Upgrade**. Confirm with your authenticator app.
 3. Follow the log on the page. You can leave; the upgrade keeps running on the server. The portal may stop answering for a minute while the new version starts.

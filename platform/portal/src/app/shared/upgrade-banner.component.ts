@@ -14,6 +14,12 @@ export function upgradeBannerText(info: any, dismissedTag: string | null): strin
   return `Cairn ${info.latest.tag} is available.`;
 }
 
+/** The banner's link: progress, the Upgrade button, or the server command when portal actions are off. */
+export function upgradeBannerLink(info: any): string {
+  if (info?.active?.kind === 'upgrade') return 'Show progress';
+  return info?.hostOperations?.enabled === false ? 'How to upgrade' : 'Upgrade';
+}
+
 /**
  * "New version available → Upgrade" for admins (#7). Shows nothing when the release is unknown
  * (no outbound internet access) or for other roles.
@@ -26,7 +32,7 @@ export function upgradeBannerText(info: any, dismissedTag: string | null): strin
 @if (text) {
   <div class="upgrade-banner" role="status">
     <span>{{ text }}</span>
-    <a routerLink="/settings" [queryParams]="{ tab: 'upgrade' }">{{ upgrading ? 'Show progress' : 'Upgrade' }} →</a>
+    <a routerLink="/settings" [queryParams]="{ tab: 'upgrade' }">{{ link }} →</a>
     @if (!upgrading) { <button type="button" class="btn btn-ghost btn-sm" (click)="dismiss()" aria-label="Hide until the next release">Hide</button> }
   </div>
 }
@@ -40,6 +46,7 @@ export function upgradeBannerText(info: any, dismissedTag: string | null): strin
 export class UpgradeBannerComponent implements OnInit {
   text: string | null = null;
   upgrading = false;
+  link = 'Upgrade';
   private tag: string | null = null;
   private http = inject(HttpClient);
   private auth = inject(AuthService);
@@ -52,6 +59,7 @@ export class UpgradeBannerComponent implements OnInit {
       try { dismissed = localStorage.getItem(DISMISS_KEY); } catch { /* storage unavailable */ }
       this.tag = info?.latest?.tag || null;
       this.upgrading = info?.active?.kind === 'upgrade';
+      this.link = upgradeBannerLink(info);
       this.text = upgradeBannerText(info, dismissed);
     } catch {
       this.text = null;

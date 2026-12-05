@@ -1,4 +1,4 @@
-import { upgradeBannerText } from './upgrade-banner.component';
+import { upgradeBannerLink, upgradeBannerText } from './upgrade-banner.component';
 import { upgradeFailureAdvice } from '../pages/settings/upgrade-panel.component';
 
 describe('upgrade banner', () => {
@@ -16,6 +16,14 @@ describe('upgrade banner', () => {
 
   it('shows a running upgrade even when hidden', () => {
     expect(upgradeBannerText({ active: { kind: 'upgrade', summary: 'Upgrade v2.0.6 to v2.0.7' }, latest: { tag: 'v2.0.7' } }, 'v2.0.7')).toBe('Upgrade v2.0.6 to v2.0.7…');
+  });
+
+  it('links to the server command while portal actions on the server are off', () => {
+    const info = { updateAvailable: true, latest: { tag: 'v2.0.7' }, hostOperations: { enabled: false } };
+    expect(upgradeBannerText(info, null)).toBe('Cairn v2.0.7 is available.');
+    expect(upgradeBannerLink(info)).toBe('How to upgrade');
+    expect(upgradeBannerLink({ ...info, hostOperations: { enabled: true } })).toBe('Upgrade');
+    expect(upgradeBannerLink({ active: { kind: 'upgrade' } })).toBe('Show progress');
   });
 
   it('gives failure advice that matches what the CLI did', () => {

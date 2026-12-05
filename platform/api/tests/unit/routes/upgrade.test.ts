@@ -15,14 +15,18 @@ jest.mock('../../../src/middleware/auth', () => ({
 jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CoreV1Api: 'core', BatchV1Api: 'batch' }));
 jest.mock('../../../src/lib/kube-config', () => ({ loadKubeConfig: jest.fn() }));
 const mockStart = jest.fn();
+const mockEnabled = jest.fn(async (): Promise<boolean> => true);
 jest.mock('../../../src/lib/host-ops', () => {
   const actual = jest.requireActual('../../../src/lib/host-ops');
-  return { ...actual, startHostOp: (...a: any[]) => mockStart(...a), activeHostOp: async () => null, listHostOps: async () => [], readHostOp: async () => null };
+  return {
+    ...actual, startHostOp: (...a: any[]) => mockStart(...a), activeHostOp: async () => null, listHostOps: async () => [], readHostOp: async () => null,
+    hostOperationsEnabled: () => mockEnabled(),
+  };
 });
 
 import router, { parseUpgradeHistory, setUpgradeHistoryReaderForTests } from '../../../src/routes/upgrade';
 import { setReleaseFetcherForTests } from '../../../src/lib/release-check';
-import { HostOpBusyError, validateHostOpArgs } from '../../../src/lib/host-ops';
+import { HostOpBusyError, HostOpDisabledError, validateHostOpArgs } from '../../../src/lib/host-ops';
 
 const app = express();
 app.use(express.json(), router);
@@ -31,6 +35,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUser.role = 'admin';
   mockState.mfa = true;
+  mockEnabled.mockResolvedValue(true);
   process.env.PLATFORM_IMAGE_TAG = '2.0.6';
   setReleaseFetcherForTests(async () => ({ tag_name: 'v2.0.7', name: 'v2.0.7' }));
   setUpgradeHistoryReaderForTests(async () => JSON.stringify([{ From: 'v2.0.5', To: 'v2.0.6', Status: 'succeeded', Started: '2026-12-01T00:00:00Z' }]));
@@ -42,6 +47,7 @@ it('offers the promoted release with the exact confirmation text', async () => {
   const res = await request(app).get('/platform/upgrade');
   expect(res.status).toBe(200);
   expect(res.body).toMatchObject({ current: 'v2.0.6', updateAvailable: true, canUpgrade: true, confirmation: 'v2.0.6 -> v2.0.7', releaseInfo: 'available' });
+  expect(res.body.hostOperations.enabled).toBe(true);
   expect(res.body.history[0]).toMatchObject({ from: 'v2.0.5', to: 'v2.0.6', status: 'succeeded' });
 });
 
@@ -93,6 +99,39 @@ it('allows one upgrade at a time', async () => {
 it('refuses a server without a release version', async () => {
   process.env.PLATFORM_IMAGE_TAG = 'latest';
   expect((await request(app).post('/platform/upgrade').send({ to: 'v2.0.7', confirm: 'latest -> v2.0.7' })).status).toBe(409);
+});
+
+describe('with portal host operations off (the default)', () => {
+  beforeEach(() => { mockEnabled.mockResolvedValue(false); });
+
+  it('still shows the new version, with the server command instead of the button', async () => {
+    const res = await request(app).get('/platform/upgrade');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      updateAvailable: true, canUpgrade: false, serverCommand: 'sudo platformctl upgrade --to v2.0.7',
+      hostOperations: { enabled: false, enableCommand: 'sudo platformctl host-operations enable' },
+    });
+  });
+
+  it('answers 403 host_operations_disabled before step-up, with both commands', async () => {
+    mockState.mfa = false;
+    const res = await request(app).post('/platform/upgrade').send({ to: 'v2.0.7', confirm: 'v2.0.6 -> v2.0.7' });
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({
+      code: 'host_operations_disabled', enableCommand: 'sudo platformctl host-operations enable', serverCommand: 'sudo platformctl upgrade --to v2.0.7',
+    });
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 when turned off between the check and the start', async () => {
+    mockEnabled.mockResolvedValue(true);
+    mockStart.mockRejectedValueOnce(new HostOpDisabledError());
+    const res = await request(app).post('/platform/upgrade').send({ to: 'v2.0.7', confirm: 'v2.0.6 -> v2.0.7' });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('host_operations_disabled');
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
 });
 
 it('parses the platformctl history defensively', () => {

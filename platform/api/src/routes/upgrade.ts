@@ -7,15 +7,22 @@
  *
  * Admin role, a human session, a recent second factor and a typed confirmation of the version
  * change ("v2.0.6 -> v2.0.7"); one host task at a time; every start is audited.
+ *
+ * Portal host operations are off by default (`platformctl host-operations enable` turns them on).
+ * While they are off, the page and banner still show the new version and the server command, and
+ * POST answers 403 host_operations_disabled.
  */
-import { Router, Response } from 'express';
+import { NextFunction, Request, Router, Response } from 'express';
 import * as k8s from '@kubernetes/client-node';
 import {
   AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireHumanJwt, requireRecentMfa,
 } from '../middleware/auth';
 import { loadKubeConfig } from '../lib/kube-config';
 import { isNewer, promotedRelease, stableTag } from '../lib/release-check';
-import { HostOpBusyError, HostOpInvalidError, activeHostOp, listHostOps, readHostOp, startHostOp } from '../lib/host-ops';
+import {
+  HOST_OPS_ENABLE_COMMAND, HostOpBusyError, HostOpDisabledError, HostOpInvalidError, activeHostOp, hostOperationsEnabled,
+  hostOpsDisabledBody, listHostOps, readHostOp, startHostOp,
+} from '../lib/host-ops';
 
 const router = Router();
 
@@ -75,6 +82,7 @@ router.get('/platform/upgrade', ...admin, async (_req, res: Response) => {
   let runs: any[] = [];
   let history: UpgradeRecord[] = [];
   let clusterOk = true;
+  const enabled = await hostOperationsEnabled();
   try {
     [active, runs, history] = await Promise.all([activeHostOp(), listHostOps(['upgrade']), readHistory().then((h) => parseUpgradeHistory(h))]);
   } catch {
@@ -88,7 +96,9 @@ router.get('/platform/upgrade', ...admin, async (_req, res: Response) => {
     updateAvailable: available,
     // No release information: no outbound internet access, or GitHub unreachable.
     releaseInfo: latest ? 'available' : 'unavailable',
-    canUpgrade: available && clusterOk,
+    // Off by default: then the page shows serverCommand instead of the Upgrade button.
+    hostOperations: { enabled, enableCommand: HOST_OPS_ENABLE_COMMAND },
+    canUpgrade: available && clusterOk && enabled,
     confirmation: available ? confirmationText(current!, latest!.tag) : null,
     active,
     runs: runs.slice(0, 10),
@@ -108,7 +118,13 @@ router.get('/platform/upgrade/operations/:name', ...admin, async (req, res) => {
   }
 });
 
-router.post('/platform/upgrade', ...admin, requireHumanJwt, requireRecentMfa(), async (req: AuthenticatedRequest, res: Response) => {
+// Checked before step-up: nobody confirms a second factor for an upgrade that cannot start.
+const requireHostOps = async (req: Request, res: Response, next: NextFunction) => {
+  if (await hostOperationsEnabled()) return next();
+  return res.status(403).json(hostOpsDisabledBody(serverCommand(stableTag(req.body?.to))));
+};
+
+router.post('/platform/upgrade', ...admin, requireHostOps, requireHumanJwt, requireRecentMfa(), async (req: AuthenticatedRequest, res: Response) => {
   const current = currentVersion();
   if (!current) {
     return res.status(409).json({ error: 'This server does not report a release version. Upgrade on the server.', serverCommand: serverCommand(null) });
@@ -136,6 +152,7 @@ router.post('/platform/upgrade', ...admin, requireHumanJwt, requireRecentMfa(), 
     await logAudit({ userId: req.user?.id, action: 'platform.upgrade.start', targetType: 'host-operation', targetId: op.name, metadata: { from: current, to }, ip: req.ip });
     return res.status(202).json({ operation: op, from: current, to });
   } catch (err: any) {
+    if (err instanceof HostOpDisabledError) return res.status(403).json(hostOpsDisabledBody(serverCommand(to)));
     if (err instanceof HostOpBusyError) return res.status(409).json({ error: err.message, code: 'HOST_OPERATION_RUNNING', active: err.active });
     if (err instanceof HostOpInvalidError) return res.status(400).json({ error: err.message });
     return res.status(503).json({ error: 'The upgrade could not be started. Run it on the server.', serverCommand: serverCommand(to) });
