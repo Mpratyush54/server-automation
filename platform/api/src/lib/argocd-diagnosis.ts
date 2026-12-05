@@ -61,13 +61,19 @@ export function argoFailureReasons(app: any): string[] {
     const type = String(c?.type || '');
     if ((/Error$/.test(type) || type === 'SharedResourceWarning') && c?.message) reasons.push(`${type}: ${clipReason(c.message)}`);
   }
+  const resourceMessages = new Set<string>();
   for (const r of status.resources || []) {
     const health = r?.health;
-    if (health?.status === 'Degraded' && health.message) reasons.push(`${resourceName(r)} is degraded: ${clipReason(health.message)}`);
-    else if (health?.status === 'Degraded') reasons.push(`${resourceName(r)} is degraded`);
+    if (health?.status === 'Degraded' && health.message) {
+      resourceMessages.add(clipReason(health.message));
+      reasons.push(`${resourceName(r)} is degraded: ${clipReason(health.message)}`);
+    } else if (health?.status === 'Degraded') reasons.push(`${resourceName(r)} is degraded`);
   }
+  // The app's health message usually repeats the degraded resource's; keep the one naming the resource.
   const health = status.health;
-  if (health?.message && ['Degraded', 'Missing'].includes(health.status)) reasons.push(`Health ${health.status}: ${clipReason(health.message)}`);
+  if (health?.message && ['Degraded', 'Missing'].includes(health.status) && !resourceMessages.has(clipReason(health.message))) {
+    reasons.push(`Health ${health.status}: ${clipReason(health.message)}`);
+  }
   return combineReasons(reasons);
 }
 
