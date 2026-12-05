@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.7 (unreleased)
+## v2.0.7 (2026-12-05)
 
 ### Added
 - **Run a command in an environment.** Each environment card has **Run command** for one-off tasks such as migrations, seeds or clearing a cache. The command runs in a short-lived copy of the app with the same image, variables and secrets, never inside the running pods. You choose a time limit (up to an hour), and every run is kept in a history with who started it, the exit code and the output. It needs the Admin, DevOps or Tech lead role and a recent two-factor confirmation. See [guides/run-command.md](guides/run-command.md).
