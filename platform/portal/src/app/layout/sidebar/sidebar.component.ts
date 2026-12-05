@@ -1,7 +1,8 @@
-import { Component, OnInit, Input, Output, EventEmitter, inject, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, Input, Output, EventEmitter, inject, HostListener } from '@angular/core';
 import { RouterModule } from '@angular/router';
 
 import { AuthService } from '../../services/auth.service';
+import { ApiService } from '../../services/api.service';
 import { ThemeService } from '../../services/theme.service';
 import { CairnMarkComponent } from '../../shared/site/cairn-mark.component';
 
@@ -15,6 +16,8 @@ export interface NavItem {
   href?: string;
   external?: boolean;
   exact?: boolean;
+  /** Show the count of agent requests waiting for a person. */
+  pendingBadge?: boolean;
 }
 
 export interface NavGroup {
@@ -35,6 +38,7 @@ const ICONS: Record<string, string> = {
   users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
   profile: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  agents: 'M12 8V4H8M4 8h16v12H4zM2 14h2M20 14h2M9 13v2M15 13v2',
   docs: 'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z',
 };
 
@@ -45,7 +49,7 @@ const ICONS: Record<string, string> = {
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.css',
 })
-export class SidebarComponent implements OnInit {
+export class SidebarComponent implements OnInit, OnDestroy {
   @Input() isCollapsed = false;
   /** Below md the sidebar renders as an off-canvas drawer. */
   @Input() isMobile = false;
@@ -72,6 +76,10 @@ export class SidebarComponent implements OnInit {
   groups: NavGroup[] = [];
   readonly icons = ICONS;
   readonly theme = inject(ThemeService);
+  private api = inject(ApiService);
+  /** Agent requests (commands and typed actions) waiting for a person; reviewers only. */
+  pendingAgents = 0;
+  private pendingTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private auth: AuthService) {}
 
@@ -84,6 +92,21 @@ export class SidebarComponent implements OnInit {
       this.portainerUrl = `${window.location.protocol}//portainer.${host}/`;
     }
     this.groups = this.buildGroups();
+    if (this.isTechLeadOrDevOps) {
+      this.refreshPending();
+      this.pendingTimer = setInterval(() => this.refreshPending(), 60_000);
+    }
+  }
+
+  ngOnDestroy() {
+    if (this.pendingTimer) clearInterval(this.pendingTimer);
+  }
+
+  refreshPending() {
+    this.api.getAgentPendingCount().subscribe({
+      next: (r: any) => { this.pendingAgents = Number(r?.total) || 0; },
+      error: () => { /* the badge is a hint; ignore failures */ },
+    });
   }
 
   /** Grouped by what people come to do; role checks match the routes' guards. */
@@ -92,6 +115,7 @@ export class SidebarComponent implements OnInit {
       { label: 'Workspace', items: [
         { label: 'Dashboard', icon: 'dashboard', route: '/dashboard', exact: true },
         { label: 'Projects', icon: 'projects', route: '/projects' },
+        { label: 'AI agents (MCP)', icon: 'agents', route: '/ai-agents', pendingBadge: true },
       ] },
       { label: 'Monitor', items: [
         // Fleet health; each project's errors, logs, traces and uptime live in its Monitoring section.

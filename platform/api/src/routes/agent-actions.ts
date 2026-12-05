@@ -313,6 +313,35 @@ router.get(
   },
 );
 
+/** GET /agent/pending-count — numbers for the portal's navigation badge (reviewers only). */
+router.get(
+  '/agent/pending-count',
+  expressAuthenticate,
+  requireHumanJwt,
+  expressRequireRole(REVIEWER_ROLES),
+  async (req: Request, res: Response) => {
+    const authReq = req as AuthenticatedRequest;
+    try {
+      const ds = await getDb();
+      const rows = await ds.getRepository(AgentCommandApproval).find({ where: { status: 'pending' } });
+      const now = Date.now();
+      let commands = 0;
+      let actions = 0;
+      for (const r of rows) {
+        if (r.approvalExpiresAt && new Date(r.approvalExpiresAt).getTime() <= now) continue;
+        if (r.kind === 'action') {
+          if (r.projectId && (await requireProjectAccess(authReq, r.projectId)).ok) actions += 1;
+        } else {
+          commands += 1;
+        }
+      }
+      return res.json({ commands, actions, total: commands + actions });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Failed to count pending requests' });
+    }
+  },
+);
+
 /** GET /agent/actions/:id */
 router.get('/agent/actions/:id', expressAuthenticate, async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;

@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ProjectOverviewComponent } from './project-overview.component';
+import { provideRouter } from '@angular/router';
 
 describe('ProjectOverviewComponent (#185)', () => {
   const project = {
@@ -18,7 +19,7 @@ describe('ProjectOverviewComponent (#185)', () => {
   const members = [{ id: 'm1', userId: 'u1', role: 'owner', user: { name: 'Asha', email: 'asha@example.com' } }];
 
   function render(overrides: Partial<ProjectOverviewComponent> = {}) {
-    TestBed.configureTestingModule({ imports: [ProjectOverviewComponent] });
+    TestBed.configureTestingModule({ imports: [ProjectOverviewComponent], providers: [provideRouter([])] });
     const fixture = TestBed.createComponent(ProjectOverviewComponent);
     Object.assign(fixture.componentInstance, { project, deployments, members, argoStatus: { connected: true, syncStatus: 'Synced', healthStatus: 'Healthy' } }, overrides);
     fixture.detectChanges();

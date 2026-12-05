@@ -1409,6 +1409,61 @@ paths:
       responses:
         '200':
           description: Identity
+  /agent-tokens/mine:
+    get:
+      tags: [AgentTokens]
+      summary: Your own agent tokens, and the permissions your role lets you grant (any signed-in person)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: '{ owner, tokens, scopeOptions, defaultExpiryDays }. Never includes token hashes.'
+    post:
+      tags: [AgentTokens]
+      summary: Create a personal token that acts for you (human JWT; step-up only if you use two-factor sign-in)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                scopes:
+                  type: array
+                  description: Defaults to your role's default scopes. Scopes above your role are refused.
+                  items:
+                    type: string
+                expiresInDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                  default: 90
+      responses:
+        '201':
+          description: Created. Includes the raw token once, createdByUserId and actingFor.
+        '401':
+          $ref: '#/components/responses/StepUpRequired'
+        '403':
+          description: An agent token tried to mint a token, or a scope is above your role (refused lists them)
+  /agent-tokens/mine/{id}:
+    delete:
+      tags: [AgentTokens]
+      summary: Revoke one of your own tokens
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Revoked
+        '404':
+          description: Not one of your tokens
   /agent-tokens:
     get:
       tags: [AgentTokens]
@@ -1671,6 +1726,28 @@ paths:
       responses:
         '200':
           description: AgentAction list
+  /agent/pending-count:
+    get:
+      tags: [AgentActions]
+      summary: Number of live requests waiting for a decision, for the portal badge (human JWT, admin/devops/tech lead)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  commands:
+                    type: integer
+                  actions:
+                    type: integer
+                  total:
+                    type: integer
+        '403':
+          description: Your role does not review agent requests
   /agent/actions/pending:
     get:
       tags: [AgentActions]

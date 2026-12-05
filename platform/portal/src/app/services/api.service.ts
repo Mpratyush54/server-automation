@@ -291,6 +291,13 @@ export class ApiService {
   }
   // Typed agent actions (deploy, rollback, variables, deploy folder, autoscaling) waiting for a person.
   getPendingAgentActions(): Observable<any> { return this.http.get(`${this.base}/agent/actions/pending`); }
+  getAgentPendingCount(): Observable<any> { return this.http.get(`${this.base}/agent/pending-count`); }
+  // Personal agent tokens: every signed-in person manages their own.
+  getMyAgentTokens(): Observable<any> { return this.http.get(`${this.base}/agent-tokens/mine`); }
+  createMyAgentToken(data: { name: string; scopes?: string[]; expiresInDays?: number }): Observable<any> {
+    return this.http.post(`${this.base}/agent-tokens/mine`, data);
+  }
+  revokeMyAgentToken(id: string): Observable<any> { return this.http.delete(`${this.base}/agent-tokens/mine/${id}`); }
   approveAgentAction(id: string): Observable<any> { return this.http.post(`${this.base}/agent/actions/${id}/approve`, {}); }
   rejectAgentAction(id: string, reason?: string): Observable<any> {
     return this.http.post(`${this.base}/agent/actions/${id}/reject`, reason ? { reason } : {});

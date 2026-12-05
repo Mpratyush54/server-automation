@@ -1,6 +1,6 @@
 # What an AI assistant can do
 
-This page lists every tool the Cairn MCP server gives an AI assistant, and which cluster commands it may run. You manage the assistant's token and approve its requests in the portal: open a project, go to **Monitoring**, then **AI agents**.
+This page lists every tool the Cairn MCP server gives an AI assistant, and which cluster commands it may run. You manage the assistant's token and approve its requests in the portal: open **AI agents (MCP)** in the main menu.
 
 Rules the assistant itself must follow: [Rules for AI agents](for-agents.md).
 

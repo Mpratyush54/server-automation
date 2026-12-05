@@ -98,8 +98,8 @@ export const FEATURE_CLIPS: FeatureClip[] = [
     id: 'mcp',
     label: 'AI agents',
     title: 'Let an AI assistant help.',
-    subtitle: 'A person approves risky changes.',
-    copy: 'Paste one connector URL into Claude, ChatGPT, Cursor or VS Code. The assistant reads health, logs and pods; deleting, scaling or reading secrets waits for a person to approve.',
+    subtitle: 'A person approves every change.',
+    copy: 'Paste one connector URL into Claude, ChatGPT, Cursor or VS Code, or create your own token. The assistant reads health, logs and pods, and can ask to deploy, roll back or change settings. Each change waits for a person to approve.',
     guide: { label: 'Connect an AI assistant', path: '/docs/mcp/overview' },
     shows: [
       'Creating an agent token with only the permissions it needs',

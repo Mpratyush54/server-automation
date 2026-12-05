@@ -17,7 +17,7 @@ describe('DashboardComponent', () => {
 
   beforeEach(async () => {
     role = { devops: true, admin: false, users: false };
-    api = jasmine.createSpyObj('ApiService', ['getProjects', 'getBootstrapStatus', 'getPlatformVersion', 'getNodes', 'getBackupStatus', 'getMe', 'getUsers']);
+    api = jasmine.createSpyObj('ApiService', ['getProjects', 'getBootstrapStatus', 'getPlatformVersion', 'getNodes', 'getBackupStatus', 'getMe', 'getUsers', 'getMyAgentTokens']);
     alerting = jasmine.createSpyObj('AlertingApiService', ['allIncidents']);
     await TestBed.configureTestingModule({
       imports: [DashboardComponent],
@@ -45,7 +45,31 @@ describe('DashboardComponent', () => {
     api.getBackupStatus.and.returnValue(of({ items: [{ operation: 'backup', status: { success: true, finishedAt: recent(60) } }] }));
     api.getMe.and.returnValue(of({}));
     api.getUsers.and.returnValue(of([]));
+    api.getMyAgentTokens.and.returnValue(of({ tokens: [] }));
     alerting.allIncidents.and.returnValue(of([]));
+    try { localStorage.removeItem('platform.dashboard.agentCardHidden'); } catch { /* storage unavailable */ }
+  });
+
+  it('suggests connecting an AI agent until you have a token, and can be hidden', async () => {
+    const fixture = TestBed.createComponent(DashboardComponent);
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="dashboard-agent-card"]')).not.toBeNull();
+    (el.querySelector('[data-testid="dashboard-agent-hide"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="dashboard-agent-card"]')).toBeNull();
+    fixture.componentInstance.ngOnDestroy();
+    try { localStorage.removeItem('platform.dashboard.agentCardHidden'); } catch { /* storage unavailable */ }
+  });
+
+  it('does not show the agent card once you have a token', async () => {
+    api.getMyAgentTokens.and.returnValue(of({ tokens: [{ id: 't1', isActive: true }] }));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="dashboard-agent-card"]')).toBeNull();
+    fixture.componentInstance.ngOnDestroy();
   });
 
   async function render() {

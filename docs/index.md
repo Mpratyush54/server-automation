@@ -23,7 +23,7 @@ sudo platformctl provision
 - **Monitoring.** Logs, metrics, traces, error tracking, uptime checks and alerts, in the portal.
 - **Sign-in and roles.** Passwords, two-factor sign-in, GitHub or GitLab sign-in, and roles that limit who can do what.
 - **Backups.** Encrypted backups to S3-compatible storage, and a restore you can test.
-- **AI agents.** Paste your server's `/mcp` address into Claude, ChatGPT, Cursor or VS Code and sign in. Assistants get only the access you approve, and risky commands wait for a person.
+- **AI agents.** Paste your server's `/mcp` address into Claude, ChatGPT, Cursor or VS Code and sign in, or create your own token. Assistants get only the access you approve, and every change waits for a person. See [AI agents (MCP)](mcp/overview.md).
 - **SDKs.** Node.js, Python, React and Angular libraries connect your app to logs, metrics and databases.
 
 ## How it fits together
@@ -53,6 +53,7 @@ For the full picture, see [How Cairn works](architecture/overview.md).
 | Add a database | [Databases](guides/databases.md) |
 | Protect your data | [Backups and restore](operations/backups.md) |
 | See what is happening | [Monitoring and alerts](guides/monitoring.md) |
+| Let an AI assistant help | [Connect an AI assistant](mcp/setup.md) |
 | Run on several servers | [High availability](operations/ha.md) |
 | Fix a broken install | [Recover](operations/recover.md) and [Troubleshooting](troubleshooting/README.md) |
 | Look up a command | [CLI](getting-started/platformctl.md) |

@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterModule } from '@angular/router';
 import {
   ProjectSection, StatusView, currentDeployment, deploymentStatus, sortDeployments, statusClass,
 } from './project-sections';
@@ -14,7 +15,7 @@ interface EnvRow {
 @Component({
   selector: 'app-project-overview',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterModule],
   templateUrl: './project-overview.component.html',
   styleUrl: './project-overview.component.css',
 })
