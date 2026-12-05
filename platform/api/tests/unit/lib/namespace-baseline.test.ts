@@ -225,6 +225,8 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
     // Environment secrets (lib/env-secrets.ts): two named Secrets and the default ServiceAccount.
     { apiGroups: [''], resources: ['secrets'], resourceNames: ['cairn-sdk', 'cairn-registry'], verbs: ['get', 'update', 'delete'] },
     { apiGroups: [''], resources: ['serviceaccounts'], resourceNames: ['default'], verbs: ['get', 'update'] },
+    // Run command: command-run Jobs only (platform-project-jobs admission policy).
+    { apiGroups: ['batch'], resources: ['jobs'], verbs: ['get', 'create', 'delete'] },
   ]);
   const secretReads = baseline.rules.filter((r: any) => r.resources.includes('secrets') && r.verbs.includes('get'));
   expect(secretReads).toEqual([

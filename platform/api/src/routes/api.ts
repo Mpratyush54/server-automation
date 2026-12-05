@@ -36,6 +36,7 @@ import notificationRoutes from './notifications';
 import { loadOpenApiJson, OpenApiUnavailableError } from '../lib/openapi-spec';
 import healthRoutes from './health';
 import buildRoutes from './builds';
+import appCommandRoutes from './app-commands';
 import registryTokenRoutes from './registry-token';
 import operationRoutes from './operations';
 import backupRoutes from './backups';
@@ -66,6 +67,7 @@ router.use('/', projectArgoRoutes);
 router.use('/', deploymentRoutes);
 router.use('/', autoscalingRoutes);
 router.use('/', buildRoutes);
+router.use('/', appCommandRoutes); // Run command: one-off Jobs from the app's image, with history
 router.use('/', releaseRoutes);
 router.use('/', configRoutes);
 router.use('/', secretRoutes);

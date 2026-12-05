@@ -34,7 +34,9 @@ func TestAPIRBACIsDedicatedAndResourceScoped(t *testing.T) {
 		// Project deletion: namespace and Argo CD Application deletes are confined by admission.
 		"name: platform-project-namespace-delete", "operations: [\"DELETE\"]", "name: platform-argocd-application-delete", "['platform', 'platform-sdk']",
 		// Argo CD repository credentials: argocd Secret writes are confined to cairn-repo-* repository Secrets.
-		"name: platform-argocd-repo-secrets", "startsWith('cairn-repo-')", "labels['argocd.argoproj.io/secret-type'] == 'repository'"} {
+		"name: platform-argocd-repo-secrets", "startsWith('cairn-repo-')", "labels['argocd.argoproj.io/secret-type'] == 'repository'",
+		// Run command: Job create/delete is confined to command-run Jobs without a ServiceAccount token.
+		"name: platform-project-jobs", "'cairn.dev/command-run' in variables.target.metadata.labels", "variables.pod.automountServiceAccountToken == false"} {
 		if !strings.Contains(rbac, required) {
 			t.Fatalf("missing scoped permission %s", required)
 		}
@@ -207,6 +209,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`[""]`, `["secrets"]`, "", `["create"]`},
 		{`[""]`, `["secrets"]`, `["cairn-sdk","cairn-registry"]`, `["get", "update", "delete"]`}, // environment secrets (admission-guarded)
 		{`[""]`, `["serviceaccounts"]`, `["default"]`, `["get", "update"]`},                      // cairn-registry imagePullSecrets (admission-guarded)
+		{`["batch"]`, `["jobs"]`, "", `["get", "create", "delete"]`}, // run command (admission-guarded: command-run Jobs only)
 	})
 	if strings.Contains(manifest, "kind: ClusterRoleBinding\nmetadata:\n  name: platform-namespace-baseline") {
 		t.Fatal("platform-namespace-baseline must only be bound per project namespace")

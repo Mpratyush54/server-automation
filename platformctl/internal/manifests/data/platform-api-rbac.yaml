@@ -245,6 +245,54 @@ spec:
   policyName: platform-project-serviceaccounts
   validationActions: [Deny]
 ---
+# Run command (platform/api/src/lib/app-command.ts): RBAC cannot restrict the
+# shape of a created Job, so the baseline "jobs: create, delete" grant is
+# confined here to command-run Jobs: labelled, one unprivileged container, no
+# ServiceAccount token, no host namespaces, only Secret/ConfigMap/scratch
+# volumes, at most an hour, no retries and a cleanup TTL.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-project-jobs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+      - {key: platform.io/project, operator: Exists}
+    resourceRules:
+    - apiGroups: ["batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "DELETE"]
+      resources: ["jobs"]
+  matchConditions:
+  - name: platform-api-only
+    expression: "request.userInfo.username == 'system:serviceaccount:platform:platform-api'"
+  variables:
+  - name: target
+    expression: "request.operation == 'DELETE' ? oldObject : object"
+  - name: pod
+    expression: "variables.target.spec.template.spec"
+  validations:
+  - expression: "has(variables.target.metadata.labels) && 'cairn.dev/command-run' in variables.target.metadata.labels && has(variables.target.spec.template.metadata) && has(variables.target.spec.template.metadata.labels) && 'cairn.dev/command-run' in variables.target.spec.template.metadata.labels"
+    message: "The platform API may only create and delete command-run Jobs in project namespaces"
+  - expression: "has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false && !(has(variables.pod.hostNetwork) && variables.pod.hostNetwork) && !(has(variables.pod.hostPID) && variables.pod.hostPID) && !(has(variables.pod.hostIPC) && variables.pod.hostIPC)"
+    message: "Command-run pods may not mount a ServiceAccount token or use host namespaces"
+  - expression: "size(variables.pod.containers) == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && variables.pod.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == false)"
+    message: "Command-run pods run one unprivileged container"
+  - expression: "!has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.secret) || has(v.configMap) || has(v.emptyDir) || has(v.downwardAPI) || (has(v.projected) && v.projected.sources.all(s, has(s.secret) || has(s.configMap) || has(s.downwardAPI))))"
+    message: "Command-run pods may only mount Secrets, ConfigMaps and scratch volumes"
+  - expression: "has(variables.target.spec.activeDeadlineSeconds) && variables.target.spec.activeDeadlineSeconds <= 3600 && has(variables.target.spec.backoffLimit) && variables.target.spec.backoffLimit == 0 && has(variables.target.spec.ttlSecondsAfterFinished)"
+    message: "Command-run Jobs need a time limit of at most an hour, no retries and a cleanup TTL"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-project-jobs
+spec:
+  policyName: platform-project-jobs
+  validationActions: [Deny]
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -526,3 +574,8 @@ rules:
   resources: ["serviceaccounts"]
   resourceNames: ["default"]
   verbs: ["get", "update"]
+# Run command (lib/app-command.ts): one-off Jobs from the app's image, confined
+# to command-run Jobs by platform-project-jobs. get reads the result back.
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "create", "delete"]
