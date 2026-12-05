@@ -1,4 +1,5 @@
 import { BuildsPanelComponent } from './builds-panel.component';
+import { RunCommandComponent } from './run-command.component';
 import { DatabaseInsightsPanelComponent } from './database-insights-panel.component';
 import { ReleasesPanelComponent } from './releases-panel.component';
 import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
@@ -38,7 +39,7 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
   selector: 'app-project-detail',
   standalone: true,
   imports: [AutoscalingComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
-    ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent],
+    ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
   templateUrl: './project-detail.component.html',
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
 })

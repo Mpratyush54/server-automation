@@ -209,7 +209,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`[""]`, `["secrets"]`, "", `["create"]`},
 		{`[""]`, `["secrets"]`, `["cairn-sdk","cairn-registry"]`, `["get", "update", "delete"]`}, // environment secrets (admission-guarded)
 		{`[""]`, `["serviceaccounts"]`, `["default"]`, `["get", "update"]`},                      // cairn-registry imagePullSecrets (admission-guarded)
-		{`["batch"]`, `["jobs"]`, "", `["get", "create", "delete"]`}, // run command (admission-guarded: command-run Jobs only)
+		{`["batch"]`, `["jobs"]`, "", `["get", "create", "delete"]`},                             // run command (admission-guarded: command-run Jobs only)
 	})
 	if strings.Contains(manifest, "kind: ClusterRoleBinding\nmetadata:\n  name: platform-namespace-baseline") {
 		t.Fatal("platform-namespace-baseline must only be bound per project namespace")

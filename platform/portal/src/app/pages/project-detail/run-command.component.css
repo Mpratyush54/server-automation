@@ -1,0 +1,19 @@
+.rc-form { display: flex; flex-direction: column; gap: 12px; }
+.rc-form .form-group { margin-bottom: 0; }
+.rc-arg { display: inline-block; margin: 0 4px 0 0; padding: 0 4px; border: 1px solid rgb(var(--line)); border-radius: 4px; font-size: 0.75rem; }
+.rc-current { margin-top: 16px; }
+.rt-item { border: 1px solid rgb(var(--line)); border-radius: 6px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.rt-head code { overflow-wrap: anywhere; }
+.rt-problem { color: rgb(var(--down)); }
+.rt-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; }
+.rt-table { width: 100%; margin-top: 16px; font-size: 0.8125rem; }
+.rt-table th { text-align: left; font-weight: 500; color: rgb(var(--fg-2)); }
+.rt-table td, .rt-table th { padding: 6px 8px; vertical-align: top; }
+.rt-message { overflow-wrap: anywhere; min-width: 14rem; }
+.nowrap { white-space: nowrap; }
+.rt-logs {
+  margin: 0; max-height: 28rem; overflow: auto; padding: 12px 16px; border-radius: 6px;
+  border: 1px solid rgb(var(--line)); background: rgb(var(--raised)); font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}

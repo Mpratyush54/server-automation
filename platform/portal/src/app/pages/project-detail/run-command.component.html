@@ -1,0 +1,74 @@
+<details class="advanced rt" (toggle)="toggle($event)">
+  <summary>Run command</summary>
+  @if (open) {
+    <form class="rc-form" (ngSubmit)="run()" aria-label="Run command">
+      <p class="hint">Runs once in a new container from the app's current image, with its variables. Your running app is not touched.</p>
+      <div class="inline-form">
+        <div class="form-group">
+          <label [for]="environmentId + '-rc-workload'">Workload</label>
+          <select [id]="environmentId + '-rc-workload'" name="workload" [ngModel]="workload" (ngModelChange)="selectWorkload($event)" [disabled]="loading || !workloads.length">
+            @for (w of workloads; track w.name) { <option [value]="w.name">{{ w.name }}</option> }
+          </select>
+        </div>
+        <div class="form-group">
+          <label [for]="environmentId + '-rc-container'">Container</label>
+          <select [id]="environmentId + '-rc-container'" name="container" [(ngModel)]="container" [disabled]="loading || !containers.length">
+            @for (c of containers; track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+          </select>
+        </div>
+        <div class="form-group">
+          <label [for]="environmentId + '-rc-timeout'">Time limit (minutes)</label>
+          <input type="number" [id]="environmentId + '-rc-timeout'" name="timeoutMinutes" [(ngModel)]="timeoutMinutes" min="1" max="60" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label [for]="environmentId + '-rc-command'">Command</label>
+        <input type="text" class="mono" [id]="environmentId + '-rc-command'" name="commandLine" [(ngModel)]="commandLine" placeholder="npm run seed" autocomplete="off" spellcheck="false" required>
+        @if (!shell && argv?.length) {
+          <span class="form-hint">Runs as: @for (a of argv; track $index) { <code class="rc-arg">{{ a }}</code> }</span>
+        }
+        @if (argvError) { <span class="form-hint rt-problem">{{ argvError }}</span> }
+        <label class="rt-check"><input type="checkbox" name="shell" [(ngModel)]="shell"> Run in shell (/bin/sh -c), for pipes, &amp;&amp; and $VARIABLES</label>
+      </div>
+      @if (!loading && !workloads.length && !error) { <p class="hint">Deploy this environment first.</p> }
+      @if (error) { <p class="error" role="alert">{{ error }}</p> }
+      <div class="actions">
+        <button type="submit" class="btn btn-primary btn-sm" [disabled]="running || loading || !workload || !container || !commandLine.trim() || !!argvError">{{ running ? 'Starting…' : 'Run' }}</button>
+        <span class="hint">You confirm with your authenticator app.</span>
+      </div>
+    </form>
+
+    @if (current) {
+      <div class="rt-item rc-current">
+        <div class="rt-head">
+          <code class="mono">{{ display(current) }}</code>
+          <span [class]="statusClass(current.status)">{{ statusText(current) }}</span>
+          @if (isActive(current)) { <button type="button" class="btn btn-ghost btn-sm" (click)="cancel()">Stop</button> }
+        </div>
+        @if (current.reason) { <p class="hint">{{ current.reason }}</p> }
+        <pre class="rt-logs" aria-live="polite">{{ current.logs || (isActive(current) ? 'Waiting for output…' : 'No output.') }}</pre>
+        @if (current.truncated) { <p class="hint">Output was cut at 256 KiB.</p> }
+      </div>
+    }
+
+    @if (runs.length) {
+      <div class="table-scroll">
+        <table class="rt-table">
+          <caption class="sr-only">Command history</caption>
+          <thead><tr><th>Command</th><th>Result</th><th>By</th><th>When</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            @for (r of runs; track r.id) {
+              <tr>
+                <td class="mono rt-message">{{ display(r) }}<span class="cell-sub">{{ r.workload }}/{{ r.container }}</span></td>
+                <td><span [class]="statusClass(r.status)">{{ statusText(r) }}</span></td>
+                <td>{{ r.userEmail || '–' }}</td>
+                <td class="nowrap">{{ r.createdAt ? (r.createdAt | date: 'short') : '' }}</td>
+                <td><button type="button" class="btn btn-ghost btn-sm" (click)="show(r)">Output</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</details>

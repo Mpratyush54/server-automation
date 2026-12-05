@@ -42,6 +42,22 @@ export class ApiService {
   deploy(data: any): Observable<any> { return this.http.post(`${this.base}/deploy`, data); }
   rollback(data: any): Observable<any> { return this.http.post(`${this.base}/rollback`, { reason: 'Manual rollback from deployment view', ...data }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); }
   restartDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/restart`, {}); }
+  // Run command: one-off commands in an app's container, with history
+  getCommandTargets(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/targets`);
+  }
+  getCommandRuns(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands`);
+  }
+  getCommandRun(projectId: string, environmentId: string, runId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}`);
+  }
+  runCommand(projectId: string, environmentId: string, body: any): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands`, body);
+  }
+  cancelCommandRun(projectId: string, environmentId: string, runId: string): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}/cancel`, {});
+  }
   getProjectDeployments(projectId: string): Observable<any> { return this.http.get(`${this.base}/deployments/${projectId}`); }
   getDeployment(id: string): Observable<any> { return this.http.get(`${this.base}/deployments/${id}`); }
   terminateDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/terminate`, {}); }
