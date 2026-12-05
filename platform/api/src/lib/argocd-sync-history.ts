@@ -211,10 +211,10 @@ export async function recordArgoSyncs(store: SyncHistoryStore = typeormStore(), 
   const apps = await store.listApps();
   if (!apps.length) return 0;
   const envs = await store.environmentsByNamespace([...new Set(apps.map((a) => a?.metadata?.name).filter(Boolean))]);
-  const byNamespace = new Map(envs.map((e) => [e.namespace, e]));
+  const byNamespace: Record<string, EnvironmentRef> = Object.fromEntries(envs.map((e) => [e.namespace, e]));
   let recorded = 0;
   for (const app of apps) {
-    const env = byNamespace.get(app?.metadata?.name);
+    const env = byNamespace[String(app?.metadata?.name)];
     if (!env) continue;
     const events = syncEventsFromApp(app)
       .filter((e) => now - new Date(e.startedAt).getTime() <= RECORD_WINDOW_MS)

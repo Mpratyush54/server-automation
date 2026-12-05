@@ -1,4 +1,3 @@
-import * as k8s from '@kubernetes/client-node';
 import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { Project } from '../entities/Project';
@@ -95,6 +94,7 @@ function defaultDeps(): HostConflictDeps {
         .getRawMany();
     },
     async listIngresses(namespace: string) {
+      const k8s = await import('@kubernetes/client-node');
       const kc = new k8s.KubeConfig();
       loadKubeConfig(kc);
       const res: any = await kc.makeApiClient(k8s.NetworkingV1Api).listNamespacedIngress({ namespace });
@@ -142,14 +142,14 @@ export async function findHostConflicts(
   }
 
   if (opts.cluster !== false) {
-    const byNamespace = new Map<string, EnvironmentRow>();
-    for (const row of rows) if (row.namespace && !isSelf(row) && !byNamespace.has(row.namespace)) byNamespace.set(row.namespace, row);
-    const namespaces = [...byNamespace.keys()];
+    const byNamespace: Record<string, EnvironmentRow> = {};
+    for (const row of rows) if (row.namespace && !isSelf(row) && !byNamespace[row.namespace]) byNamespace[row.namespace] = row;
+    const namespaces = Object.keys(byNamespace);
     for (let i = 0; i < namespaces.length; i += CLUSTER_CONCURRENCY) {
       const batch = namespaces.slice(i, i + CLUSTER_CONCURRENCY);
       const lists = await Promise.all(batch.map((ns) => withTimeout(deps.listIngresses(ns), CLUSTER_READ_MS, [] as any[])));
       batch.forEach((namespace, idx) => {
-        const row = byNamespace.get(namespace)!;
+        const row = byNamespace[namespace];
         for (const ingress of lists[idx] || []) {
           for (const host of ingressHosts(ingress)) {
             if (!hosts.includes(host)) continue;
