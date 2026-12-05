@@ -80,6 +80,32 @@ await redis.del(key: string): Promise<void>
 
 Deletes `key`.
 
+### `client`
+
+```typescript
+redis.client: Redis | null
+```
+
+The underlying ioredis client (`null` before `connect()`), for commands the manager does not wrap.
+
+### Pub/sub channels
+
+Cairn's per-project Redis user may only use keys **and channels** that start with the project
+prefix (`plat:<project>:<env>:`). ioredis' `keyPrefix` covers keys but not channels, so the SDK
+adds the prefix to channel names and patterns for `publish`, `subscribe`, `unsubscribe`,
+`psubscribe`, `punsubscribe`, `spublish`, `ssubscribe` and `sunsubscribe`, and removes it again
+from received `message`, `pmessage` and `smessage` events. Use your own channel names. A name that
+already starts with the prefix is not prefixed twice. Clients from `client.duplicate()` (use one
+for subscribing) behave the same way.
+
+```typescript
+const pub = client.db.redis!.client!;
+const sub = pub.duplicate();
+await sub.subscribe('orders');
+sub.on('message', (channel, msg) => console.log(channel, msg)); // channel === 'orders'
+await pub.publish('orders', 'created:42');
+```
+
 ### `disconnect()`
 
 ```typescript
@@ -97,6 +123,7 @@ Closes the Redis connection via `client.quit()`.
 | `redis.isConnected` | `boolean` | Whether the client is connected |
 | `redis.health` | `{ connected, mode }` | Health-check summary |
 | `redis.mode` | `'sentinel' \| 'standalone'` | How the master is found |
+| `redis.client` | `Redis \| null` | The ioredis client, with channel prefixing |
 
 ---
 

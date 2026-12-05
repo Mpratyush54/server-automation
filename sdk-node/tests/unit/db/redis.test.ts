@@ -18,6 +18,12 @@ jest.mock('ioredis', () => {
     });
     disconnect = jest.fn();
     quit = jest.fn(async () => 'OK');
+    // Commands the project ACL user may not run (-@admin -@dangerous).
+    info = jest.fn(async () => { throw new Error("NOPERM User has no permissions to run the 'info' command"); });
+    role = jest.fn(async () => { throw new Error("NOPERM User has no permissions to run the 'role' command"); });
+    get = jest.fn(async () => null);
+    call = jest.fn(async () => null);
+    sendCommand = jest.fn();
   }
   return { __esModule: true, default: MockRedis };
 });
@@ -94,6 +100,42 @@ describe('RedisManager', () => {
       delete process.env.PLATFORM_REDIS_SENTINEL_USERNAME;
       delete process.env.PLATFORM_REDIS_SENTINEL_PASSWORD;
     }
+  });
+
+  it('disables the INFO ready check so the restricted ACL user never sends INFO (standalone)', async () => {
+    mockConnectOk = true;
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const m = new RedisManager({ host: 'redis', username: 'plat_a_b', password: 'pw', keyPrefix: 'plat:a:b:' });
+    await m.connect();
+    await m.get('k');
+    const client = mockInstances[0];
+    expect(client.opts.enableReadyCheck).toBe(false);
+    expect(client.info).not.toHaveBeenCalled();
+    expect(client.role).not.toHaveBeenCalled();
+    const sent = [...client.call.mock.calls, ...client.sendCommand.mock.calls]
+      .map((c: any[]) => String(c[0]?.name ?? c[0]).toLowerCase());
+    expect(sent).not.toContain('info');
+    expect(sent).not.toContain('role');
+    await m.disconnect();
+    logSpy.mockRestore();
+  });
+
+  it('disables the INFO ready check in Sentinel mode too', async () => {
+    mockConnectOk = true;
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const m = new RedisManager({
+      username: 'plat_a_b', password: 'pw', keyPrefix: 'plat:a:b:',
+      sentinels: [{ host: 's0', port: 26379 }], masterName: 'mymaster',
+      sentinelUsername: 'plat-sentinel', sentinelPassword: 'sent-pw',
+    });
+    await m.connect();
+    const client = mockInstances[0];
+    expect(m.mode).toBe('sentinel');
+    expect(client.opts.enableReadyCheck).toBe(false);
+    expect(client.info).not.toHaveBeenCalled();
+    expect(client.role).not.toHaveBeenCalled();
+    await m.disconnect();
+    logSpy.mockRestore();
   });
 
   it('attaches an error listener so connection failures are not unhandled error events', async () => {
