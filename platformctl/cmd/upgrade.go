@@ -620,8 +620,11 @@ func headroomError(diskKiB, ramKiB int64) error {
 func healthyPods(raw []byte) error {
 	var list struct {
 		Items []struct {
-			Metadata struct{ Name string }
-			Status   struct {
+			Metadata struct {
+				Name            string
+				OwnerReferences []struct{ Kind string } `json:"ownerReferences"`
+			}
+			Status struct {
 				Phase      string
 				Conditions []struct{ Type, Status string }
 			}
@@ -632,6 +635,12 @@ func healthyPods(raw []byte) error {
 	}
 	for _, p := range list.Items {
 		if p.Status.Phase == "Succeeded" {
+			continue
+		}
+		// A finished, failed Job pod (a nightly backup, or a backup or upgrade
+		// started from the portal) is history, not an unhealthy service; it
+		// would otherwise block every retry of a failed upgrade.
+		if p.Status.Phase == "Failed" && len(p.Metadata.OwnerReferences) > 0 && p.Metadata.OwnerReferences[0].Kind == "Job" {
 			continue
 		}
 		ready := false

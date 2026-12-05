@@ -207,6 +207,9 @@ func runProvision() error {
 	if err := resolveBackupTarget(cfg); err != nil {
 		return err
 	}
+	if err := offerNightlyBackups(cfg); err != nil {
+		return err
+	}
 	cfg.PostgresEngine = components.ResolvePostgresEngine(cfg)
 
 	cfg.GenerateSecrets()

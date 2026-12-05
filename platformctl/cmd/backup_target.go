@@ -3,14 +3,13 @@ package cmd
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"filippo.io/age"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -31,13 +30,38 @@ var (
 	backupRegionFlag    string
 	backupPrefixFlag    string
 	backupRecipientFlag string
+	// backupGenerateKeyFlag: provision makes the age key and prints the
+	// private half once at the end (also offered interactively).
+	backupGenerateKeyFlag bool
+	backupAtFlag          string
 )
 
 // Replaceable in tests.
 var (
 	probeBackupTarget = components.ProbeBackupTarget
 	promptBackup      = func(c *config.Config) { c.PromptBackupTarget() }
+	promptNightly     = config.PromptNightlyBackups
 )
+
+// offerNightlyBackups asks, on an interactive fresh setup without a key, whether
+// provision should turn on encrypted nightly archives (#6). Non-interactive
+// installs use --backup-generate-key or --backup-recipient instead.
+func offerNightlyBackups(c *config.Config) error {
+	if !c.NonInteractive && c.Backup.AgeRecipient == "" && !backupGenerateKeyFlag {
+		if _, err := os.Stat(backupConfigPath); os.IsNotExist(err) {
+			yes := true
+			promptNightly(&yes, &backupAtFlag)
+			backupGenerateKeyFlag = yes
+		}
+	}
+	if backupGenerateKeyFlag && c.Backup.AgeRecipient != "" {
+		return fmt.Errorf("choose one: --backup-generate-key or --backup-recipient")
+	}
+	if _, err := backup.ScheduleCron(backupAtFlag); err != nil {
+		return fmt.Errorf("--backup-at: %w", err)
+	}
+	return nil
+}
 
 func applyBackupFlags(c *config.Config) {
 	b := &c.Backup
@@ -167,14 +191,23 @@ func finishBackupSetup(w io.Writer, c *config.Config) {
 	if _, err := os.Stat(backupConfigPath); err == nil {
 		return
 	}
-	if c.Backup.AgeRecipient == "" {
+	recipient, private := c.Backup.AgeRecipient, ""
+	if recipient == "" && backupGenerateKeyFlag {
+		key, err := age.GenerateX25519Identity()
+		if err != nil {
+			color.Yellow("  ⚠ encrypted backups not configured: %v", err)
+			return
+		}
+		recipient, private = key.Recipient().String(), key.String()
+	}
+	if recipient == "" {
 		fmt.Fprintln(w, "\n  Encrypted nightly backups (MongoDB, Redis, files, settings and passwords) are not set up yet.")
-		fmt.Fprintln(w, "  Make a key pair on your own computer (age-keygen), then on this server:")
+		fmt.Fprintln(w, "  Turn them on in the portal (Settings → Backups), or make a key pair on your own computer (age-keygen), then on this server:")
 		fmt.Fprintln(w, "    sudo platformctl backup init --recipient age1...")
 		fmt.Fprintln(w, "    sudo platformctl backup schedule")
 		return
 	}
-	bc := backup.Config{Target: defaultArchiveTarget(c), Recipient: c.Backup.AgeRecipient, Retention: backup.Retention{Daily: 7, Weekly: 4, Monthly: 12},
+	bc := backup.Config{Target: defaultArchiveTarget(c), Recipient: recipient, Retention: backup.Retention{Daily: 7, Weekly: 4, Monthly: 12},
 		Components: []string{"config", "postgres", "mongo", "redis", "minio", "k3s"}}
 	bc.Components = objectBackupComponents(c, bc.Components)
 	if err := writeBackupConfig(bc); err != nil {
@@ -182,9 +215,23 @@ func finishBackupSetup(w io.Writer, c *config.Config) {
 		return
 	}
 	color.Green("  ✓ Encrypted backups configured (%s)", backupConfigPath)
-	if err := installSchedule(bc); err != nil {
+	at := backupAtFlag
+	if err := installSchedule(bc, at); err != nil {
 		color.Yellow("  ⚠ nightly backup schedule not installed: %v (run: sudo platformctl backup schedule)", err)
+		at = ""
 	}
+	publishBackupSettings(w, bc, at)
+	if private != "" {
+		printGeneratedIdentity(w, private)
+	}
+}
+
+// printGeneratedIdentity shows a key made by provision, once. It is not
+// saved anywhere on the server.
+func printGeneratedIdentity(w io.Writer, private string) {
+	fmt.Fprintln(w, "\n  ■ Your backup key. Save it OFF this server now, for example in a password manager.")
+	fmt.Fprintln(w, "    It is shown only this once and is not stored here. Without it, nobody can restore the archives.")
+	fmt.Fprintln(w, "\n"+private+"\n")
 }
 
 func writeBackupConfig(c backup.Config) error {
@@ -194,22 +241,7 @@ func writeBackupConfig(c backup.Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(backupConfigPath), 0700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(backupConfigPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if ce := f.Close(); err == nil {
-		err = ce
-	}
-	return err
+	return saveBackupConfigFile(backupConfigPath, c, false)
 }
 
 // readCredentials gets the access key and secret: environment first, then two
@@ -258,6 +290,8 @@ func init() {
 	provisionCmd.Flags().StringVar(&backupRegionFlag, "backup-region", "", "backup target region (env BACKUP_S3_REGION, default us-east-1)")
 	provisionCmd.Flags().StringVar(&backupPrefixFlag, "backup-prefix", "", "folder inside the bucket (env BACKUP_S3_PREFIX)")
 	provisionCmd.Flags().StringVar(&backupRecipientFlag, "backup-recipient", "", "age public key for encrypted nightly archives (env BACKUP_AGE_RECIPIENT)")
+	provisionCmd.Flags().BoolVar(&backupGenerateKeyFlag, "backup-generate-key", false, "turn on encrypted nightly archives with a key made now; the private key is printed once at the end and not stored")
+	provisionCmd.Flags().StringVar(&backupAtFlag, "backup-at", backup.DefaultScheduleAt, "time of the nightly encrypted backup, HH:MM in UTC")
 
 	targetCmd := &cobra.Command{Use: "target", Short: "Show, change or test the off-site backup target"}
 	var setLocal, credsStdin bool
