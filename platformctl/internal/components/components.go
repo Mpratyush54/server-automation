@@ -1029,6 +1029,11 @@ spec:
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
+        # The release this API runs: Settings > Upgrade and the upgrade banner
+        # compare it with the latest release. A new value rolls the pods.
+        env:
+        - name: PLATFORM_IMAGE_TAG
+          value: %[10]s
         # Config and keys come from Secrets only (no node mounts): the pod can
         # be rescheduled to any node. platform-credentials wins on duplicates.
         envFrom:
@@ -1158,6 +1163,7 @@ kubectl wait --for=condition=Available deployment/platform-portal -n platform --
 `, strconv.Quote(apiImg), strconv.Quote(portalImg), apiReplicas(cfg), apiPDBScript(apiReplicas(cfg)),
 		apiAffinityYAML(cfg), portalReplicas(cfg), spreadAffinityYAML(cfg, "platform-portal"),
 		rolloutStrategyYAML(apiReplicas(cfg)), rolloutStrategyYAML(portalReplicas(cfg)),
+		strconv.Quote(cfg.ImageTag),
 	))
 	if err != nil {
 		return err
