@@ -147,7 +147,7 @@ func TestShowOnceTerminalOnly(t *testing.T) {
 		t.Fatalf("terminal must show the value once:\n%s", read(t, termPath))
 	}
 	log := read(t, logPath)
-	if strings.Contains(log, "Initial-Admin-Pass-9") || !strings.Contains(log, "stored in /etc/platform/.env") {
+	if strings.Contains(log, "Initial-Admin-Pass-9") || !strings.Contains(log, "Password shown on the terminal only; stored in /etc/platform/.env") {
 		t.Fatalf("log must not hold the value:\n%s", log)
 	}
 }
@@ -157,9 +157,12 @@ func TestShowOnceNotATerminal(t *testing.T) {
 	s, termPath, logPath := startCaptured(t, false)
 	ShowOnce("Password:", "Initial-Admin-Pass-9", "/etc/platform/.env")
 	s.Close()
+	if got := read(t, termPath); !strings.Contains(got, "Password not shown (output is not a terminal); stored in /etc/platform/.env") {
+		t.Fatalf("piped output must say where the value is stored:\n%s", got)
+	}
 	for _, p := range []string{termPath, logPath} {
 		got := read(t, p)
-		if strings.Contains(got, "Initial-Admin-Pass-9") || !strings.Contains(got, "/etc/platform/.env") {
+		if strings.Contains(got, "Initial-Admin-Pass-9") || !strings.Contains(got, "/etc/platform/.env") || strings.Contains(got, "[redacted]") {
 			t.Fatalf("%s:\n%s", p, got)
 		}
 	}

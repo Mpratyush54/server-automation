@@ -273,8 +273,11 @@ func (s *Session) handle(l, nl string, out *os.File, sc *redact.Scrubber) {
 // Elsewhere it says where the value is stored.
 func ShowOnce(label, value, storedAt string) {
 	shown := fmt.Sprintf("    %s %s", label, value)
-	hidden := fmt.Sprintf("    %s not shown (output is not a terminal); stored in %s", label, storedAt)
-	logged := fmt.Sprintf("    %s shown on the terminal only; stored in %s", label, storedAt)
+	// No "Label:" in the notices: the redactor reads "Password: <word>" as a
+	// credential and would replace the next word ("Password: [redacted] shown").
+	name := strings.TrimSuffix(strings.TrimSpace(label), ":")
+	hidden := fmt.Sprintf("    %s not shown (output is not a terminal); stored in %s", name, storedAt)
+	logged := fmt.Sprintf("    %s shown on the terminal only; stored in %s", name, storedAt)
 	activeMu.Lock()
 	s := active
 	activeMu.Unlock()
