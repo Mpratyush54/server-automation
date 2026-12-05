@@ -76,7 +76,7 @@ Policies deny all traffic in and out by default, then allow:
 - DNS on TCP and UDP port 53 to kube-dns in `kube-system`.
 - The shared `postgresql` (5432), `mongodb` (27017) and `redis` (6379, plus 26379 for Sentinel on the high-availability profile) pods in `databases`, selected by chart instance and name labels. An operator can limit the database types per environment.
 - `platform-api` in `platform` on TCP 3000, and the Alloy collector in `monitoring` on TCP 4317/4318. Change the selector and ports if you use other collectors.
-- Public IPv4 on TCP 80/443 by default, configurable or off per project and environment. Private (RFC 1918), loopback, link-local, CGNAT, multicast and reserved ranges are excluded. Public IPv6 is denied. Clusters that use public ranges for pods, services or nodes must add them to `privateNetworks` before allowing public egress. No open UDP or other-port internet access is granted.
+- Public IPv4 on TCP 80/443 by default, configurable or off per project and environment. Private (RFC 1918), loopback, link-local, CGNAT, multicast and reserved ranges are excluded. Public IPv6 is denied. Clusters that use public ranges for pods, services or nodes must add them to `privateNetworks` before allowing public egress. Other TCP ports open only when an administrator lists them in `internetPorts` (see Administrator settings). UDP to the internet is never granted.
 
 **Shared databases.** All projects reach the same database endpoint. Network policy cannot tell logical databases or users apart behind it. The boundary there is each project's database user and permissions, including Redis key prefixes. Test cross-project denial with project credentials, separately from the network tests. Network policy does not replace database authorization.
 
@@ -98,11 +98,20 @@ Mount a JSON file you own into the API (a ConfigMap is enough) and set `NAMESPAC
         "databases": ["postgres"],
         "quota": { "pods": "12", "requests.storage": "10Gi" }
       },
-      "preview": { "internetCidrs": ["8.8.8.0/24"] }
+      "preview": { "internetCidrs": ["8.8.8.0/24"] },
+      "staging": { "internetPorts": [80, 443, 587, 5432] }
     }
   }
 }
 ```
+
+**Outbound ports.** By default apps reach public addresses on TCP 80 and 443 only, so SMTP submission (587), an external database (5432, 3306, 27017) or any other port is blocked. `internetPorts` replaces that list for the projects and environments it is set on: list every port the app needs, including 80 and 443 if it still needs them. To open SMTP for all projects, put it in `defaults`:
+
+```json
+{ "defaults": { "internetPorts": [80, 443, 587] } }
+```
+
+A value under `projects.PROJECT_UUID.ENVIRONMENT` replaces the default for that environment (it is not merged with it). Ports are TCP only and must be 1–65535. They apply only to public destinations: private ranges stay blocked whatever the port. Reconcile existing namespaces (or redeploy) after a change.
 
 `internetCidrs` are IPv4 ranges, never DNS names. Private ranges cannot be allowed this way. An empty list blocks public egress. The service-type quota rules cannot be overridden. Future plan or usage limits, and build workloads, should use this same settings file rather than bypass the baseline.
 

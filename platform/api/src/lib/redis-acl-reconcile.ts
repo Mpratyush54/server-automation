@@ -77,14 +77,31 @@ export async function storedRedisUsers(): Promise<StoredRedisUser[]> {
       continue; // undecryptable: leave the user to the next /sdk/db-credentials call
     }
   }
-  const out: StoredRedisUser[] = [];
-  for (const [id, v] of Object.entries(byEnv)) {
+  return mergeStoredRedisUsers(Object.entries(byEnv).map(([id, values]) => {
     const [projectId, environment] = id.split('\u0000');
-    if (v.REDIS_USERNAME?.startsWith('plat_') && v.REDIS_PASSWORD && v.REDIS_KEY_PREFIX) {
-      out.push({ projectId, environment, username: v.REDIS_USERNAME, password: v.REDIS_PASSWORD, keyPrefix: v.REDIS_KEY_PREFIX });
-    }
+    return { projectId, environment, values };
+  }));
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One entry per project ACL user. Secrets saved by earlier releases under the environment NAME
+ * can coexist with the current rows under the environment id (project-db-ensure moves a row to
+ * the id only when it rewrites that key). Both name the same ACL user, and the id-keyed row holds
+ * the password the API last set, the one /sdk/db-credentials hands out. Restoring the user from
+ * the stale name-keyed row (whichever the database returned last) made apps fail to authenticate
+ * after a Redis restart; the id-keyed row now always wins, as it does in project-db-ensure.
+ */
+export function mergeStoredRedisUsers(groups: Array<{ projectId: string; environment: string; values: Record<string, string> }>): StoredRedisUser[] {
+  const ordered = [...groups].sort((a, b) => Number(UUID.test(a.environment)) - Number(UUID.test(b.environment)));
+  // A plain object per call (no Map: see tests/unit/no-in-memory-state.test.ts).
+  const byUser: Record<string, StoredRedisUser> = {};
+  for (const { projectId, environment, values: v } of ordered) {
+    if (!(v.REDIS_USERNAME?.startsWith('plat_') && v.REDIS_PASSWORD && v.REDIS_KEY_PREFIX)) continue;
+    byUser[`${projectId}\u0000${v.REDIS_USERNAME}`] = { projectId, environment, username: v.REDIS_USERNAME, password: v.REDIS_PASSWORD, keyPrefix: v.REDIS_KEY_PREFIX };
   }
-  return out;
+  return Object.values(byUser);
 }
 
 async function reconcileOnAdmin(

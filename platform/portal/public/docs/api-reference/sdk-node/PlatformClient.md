@@ -62,9 +62,9 @@ await client.init(options: PlatformOptions): Promise<void>
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `projectName` | `string` | — | **Required.** Your Cairn project name |
-| `platformUrl` | `string` | — | **Required.** Cairn API base URL (e.g. `https://platform.example.com`) |
+| `platformUrl` | `string` | `process.env.PLATFORM_URL` | Cairn API base URL (e.g. `https://platform.example.com`) |
 | `sdkToken` | `string?` | `process.env.PLATFORM_SDK_TOKEN` | Bearer token for API authentication |
-| `environmentName` | `string` | `'development'` | Deployment environment label |
+| `environmentName` | `string` | `PLATFORM_ENVIRONMENT`, else `ENVIRONMENT_NAME`, else `'development'` | Environment; selects that environment's databases |
 | `version` | `string` | `'1.0.0'` | Application version |
 | `branch` | `string` | `'main'` | Git branch name |
 | `commitSha` | `string?` | — | Git commit SHA |

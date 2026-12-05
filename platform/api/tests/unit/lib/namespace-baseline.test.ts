@@ -50,6 +50,12 @@ it('excludes private destinations from public HTTP/HTTPS and revokes internet eg
   expect(policy('allow-internet', { internetEgress: false }).spec.egress).toEqual([]);
   expect(policy('allow-internet', { internetCidrs: [] }).spec.egress).toEqual([]);
   expect(policy('allow-internet', { internetCidrs: ['8.8.8.0/24'] }).spec.egress[0].to).toEqual([{ ipBlock: { cidr: '8.8.8.0/24' } }]);
+  // Operators can open more outbound TCP ports (SMTP submission, an external database).
+  expect(policy('allow-internet', { internetPorts: [80, 443, 587, 5432] }).spec.egress[0].ports).toEqual([80, 443, 587, 5432].map(port => ({ protocol: 'TCP', port })));
+  expect(policy('allow-internet', { internetPorts: [443, 443] }).spec.egress[0].ports).toEqual([{ protocol: 'TCP', port: 443 }]);
+  for (const internetPorts of [[], [0], [70000], [1.5], ['587']] as any[]) {
+    expect(() => namespaceBaselineManifests('project-a', { name: 'production', namespace: 'project-a-production' }, { internetPorts })).toThrow(/internetPorts/);
+  }
   for (const cidr of ['10.0.0.0/8', '192.168.1.0/24', '::/0', '8.8.8.1/24', '300.0.0.0/8']) expect(() => manifests({ internetCidrs: [cidr] })).toThrow();
 });
 it('has conservative environment quotas, operator overrides, fixed service restrictions and defaults', () => {

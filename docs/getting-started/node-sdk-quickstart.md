@@ -88,13 +88,16 @@ await platform.init({
 
 A mismatched SDK git origin returns **409**.
 
+**Which Service gets the domain.** A deploy through Argo CD routes the environment's domain to a Service in your manifests: the one labelled `platform.io/ingress: "true"`, else one named after the project, else the only Service in the namespace. The Ingress uses that Service's port named `http`, or its first port. If no Service qualifies after the sync, the deploy fails and names the Service it expected.
+
 ## Options cheat sheet
 
 | Option | Description |
 |--------|-------------|
-| `projectName` / `platformUrl` | Required |
+| `projectName` | Required |
+| `platformUrl` | Or `PLATFORM_URL` |
 | `sdkToken` | Or `PLATFORM_SDK_TOKEN` |
-| `environmentName` | Default `development` |
+| `environmentName` | Or `PLATFORM_ENVIRONMENT`; default `development` |
 | `databases` | `postgres` · `mongo` · `redis` |
 | `repositoryUrl` / `gitPath` / `gitRevision` | GitOps |
 | `domain` / `serviceName` / `servicePort` | Ingress |

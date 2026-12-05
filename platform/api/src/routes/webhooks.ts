@@ -7,7 +7,8 @@ import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { triggerPipeline } from '../lib/gitlab';
 import { postComment, formatPreviewComment, extractTaskId } from '../lib/clickup';
 import { generatePreviewUrl } from '../lib/preview';
-import { deployK8sPreview, terminateK8sPreview, previewResourceName } from '../lib/k8s';
+import { terminateK8sPreview } from '../lib/k8s';
+import { deployPreviewPush, PreviewPushResult } from '../lib/preview-push';
 import { githubWebhookSecrets, handleInstallationWebhook, verifyHubSignature } from '../lib/github-app';
 import { gitlabWebhookSecrets, verifyGitlabTokenAgainst } from '../lib/gitlab-app';
 import { claimWebhookDelivery, releaseWebhookDelivery, webhookDeliveryId, WebhookProvider } from '../lib/webhook-dedupe';
@@ -68,6 +69,13 @@ async function ignoredMainPush(project: Project, provider: string, branch: strin
   return { success: true, deployed: false, message: `Push received, not deployed: ${reason}` };
 }
 
+/** ClickUp comment with the preview URL, only for a preview that was actually deployed. */
+async function commentPreview(project: Project, branch: string, commit: string, preview: PreviewPushResult): Promise<void> {
+  const taskId = extractTaskId(branch);
+  if (!taskId || !preview.deployed || !preview.previewUrl) return;
+  await postComment(taskId, await formatPreviewComment({ project: project.name, branch, url: preview.previewUrl, commit }));
+}
+
 const router = Router();
 
 router.post('/webhooks/github', async (req: Request, res: Response) => {
@@ -95,7 +103,6 @@ router.post('/webhooks/github', async (req: Request, res: Response) => {
     if (event === 'push') {
       const branch = (payload.ref || '').replace('refs/heads/', '');
       const repoUrl = payload.repository?.clone_url || '';
-      const ds = await getDb();
       const project = await projectForRepository(repoUrl);
 
       if (!project) return res.json({ success: false, message: 'No matching project' });
@@ -112,41 +119,10 @@ router.post('/webhooks/github', async (req: Request, res: Response) => {
         return res.json(ignored);
       }
 
-      const previewUrl = generatePreviewUrl(branch);
-      const deployment = ds.getRepository(Deployment).create({
-        projectId: project.id,
-        branch,
-        commitSha,
-        version: `preview-${Date.now()}`,
-        imageTag: `${project.name}:${branch}`,
-        status: DeploymentStatus.BUILDING,
-        previewUrl,
-      });
-      await ds.getRepository(Deployment).save(deployment);
-
-      const taskId = extractTaskId(branch);
-      if (taskId) {
-        const comment = await formatPreviewComment({ project: project.name, branch, url: previewUrl, commit: commitSha });
-        await postComment(taskId, comment);
-      }
-
-      if (project.clickupListId) {
-        await triggerPipeline(project.id, branch);
-      }
-
-      // Deploy preview environment via K8s
-      try {
-        if (!await deployK8sPreview(project.name, branch, `${project.name}:${branch}`, project.id)) throw new Error('Preview deployment failed');
-        deployment.status = DeploymentStatus.DEPLOYED;
-        deployment.deployedAt = new Date();
-        await ds.getRepository(Deployment).save(deployment);
-      } catch (err: any) {
-        console.error(`[webhook] Preview deploy failed for ${branch}: ${err.message}`);
-        deployment.status = DeploymentStatus.FAILED;
-        await ds.getRepository(Deployment).save(deployment);
-      }
-
-      return res.json({ success: true, message: 'Preview deploy triggered', previewUrl });
+      if (project.clickupListId) await triggerPipeline(project.id, branch);
+      const preview = await deployPreviewPush(project, { provider: 'github', branch, commitSha, buildsEnabled: buildsEnabled() });
+      await commentPreview(project, branch, commitSha, preview);
+      return res.json(preview);
     }
 
     if (event === 'pull_request') {
@@ -179,34 +155,10 @@ router.post('/webhooks/github', async (req: Request, res: Response) => {
 
       if (action === 'opened' || action === 'synchronize') {
         const commitSha = pr.head?.sha || 'unknown';
-        const projectSlug = project.name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
-        const previewUrl = generatePreviewUrl(branch, projectSlug, undefined, project.id);
-        const deployment = ds.getRepository(Deployment).create({
-          projectId: project.id,
-          branch,
-          commitSha,
-          version: `preview-${Date.now()}`,
-          imageTag: `${project.name}:${branch}`,
-          status: DeploymentStatus.BUILDING,
-          previewUrl,
-          metadata: { previewResourceName: previewResourceName(project.id, branch), prNumber: pr.number, prTitle: pr.title },
-        });
-        await ds.getRepository(Deployment).save(deployment);
         await triggerPipeline(project.id, branch);
-
-        // Deploy preview environment via K8s
-        try {
-          if (!await deployK8sPreview(project.name, branch, `${project.name}:${branch}`, project.id)) throw new Error('Preview deployment failed');
-          deployment.status = DeploymentStatus.DEPLOYED;
-          deployment.deployedAt = new Date();
-          await ds.getRepository(Deployment).save(deployment);
-        } catch (err: any) {
-          console.error(`[webhook] PR preview deploy failed for ${branch}: ${err.message}`);
-          deployment.status = DeploymentStatus.FAILED;
-          await ds.getRepository(Deployment).save(deployment);
-        }
-
-        return res.json({ success: true, message: 'PR preview triggered', previewUrl });
+        const preview = await deployPreviewPush(project, { provider: 'github', branch, commitSha, buildsEnabled: buildsEnabled(),
+          metadata: { prNumber: pr.number, prTitle: pr.title }, recordSkipped: true });
+        return res.json(preview);
       }
     }
 
@@ -232,7 +184,6 @@ router.post('/webhooks/gitlab', async (req: Request, res: Response) => {
     if (event === 'Push Hook') {
       const branch = (payload.ref || '').replace('refs/heads/', '');
       const repoUrl = payload.project?.http_url || payload.project?.clone_url || '';
-      const ds = await getDb();
       const project = await projectForRepository(repoUrl);
 
       if (!project) return res.json({ success: false, message: 'No matching project' });
@@ -249,40 +200,10 @@ router.post('/webhooks/gitlab', async (req: Request, res: Response) => {
         return res.json(ignored);
       }
 
-      const projectSlug = project.name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
-      const previewUrl = generatePreviewUrl(branch, projectSlug, undefined, project.id);
-      const deployment = ds.getRepository(Deployment).create({
-        projectId: project.id,
-        branch,
-        commitSha,
-        version: `preview-${Date.now()}`,
-        imageTag: `${project.name}:${branch}`,
-        status: DeploymentStatus.BUILDING,
-        previewUrl,
-      });
-      await ds.getRepository(Deployment).save(deployment);
-
-      const taskId = extractTaskId(branch);
-      if (taskId) {
-        const comment = await formatPreviewComment({ project: project.name, branch, url: previewUrl, commit: commitSha });
-        await postComment(taskId, comment);
-      }
-
       await triggerPipeline(project.id, branch);
-
-      // Deploy preview environment via K8s
-      try {
-        if (!await deployK8sPreview(project.name, branch, `${project.name}:${branch}`, project.id)) throw new Error('Preview deployment failed');
-        deployment.status = DeploymentStatus.DEPLOYED;
-        deployment.deployedAt = new Date();
-        await ds.getRepository(Deployment).save(deployment);
-      } catch (err: any) {
-        console.error(`[webhook] Preview deploy failed for ${branch}: ${err.message}`);
-        deployment.status = DeploymentStatus.FAILED;
-        await ds.getRepository(Deployment).save(deployment);
-      }
-
-      return res.json({ success: true, message: 'Preview deploy triggered', previewUrl });
+      const preview = await deployPreviewPush(project, { provider: 'gitlab', branch, commitSha, buildsEnabled: buildsEnabled() });
+      await commentPreview(project, branch, commitSha, preview);
+      return res.json(preview);
     }
 
     if (event === 'Merge Request Hook') {
@@ -315,34 +236,10 @@ router.post('/webhooks/gitlab', async (req: Request, res: Response) => {
 
       if (action === 'open' || action === 'update') {
         const commitSha = mr.last_commit?.id || 'unknown';
-        const projectSlug = project.name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
-        const previewUrl = generatePreviewUrl(branch, projectSlug, undefined, project.id);
-        const deployment = ds.getRepository(Deployment).create({
-          projectId: project.id,
-          branch,
-          commitSha,
-          version: `mr-${mr.iid}-${Date.now()}`,
-          imageTag: `${project.name}:${branch}`,
-          status: DeploymentStatus.BUILDING,
-          previewUrl,
-          metadata: { previewResourceName: previewResourceName(project.id, branch), mrNumber: mr.iid, mrTitle: mr.title },
-        });
-        await ds.getRepository(Deployment).save(deployment);
         await triggerPipeline(project.id, branch);
-
-        // Deploy preview environment via K8s
-        try {
-          if (!await deployK8sPreview(project.name, branch, `${project.name}:${branch}`, project.id)) throw new Error('Preview deployment failed');
-          deployment.status = DeploymentStatus.DEPLOYED;
-          deployment.deployedAt = new Date();
-          await ds.getRepository(Deployment).save(deployment);
-        } catch (err: any) {
-          console.error(`[webhook] MR preview deploy failed for ${branch}: ${err.message}`);
-          deployment.status = DeploymentStatus.FAILED;
-          await ds.getRepository(Deployment).save(deployment);
-        }
-
-        return res.json({ success: true, message: 'MR preview triggered', previewUrl });
+        const preview = await deployPreviewPush(project, { provider: 'gitlab', branch, commitSha, buildsEnabled: buildsEnabled(),
+          version: `mr-${mr.iid}-${Date.now()}`, metadata: { mrNumber: mr.iid, mrTitle: mr.title }, recordSkipped: true });
+        return res.json(preview);
       }
     }
 
