@@ -210,6 +210,11 @@ export interface PlatformApi {
   listPendingCommands?(): Promise<unknown>;
   approveCommand?(id: string): Promise<unknown>;
   rejectCommand?(id: string, reason?: string): Promise<unknown>;
+  // Typed agent actions (POST /api/agent/actions): each waits for a person to approve it.
+  submitAction?(body: { type: string; params: Record<string, unknown>; reason: string }): Promise<unknown>;
+  actionStatus?(id: string): Promise<unknown>;
+  listActions?(): Promise<unknown>;
+  listDeployments?(projectId: string): Promise<unknown>;
 }
 
 export class PlatformHttpClient implements PlatformApi {
@@ -363,6 +368,22 @@ export class PlatformHttpClient implements PlatformApi {
   async fetchOpenApi(): Promise<unknown> {
     return this.request('GET', '/openapi.json', { auth: false });
   }
+
+  async submitAction(body: { type: string; params: Record<string, unknown>; reason: string }): Promise<unknown> {
+    return this.request('POST', '/agent/actions', { body });
+  }
+
+  async actionStatus(id: string): Promise<unknown> {
+    return this.request('GET', `/agent/actions/${safePathSegment(id, 'action id')}`);
+  }
+
+  async listActions(): Promise<unknown> {
+    return this.request('GET', '/agent/actions');
+  }
+
+  async listDeployments(projectId: string): Promise<unknown> {
+    return this.request('GET', `/deployments/${safePathSegment(projectId, 'project id')}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -486,7 +507,7 @@ export function registerTools(api: PlatformApi, options: RegisterToolsOptions = 
       description:
         mode === 'remote'
           ? 'Return who this assistant acts as: the connected assistant and the person who approved it, or the agent token, with the granted scopes.'
-          : 'Return the current authenticated identity. Uses /api/agent-tokens/me for agent tokens or /api/users/me for human JWT.',
+          : 'Return the current identity: for an agent token, its name, scopes and the person it acts for (actingFor), whose name appears in the audit log; for a password login, the person. Call it first.',
       inputSchema: EMPTY_SCHEMA,
       handler: wrap(() => api.whoami()),
     },
@@ -723,11 +744,186 @@ export function registerTools(api: PlatformApi, options: RegisterToolsOptions = 
         }
       },
     },
+    ...actionTools(api, wrap),
   ];
 
   return tools
     .filter((t) => t.modes.includes(mode))
     .map(({ modes: _modes, ...tool }) => tool);
+}
+
+// ---------------------------------------------------------------------------
+// Typed actions (write tools). Each one only *requests* the change: a person approves it in the
+// Cairn portal (AI agents (MCP), Waiting for approval), then the API carries it out as the person
+// the agent acts for. Values passed to platform_request_env_set are write-only.
+// ---------------------------------------------------------------------------
+
+const ACTION_REASON = { type: 'string', description: 'Why, in one or two sentences. Shown to the person who approves.' };
+const ACTION_AFTER =
+  ' Returns the pending request (id, summary, expiresAt). Tell the person what you asked for, then poll platform_action_status; do not submit it twice.';
+
+function actionTools(
+  api: PlatformApi,
+  wrap: (fn: (args: Record<string, unknown>) => Promise<unknown>) => ToolHandler,
+): Array<RegisteredTool & { modes: ToolMode[] }> {
+  const unavailable = () => new PlatformApiError(501, { error: 'Actions are not available on this server' });
+  const submit = (type: string, keys: string[]) => wrap((args) => {
+    if (!api.submitAction) throw unavailable();
+    const params: Record<string, unknown> = {};
+    for (const k of keys) if (args[k] !== undefined) params[k] = args[k];
+    return api.submitAction({ type, params, reason: typeof args.reason === 'string' ? args.reason : '' });
+  });
+  const projectId = { type: 'string', description: 'Project ID (UUID)' };
+  const environmentId = { type: 'string', description: 'Environment ID (UUID)' };
+  const both: ToolMode[] = ['local', 'remote'];
+  return [
+    {
+      modes: both,
+      name: 'platform_request_deploy',
+      description:
+        'Ask to deploy a ref, commit or image to an environment (scope actions:deploy). Production deploys need a second person.' + ACTION_AFTER,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId,
+          environmentId,
+          environmentName: { type: 'string', description: 'Environment name instead of environmentId (e.g. preview)' },
+          ref: { type: 'string', description: 'Branch or tag to deploy' },
+          commitSha: { type: 'string', description: 'Commit SHA to deploy' },
+          imageTag: { type: 'string', description: 'Container image tag to deploy' },
+          version: { type: 'string', description: 'Version label' },
+          deployFolder: { type: 'string', description: 'Optional repository folder with the manifests for this deploy' },
+          reason: ACTION_REASON,
+        },
+        required: ['projectId', 'reason'],
+      },
+      handler: submit('deploy', ['projectId', 'environmentId', 'environmentName', 'ref', 'commitSha', 'imageTag', 'version', 'deployFolder']),
+    },
+    {
+      modes: both,
+      name: 'platform_request_rollback',
+      description:
+        'Ask to roll back the current deployment of an environment to the previous successful one (scope actions:rollback). Always needs someone other than the person you act for.' +
+        ACTION_AFTER,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId,
+          deploymentId: { type: 'string', description: 'ID of the current deployment (platform_list_deployments)' },
+          reason: ACTION_REASON,
+        },
+        required: ['projectId', 'deploymentId', 'reason'],
+      },
+      handler: submit('rollback', ['projectId', 'deploymentId']),
+    },
+    {
+      modes: both,
+      name: 'platform_request_env_set',
+      description:
+        'Ask to set an environment variable or secret (scope actions:env). The value is write-only: it is stored encrypted until approved and never shown again, not even to you.' +
+        ACTION_AFTER,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId,
+          key: { type: 'string', description: 'Variable name' },
+          value: { type: 'string', description: 'Value (write-only)' },
+          secret: { type: 'boolean', description: 'Store as a secret (default true)' },
+          environmentId: { type: 'string', description: 'Environment ID; omit for all environments' },
+          reason: ACTION_REASON,
+        },
+        required: ['projectId', 'key', 'value', 'reason'],
+      },
+      handler: submit('env.set', ['projectId', 'key', 'value', 'secret', 'environmentId']),
+    },
+    {
+      modes: both,
+      name: 'platform_request_env_unset',
+      description:
+        'Ask to remove an environment variable or secret (scope actions:env). Needs someone other than the person you act for.' + ACTION_AFTER,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId,
+          key: { type: 'string', description: 'Variable name' },
+          type: { type: 'string', enum: ['plain', 'secret'], description: 'Which store (default secret)' },
+          environmentId: { type: 'string', description: 'Environment ID; omit for the global value' },
+          reason: ACTION_REASON,
+        },
+        required: ['projectId', 'key', 'reason'],
+      },
+      handler: submit('env.unset', ['projectId', 'key', 'type', 'environmentId']),
+    },
+    {
+      modes: both,
+      name: 'platform_request_deploy_folder',
+      description: 'Ask to change the repository folder an environment deploys from (scope actions:deploy-folder).' + ACTION_AFTER,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId,
+          environmentId,
+          deployFolder: { type: 'string', description: 'Relative folder in the repository, e.g. deploy/k8s' },
+          reason: ACTION_REASON,
+        },
+        required: ['projectId', 'environmentId', 'deployFolder', 'reason'],
+      },
+      handler: submit('deploy_folder.set', ['projectId', 'environmentId', 'deployFolder']),
+    },
+    {
+      modes: both,
+      name: 'platform_request_autoscaling',
+      description: 'Ask to change autoscaling for an environment (scope actions:autoscaling).' + ACTION_AFTER,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId,
+          environmentId,
+          settings: {
+            type: 'object',
+            description: 'Autoscaling settings',
+            properties: {
+              enabled: { type: 'boolean' },
+              minReplicas: { type: 'integer' },
+              maxReplicas: { type: 'integer' },
+              targetCpuPercent: { type: 'integer' },
+              targetMemoryPercent: { type: 'integer' },
+              targetRps: { type: 'number' },
+            },
+            required: ['enabled', 'minReplicas', 'maxReplicas'],
+          },
+          reason: ACTION_REASON,
+        },
+        required: ['projectId', 'environmentId', 'settings', 'reason'],
+      },
+      handler: submit('autoscaling.set', ['projectId', 'environmentId', 'settings']),
+    },
+    {
+      modes: both,
+      name: 'platform_action_status',
+      description:
+        'Status of an action you requested: pending, approved, executed, failed, rejected or expired, with the result. Omit id to list your recent requests.',
+      inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Action ID from a platform_request_* call' } } },
+      handler: wrap((args) => {
+        if (args.id) {
+          if (!api.actionStatus) throw unavailable();
+          return api.actionStatus(String(args.id));
+        }
+        if (!api.listActions) throw unavailable();
+        return api.listActions();
+      }),
+    },
+    {
+      modes: both,
+      name: 'platform_list_deployments',
+      description: 'List deployments of a project, newest first (GET /api/deployments/:projectId). Use it to find the deployment ID for a rollback.',
+      inputSchema: { type: 'object', properties: { projectId }, required: ['projectId'] },
+      handler: wrap((args) => {
+        if (!api.listDeployments) throw unavailable();
+        return api.listDeployments(String(args.projectId));
+      }),
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -769,9 +965,11 @@ Destructive commands return a pending approval ID from validation. A person must
 
 Then re-run \`platform_run_command\` with \`confirm: true\` and the \`approvalId\`.
 
-## Deployments
+## Deployments and other changes
 
-Use \`platform_deploy\` (local server, signed in as a person) for application releases, not raw shell commands when a deploy API exists.
+Use the typed action tools instead of shell commands: \`platform_request_deploy\`, \`platform_request_rollback\`, \`platform_request_env_set\`, \`platform_request_env_unset\`, \`platform_request_deploy_folder\` and \`platform_request_autoscaling\`. Each one waits for a person to approve it in the portal, then runs as the person your token acts for. Follow up with \`platform_action_status\`. When a command is refused, the answer has a \`hint\` naming the tool to use instead.
+
+\`platform_deploy\` (local server, signed in as a person) deploys directly without the approval queue.
 
 - Always pass \`confirm: true\` only after verifying \`projectId\`, \`environmentId\`, branch, and image tag.
 - Production deploys should include a clear change reason in deployment metadata when supported.
