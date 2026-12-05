@@ -59,6 +59,36 @@ func TestHostOperationsPolicyPinsTheCronJobBoundary(t *testing.T) {
 	if !strings.Contains(rbac, "variables.c.command == ["+strings.Join(prefix, ", ")+"]") {
 		t.Fatalf("policy does not allow the CronJob's command prefix [%s]", strings.Join(prefix, ", "))
 	}
+	// Upgrades (#7) use the auto-upgrade CronJob's boundary and only `upgrade --to=vX.Y.Z --yes`.
+	auto, err := Read("auto-upgrade-cronjob.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac := regexp.MustCompile(`command: \[(.*)\]`).FindStringSubmatch(string(auto))
+	if ac == nil {
+		t.Fatal("auto-upgrade command not found")
+	}
+	var autoPrefix []string
+	for _, a := range strings.Split(strings.ReplaceAll(ac[1], `"`, ""), ", ") {
+		autoPrefix = append(autoPrefix, "'"+a+"'")
+		if a == "/usr/local/bin/platformctl" {
+			break
+		}
+	}
+	if !strings.Contains(rbac, "variables.c.command == ["+strings.Join(autoPrefix, ", ")+"]") {
+		t.Fatalf("policy does not allow the auto-upgrade command prefix [%s]", strings.Join(autoPrefix, ", "))
+	}
+	if !strings.Contains(string(auto), "image: "+image[1]) {
+		t.Fatal("auto-upgrade and backup CronJobs use different images; the policy pins one")
+	}
+	for _, want := range []string{"variables.op == 'upgrade' && size(variables.args) == 3", "'^--to=v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$'", "variables.args[2] == '--yes'"} {
+		if !strings.Contains(rbac, want) {
+			t.Errorf("upgrade rule missing %q", want)
+		}
+	}
+	if strings.Contains(rbac, "allow-unreleased") || strings.Contains(rbac, "restore-failed-migration") {
+		t.Fatal("the portal must not pass testing or restore flags to upgrade")
+	}
 	// The policy must not let the API change or reuse other platform Jobs.
 	if strings.Contains(rbac, `resources: ["cronjobs"]`) {
 		t.Fatal("the API must not manage CronJobs; platformctl installs the schedule")
