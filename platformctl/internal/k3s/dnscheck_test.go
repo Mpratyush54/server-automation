@@ -1,6 +1,8 @@
 package k3s
 
 import (
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -105,6 +107,30 @@ func TestCheckClusterDNS(t *testing.T) {
 	calls = 0
 	if err := CheckClusterDNS(false); err != nil || calls != 0 {
 		t.Fatalf("disabled check ran: err=%v calls=%d", err, calls)
+	}
+}
+
+// k3s quotes the helper image in local-path-config; the check strips quotes.
+func TestDNSCheckReadsQuotedHelperImage(t *testing.T) {
+	script := dnsCheckScript("ghcr.io")
+	start := strings.Index(script, "awk '")
+	end := strings.Index(script[start:], "')\"") + start
+	if start < 0 || end < start {
+		t.Fatalf("no awk program in:\n%s", script)
+	}
+	prog := script[start+len("awk '") : end]
+	if runtime.GOOS == "windows" {
+		t.Skip("awk runs on Linux")
+	}
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("no awk")
+	}
+	helper := "apiVersion: v1\nkind: Pod\nspec:\n  containers:\n  - name: helper-pod\n    image: \"rancher/mirrored-library-busybox:1.36.1\"\n    imagePullPolicy: IfNotPresent\n"
+	cmd := exec.Command("awk", prog)
+	cmd.Stdin = strings.NewReader(helper)
+	out, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(out)) != "rancher/mirrored-library-busybox:1.36.1" {
+		t.Fatalf("awk %q: %q %v", prog, out, err)
 	}
 }
 

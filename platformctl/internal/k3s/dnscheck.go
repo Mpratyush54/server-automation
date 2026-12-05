@@ -65,7 +65,7 @@ func dnsCheckScript(external string) string {
 	return fmt.Sprintf(`set -uo pipefail
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 ns=kube-system pod=platformctl-dns-check
-img="$(kubectl -n kube-system get configmap local-path-config -o jsonpath='{.data.helperPod\.yaml}' 2>/dev/null | awk '$1 == "image:" {print $2; exit}')"
+img="$(kubectl -n kube-system get configmap local-path-config -o jsonpath='{.data.helperPod\.yaml}' 2>/dev/null | awk '$1 == "image:" {gsub(/["\047]/, "", $2); print $2; exit}')"
 if [ -z "$img" ]; then echo "dns-check image missing"; exit 0; fi
 kubectl -n "$ns" delete pod "$pod" --ignore-not-found --wait=true >/dev/null 2>&1
 kubectl -n "$ns" run "$pod" --image="$img" --image-pull-policy=IfNotPresent --restart=Never \
