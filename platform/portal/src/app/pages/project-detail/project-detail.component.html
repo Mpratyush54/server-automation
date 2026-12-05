@@ -317,6 +317,8 @@
                 <dd class="mono">{{ env.namespace }}</dd>
               </dl>
               <app-autoscaling [projectId]="project.id" [environmentId]="env.id" [preview]="env.name === 'preview'" [canEdit]="role === 'admin' || role === 'devops'" />
+              <app-container-resources [projectId]="project.id" [environmentId]="env.id" [canEdit]="role === 'admin' || role === 'devops'" />
+              <app-environment-runtime [projectId]="project.id" [environmentId]="env.id" />
             </li>
           }
         </ul>

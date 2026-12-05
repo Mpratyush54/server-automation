@@ -1,0 +1,59 @@
+<form (ngSubmit)="save()" aria-label="Container resources">
+  <div class="cfg-row">
+    <div class="cfg-label">
+      <label [for]="environmentId + '-cpu-request'">Container resources</label>
+      <p>CPU and memory for each container Cairn runs from your builds and previews. Saving restarts those pods.</p>
+    </div>
+    <div class="cfg-field">
+      @if (loading) { <p class="hint">Loading…</p> }
+      <fieldset class="cr-grid" [disabled]="!canEdit || loading || saving">
+        <div class="cr-field">
+          <label [for]="environmentId + '-cpu-request'">CPU request</label>
+          <input type="text" [id]="environmentId + '-cpu-request'" name="cpuRequest" [(ngModel)]="values.requests.cpu" placeholder="100m" autocomplete="off" required>
+        </div>
+        <div class="cr-field">
+          <label [for]="environmentId + '-cpu-limit'">CPU limit</label>
+          <input type="text" [id]="environmentId + '-cpu-limit'" name="cpuLimit" [(ngModel)]="values.limits.cpu" placeholder="1" autocomplete="off" required>
+        </div>
+        <div class="cr-field">
+          <label [for]="environmentId + '-memory-request'">Memory request</label>
+          <input type="text" [id]="environmentId + '-memory-request'" name="memoryRequest" [(ngModel)]="values.requests.memory" placeholder="128Mi" autocomplete="off" required>
+        </div>
+        <div class="cr-field">
+          <label [for]="environmentId + '-memory-limit'">Memory limit</label>
+          <input type="text" [id]="environmentId + '-memory-limit'" name="memoryLimit" [(ngModel)]="values.limits.memory" placeholder="512Mi" autocomplete="off" required>
+        </div>
+      </fieldset>
+      <span class="form-hint">CPU in cores (0.5) or millicores (500m). Memory in Mi or Gi. {{ custom ? 'Custom values.' : 'Built-in values.' }}</span>
+      @if (quota) {
+        <p class="hint">Environment quota: {{ quota.hard['requests.cpu'] || '–' }} CPU and {{ quota.hard['requests.memory'] || '–' }} memory requested, {{ quota.hard['limits.cpu'] || '–' }} CPU and {{ quota.hard['limits.memory'] || '–' }} memory in limits.</p>
+        <p class="hint">Used now: {{ quota.used['requests.cpu'] || '0' }} CPU and {{ quota.used['requests.memory'] || '0' }} memory requested, {{ quota.used['limits.cpu'] || '0' }} CPU and {{ quota.used['limits.memory'] || '0' }} memory in limits.</p>
+      }
+      @if (limitRange?.max) {
+        <p class="hint">Most per container: {{ limitRange.max.cpu || '–' }} CPU, {{ limitRange.max.memory || '–' }} memory.</p>
+      }
+      @for (workload of cairnWorkloads; track workload.name) {
+        @for (c of workload.containers; track c.name) {
+          <p class="hint"><span class="mono">{{ workload.name }}</span>: {{ describe(c) }}</p>
+        }
+      }
+      @if (repoWorkloads.length) {
+        <div class="notice">
+          <strong>Set in your repo.</strong> These workloads come from your repository; change their <span class="mono">resources:</span> there.
+          @for (workload of repoWorkloads; track workload.name) {
+            @for (c of workload.containers; track c.name) {
+              <span class="cell-sub"><span class="mono">{{ workload.name }}/{{ c.name }}</span>: {{ describe(c) }}</span>
+            }
+          }
+        </div>
+      }
+    </div>
+  </div>
+  @if (error) { <p class="error" role="alert">{{ error }}</p> }
+  @if (canEdit) {
+    <div class="panel-footer">
+      @if (custom) { <button type="button" class="btn btn-ghost" (click)="reset()" [disabled]="loading || saving">Reset</button> }
+      <button type="submit" class="btn btn-primary" [disabled]="loading || saving">{{ saving ? 'Saving…' : 'Save' }}</button>
+    </div>
+  }
+</form>
