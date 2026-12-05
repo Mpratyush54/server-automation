@@ -58,6 +58,9 @@ const ALLOWED: Record<string, string> = {
   'lib/usage-metrics.ts': 'function-local aggregation of one Prometheus response',
   'routes/usage.ts': 'request-scoped grouping for one response',
   'lib/redis-password-rotate.ts': 'function-local set of HA members for one rotation run',
+  // One-time act-as grants for approved agent actions: created and consumed by the same process
+  // within one loopback request (30 s TTL, single use). Never shared across replicas by design.
+  'lib/agent-act-as.ts': 'process-local single-use grants for an in-process loopback call',
 };
 
 function walk(dir: string): string[] {
