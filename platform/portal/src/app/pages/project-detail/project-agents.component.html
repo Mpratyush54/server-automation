@@ -275,6 +275,71 @@
     }
   </section>
 
+  <!-- Typed actions waiting for a person -->
+  <section class="card card-flush" aria-labelledby="pa-actions-title" data-testid="agents-actions">
+    <div class="card-header">
+      <div class="pa-head">
+        <h2 id="pa-actions-title">Changes waiting for approval</h2>
+        <p class="pa-sub">Deploys, rollbacks, variables and scaling an agent asked for. Approving runs the change as the person the agent acts for.</p>
+      </div>
+      @if (canViewPending) {
+        <button type="button" class="btn btn-sm btn-ghost" [disabled]="actionsLoading" (click)="loadActions()">Refresh</button>
+      }
+    </div>
+    @if (!canViewPending) {
+      <div class="pa-body"><p class="secondary">Only platform admins, devops and tech leads can see this queue.</p></div>
+    } @else if (actionsLoading && !actions.length) {
+      <div class="pa-body"><p class="secondary">Loading…</p></div>
+    } @else {
+      @if (actionsError) { <div class="pa-body"><p class="error" role="alert">{{ actionsError }}</p></div> }
+      @if (!actions.length && !actionsError) {
+        <div class="empty-state" data-testid="agents-actions-empty">
+          <strong>Nothing is waiting</strong>
+          When an agent asks for a change, it shows up here.
+        </div>
+      } @else if (actions.length) {
+        <div class="table-scroll">
+          <table data-testid="agents-actions-table">
+            <thead>
+              <tr>
+                <th>Change</th>
+                <th>Requested by</th>
+                <th>Expires</th>
+                <th class="text-right"><span class="sr-only">Decision</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (a of actions; track a.id) {
+                <tr>
+                  <td class="pa-command-cell">
+                    <span class="pa-command">{{ a.summary }}</span>
+                    <span class="cell-sub">{{ a.projectName || a.projectId }}@if (a.destructive) { · <span class="status status-down">needs a second person</span> }</span>
+                    @if (a.reason) { <span class="cell-sub">{{ a.reason }}</span> }
+                  </td>
+                  <td>
+                    {{ a.requestedBy?.name || 'Agent' }}
+                    @if (a.onBehalfOf?.name) { <span class="cell-sub" data-testid="agents-action-for">for {{ a.onBehalfOf?.name }}</span> }
+                  </td>
+                  <td class="pa-nowrap">{{ a.expiresAt ? (a.expiresAt | date:'shortTime') : '—' }}</td>
+                  <td class="text-right">
+                    @if (a.canApprove) {
+                      <span class="actions pa-row-actions">
+                        <button type="button" class="btn btn-sm btn-ghost" [disabled]="decidingId === a.id" (click)="rejectAction(a)" data-testid="agents-action-reject">Reject</button>
+                        <button type="button" class="btn btn-sm btn-primary" [disabled]="decidingId === a.id" (click)="approveAction(a)" data-testid="agents-action-approve">Approve</button>
+                      </span>
+                    } @else {
+                      <span class="cell-sub" data-testid="agents-action-blocked">{{ a.cannotApproveReason || 'You cannot approve this' }}</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </section>
+
   <!-- Approvals -->
   <section class="card card-flush" aria-labelledby="pa-pending-title" data-testid="agents-pending">
     <div class="card-header">
@@ -326,7 +391,8 @@
                       {{ connectionName(a.requestedByMcpGrantId) || a.metadata?.assistantName || 'Connected assistant' }}
                       @if (a.metadata?.actingFor?.name) { <span class="cell-sub" data-testid="agents-acting-for">for {{ a.metadata?.actingFor?.name }}</span> }
                     } @else if (a.requestedByAgentTokenId) {
-                      {{ tokenName(a.requestedByAgentTokenId) || 'Agent token' }}
+                      {{ tokenName(a.requestedByAgentTokenId) || a.metadata?.agentName || 'Agent token' }}
+                      @if (a.metadata?.actingFor?.name) { <span class="cell-sub">for {{ a.metadata?.actingFor?.name }}</span> }
                     } @else {
                       A person
                     }

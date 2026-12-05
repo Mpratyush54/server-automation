@@ -31,10 +31,30 @@ export interface AgentCommandApproval {
   requestedByAgentTokenId?: string | null;
   requestedByMcpGrantId?: string | null;
   requestedByUserId?: string | null;
-  /** For requests from a connected assistant: its name and the person it acts for. */
-  metadata?: { assistantName?: string; actingFor?: { id: string; name: string; email?: string } } | null;
+  /** The agent's name and the person it acts for (token owner or connection approver). */
+  metadata?: { assistantName?: string; agentName?: string; actingFor?: { id: string; name: string; email?: string } } | null;
   approvalExpiresAt?: string | null;
   createdAt?: string;
+}
+
+/** A typed action an agent asked for (GET /api/agent/actions/pending). */
+export interface AgentActionView {
+  id: string;
+  type: string;
+  label?: string;
+  summary: string;
+  status: string;
+  projectId?: string | null;
+  projectName?: string | null;
+  environmentName?: string | null;
+  reason?: string | null;
+  destructive?: boolean;
+  requestedBy?: { kind?: string; name?: string } | null;
+  onBehalfOf?: { id: string; name: string; email?: string } | null;
+  expiresAt?: string | null;
+  createdAt?: string;
+  canApprove?: boolean;
+  cannotApproveReason?: string;
 }
 
 /** A connected AI assistant (remote MCP grant) from GET /api/mcp/connections. */
@@ -187,6 +207,10 @@ export class ProjectAgentsComponent implements OnChanges {
   /** Id of the approval currently being approved or rejected. */
   decidingId = '';
 
+  actions: AgentActionView[] = [];
+  actionsLoading = false;
+  actionsError = '';
+
   showCreate = false;
   creating = false;
   createError = '';
@@ -208,7 +232,10 @@ export class ProjectAgentsComponent implements OnChanges {
   load(): void {
     void this.loadConnections();
     if (this.canManage) void this.loadTokens();
-    if (this.canViewPending) void this.loadPending();
+    if (this.canViewPending) {
+      void this.loadPending();
+      void this.loadActions();
+    }
   }
 
   get mcpConfig(): string {
@@ -331,6 +358,59 @@ export class ProjectAgentsComponent implements OnChanges {
       this.pendingError = this.message(e, 'Could not load commands waiting for approval. Reload the page to try again.');
     } finally {
       this.pendingLoading = false;
+    }
+  }
+
+  async loadActions(): Promise<void> {
+    this.actionsLoading = true;
+    this.actionsError = '';
+    try {
+      const res = await firstValueFrom(this.api.getPendingAgentActions());
+      this.actions = Array.isArray(res) ? res : [];
+    } catch (e: any) {
+      this.actionsError = this.message(e, 'Could not load changes waiting for approval. Reload the page to try again.');
+    } finally {
+      this.actionsLoading = false;
+    }
+  }
+
+  async approveAction(a: AgentActionView): Promise<void> {
+    const ok = await this.dialog.confirm({
+      title: `${a.label || 'Approve'}?`,
+      message: `${a.summary}. It runs now, as ${a.onBehalfOf?.name || 'the person the agent acts for'}.`,
+      confirmLabel: 'Approve and run',
+      danger: !!a.destructive,
+    });
+    if (!ok) return;
+    this.decidingId = a.id;
+    this.actionsError = '';
+    try {
+      const res: any = await firstValueFrom(this.api.approveAgentAction(a.id));
+      this.actions = this.actions.filter((x) => x.id !== a.id);
+      this.toast.ok(res?.status === 'executed' ? 'Approved. The change is running.' : 'Approved.');
+    } catch (e: any) {
+      const status = e?.error?.status;
+      if (status === 'failed') {
+        this.actions = this.actions.filter((x) => x.id !== a.id);
+        this.toast.error(`Approved, but the change failed: ${e?.error?.result?.body?.error || 'see the audit log'}`);
+      } else {
+        this.actionsError = this.message(e, 'Could not save your decision. Reload the list and try again.');
+      }
+    } finally {
+      this.decidingId = '';
+    }
+  }
+
+  async rejectAction(a: AgentActionView): Promise<void> {
+    this.decidingId = a.id;
+    this.actionsError = '';
+    try {
+      await firstValueFrom(this.api.rejectAgentAction(a.id));
+      this.actions = this.actions.filter((x) => x.id !== a.id);
+    } catch (e: any) {
+      this.actionsError = this.message(e, 'Could not save your decision. Reload the list and try again.');
+    } finally {
+      this.decidingId = '';
     }
   }
 

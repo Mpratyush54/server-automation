@@ -34,6 +34,7 @@ import dbProvisionRoutes from './db-provision';
 import versionRoutes from './version';
 import agentTokenRoutes from './agent-tokens';
 import agentCommandRoutes from './agent-commands';
+import agentActionRoutes from './agent-actions';
 import mcpConnectionRoutes from './mcp-connections';
 import notificationRoutes from './notifications';
 import { loadOpenApiJson, OpenApiUnavailableError } from '../lib/openapi-spec';
@@ -96,6 +97,7 @@ router.use('/', dbProvisionRoutes);
 router.use('/', databaseInsightsRoutes);
 router.use('/', agentTokenRoutes);
 router.use('/', agentCommandRoutes);
+router.use('/', agentActionRoutes);
 router.use('/', mcpConnectionRoutes); // connected AI assistants (remote MCP grants, #193)
 router.use('/', notificationRoutes);
 router.use('/', operationRoutes);

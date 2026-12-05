@@ -2,6 +2,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import { markInternalMcpRequest } from './mcp-internal';
+import { actAsGrantFor, markActAsRequest } from './agent-act-as';
 
 /**
  * Loopback-only HTTP listener in front of the API router, used by the remote MCP endpoint to run
@@ -29,13 +30,38 @@ const TOOL_ROUTES: Array<[string, RegExp]> = [
   ['GET', /^\/api\/audit-logs$/],
   ['POST', /^\/api\/agent\/commands\/validate$/],
   ['POST', /^\/api\/agent\/commands\/execute$/],
+  ['GET', /^\/api\/deployments\/[^/]+$/],
+  ['POST', /^\/api\/agent\/actions$/],
+  ['GET', /^\/api\/agent\/actions$/],
+  ['GET', /^\/api\/agent\/actions\/[^/]+$/],
 ];
+
+/**
+ * Routes an approved typed agent action replays (lib/agent-actions.ts). Served only to requests
+ * that carry a valid one-time act-as grant (lib/agent-act-as.ts), never to MCP tools.
+ */
+const ACTION_ROUTES: Array<[string, RegExp]> = [
+  ['POST', /^\/api\/deploy$/],
+  ['POST', /^\/api\/rollback$/],
+  ['PUT', /^\/api\/projects\/[^/]+\/environment\/[^/]+$/],
+  ['DELETE', /^\/api\/projects\/[^/]+\/environment\/[^/]+$/],
+  ['PUT', /^\/api\/projects\/[^/]+\/environments\/[^/]+\/deploy-folder$/],
+  ['PUT', /^\/api\/projects\/[^/]+\/environments\/[^/]+\/autoscaling$/],
+];
+
+export function isActionRoute(method: string, path: string): boolean {
+  return ACTION_ROUTES.some(([m, re]) => m === method && re.test(path));
+}
 
 export function isToolRoute(method: string, path: string): boolean {
   return TOOL_ROUTES.some(([m, re]) => m === method && re.test(path));
 }
 
 function onlyToolRoutes(req: Request, res: Response, next: NextFunction) {
+  if (actAsGrantFor(req)) {
+    if (!isActionRoute(req.method, req.path)) return res.status(404).json({ error: 'Not found' });
+    return next();
+  }
   if (!isToolRoute(req.method, req.path)) return res.status(404).json({ error: 'Not found' });
   return next();
 }
@@ -50,6 +76,7 @@ export async function buildLoopbackApp(): Promise<express.Express> {
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
   app.use(markInternalMcpRequest);
+  app.use(markActAsRequest);
   app.use(onlyToolRoutes);
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', apiRouter);
