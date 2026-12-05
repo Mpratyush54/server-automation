@@ -12,6 +12,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/installlog"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/redact"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/shell"
 )
 
@@ -323,6 +325,7 @@ func RecoverAccess(cfg *config.Config) error {
 		cfg.AdminPassword = adminPass
 		generated = true
 	}
+	redact.Register(append([]string{pgPass, rdPass, adminPass}, candidates...)...)
 
 	// Disk first. Never ALTER until these writes succeed.
 	if err := PersistLocalCredentials(defaultEnvFile, defaultCredDir, map[string]string{
@@ -417,8 +420,8 @@ func RecoverAccess(cfg *config.Config) error {
 	color.Cyan("\n  Portal login:")
 	fmt.Printf("    URL:      https://%s\n", cfg.Domain)
 	fmt.Printf("    Email:    %s\n", email)
-	fmt.Printf("    Password: %s\n", adminPass)
-	fmt.Printf("    (same value as %s/admin)\n", defaultCredDir)
+	// Shown on an interactive terminal only; never written to a log.
+	installlog.ShowOnce("Password:", adminPass, defaultCredDir+"/admin")
 	color.Cyan("\n  Next:")
 	fmt.Printf("    sudo platformctl update\n")
 	return nil

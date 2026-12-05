@@ -65,6 +65,17 @@ It also refuses to go down a version or skip a major version.
 
 For other problems, see [Recover a broken install](recover.md).
 
+The upgrade's output is kept in `/var/log/cairn/upgrade.log`, which only root can read. Credentials are removed from it.
+
+## Old install logs and credential files
+
+Older installs could leave credentials in files under `/root`: a saved copy of the install output (`cairn-provision.log`) or a file with the backup target keys (`cairn-backup.env`, `backup-target.env`). `upgrade` checks for them and says what it did with each:
+
+- **Install output:** made readable by root only, then credentials are removed from it. Answer `y` when asked, or pass `--yes`, to delete it instead.
+- **Backup key file:** deleted when the same keys are stored in the cluster's backup target Secret. Otherwise it is kept, readable by root only. Store the keys with `sudo platformctl backup target set`, then delete the file.
+
+`--dry-run` does not touch these files.
+
 ## Turn on automatic upgrades
 
 Automatic patch upgrades are off by default.

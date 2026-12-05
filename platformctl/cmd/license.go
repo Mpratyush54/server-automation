@@ -19,6 +19,7 @@ import (
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/diagnostics"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/k3s"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/license"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/redact"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/shell"
 )
 
@@ -103,6 +104,7 @@ func resolveLicenseKey(prompt bool) (license.Key, error) {
 		return license.Key{File: abs}, nil
 	}
 	if v := strings.TrimSpace(os.Getenv(license.EnvKey)); v != "" {
+		redact.Register(v)
 		return license.Key{Value: v}, nil
 	}
 	if prompt && licenseInteractive() {
@@ -124,7 +126,9 @@ func promptLicenseKey() (license.Key, error) {
 		}
 		b = []byte(line)
 	}
-	return license.Key{Value: strings.TrimSpace(string(b))}, nil
+	key := strings.TrimSpace(string(b))
+	redact.Register(key)
+	return license.Key{Value: key}, nil
 }
 
 func licenseClient(ctx context.Context, install bool) (*license.Client, error) {

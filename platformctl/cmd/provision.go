@@ -20,9 +20,11 @@ import (
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/helm"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/ingressha"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/installlog"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/k3s"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/ocifetch"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/preflight"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/redact"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/runner"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/shell"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/stack"
@@ -155,7 +157,26 @@ func provisionGraph(c *config.Config) []stepDef {
 	}
 }
 
-func runProvision() error {
+// runProvision runs the install with its output (and the output of the
+// commands it starts) redacted and kept in a private log.
+func runProvision() (err error) {
+	if err := loadBackupCredentialsFile(backupCredentialsFile, cfg); err != nil {
+		return err
+	}
+	cfg.RegisterSecrets()
+	if !isChild() {
+		sess := startRunLog("provision")
+		defer func() {
+			if err != nil {
+				sess.Note(fmt.Sprintf("provision failed: %v", err))
+			}
+			sess.Close()
+		}()
+	}
+	return redact.Err(provisionSteps())
+}
+
+func provisionSteps() error {
 	unlock, err := state.AcquireLock("provision")
 	if err != nil {
 		return err
@@ -189,6 +210,7 @@ func runProvision() error {
 		if err := cfg.PromptInteractive(); err != nil {
 			return err
 		}
+		cfg.RegisterSecrets()
 	} else {
 		color.Yellow("  · non-interactive (--auto): using /etc/platform/.env and environment\n")
 	}
@@ -207,12 +229,17 @@ func runProvision() error {
 	if err := resolveBackupTarget(cfg); err != nil {
 		return err
 	}
+	cfg.RegisterSecrets()
 	cfg.PostgresEngine = components.ResolvePostgresEngine(cfg)
 
 	cfg.GenerateSecrets()
+	cfg.RegisterSecrets()
+	for _, v := range objectCredentials {
+		redact.Register(v)
+	}
 	if cfg.PasswordGenerated {
-		color.Green("  ✓ Admin password auto-generated (saved to /etc/platform/.env)")
-		fmt.Printf("    ADMIN_PASSWORD=%s\n", cfg.AdminPassword)
+		// The value is shown once at the end, on the terminal only.
+		color.Green("  ✓ Admin password auto-generated (saved to /etc/platform/.env as ADMIN_PASSWORD)")
 	}
 
 	if err := cfg.ValidateIngressHA(); err != nil {
@@ -511,7 +538,8 @@ func printTimings(started time.Time) {
 // order with live output (the classic serial install). parallel > 1 runs each
 // step as a child platformctl process logging to its own file.
 func runGraph(steps []stepDef, parallel int) error {
-	_ = os.MkdirAll(state.DefaultLogDir, 0755)
+	// Step logs can quote command output: root-only directory, 0600 files.
+	_ = installlog.EnsurePrivateDir(stepLogDir)
 	exe, exeErr := os.Executable()
 	if parallel > 1 && exeErr != nil {
 		color.Yellow("  ⚠ cannot locate platformctl binary (%v) — running serially", exeErr)
@@ -580,18 +608,26 @@ func runGraph(steps []stepDef, parallel int) error {
 	return err
 }
 
-func logPath(step string) string { return filepath.Join(state.DefaultLogDir, step+".log") }
+// stepLogDir holds the per-step logs (tests point it elsewhere).
+var stepLogDir = state.DefaultLogDir
+
+func logPath(step string) string { return filepath.Join(stepLogDir, step+".log") }
 
 func runChild(ctx context.Context, exe string, s stepDef) error {
-	f, err := os.OpenFile(logPath(s.name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	f, err := installlog.OpenPrivate(logPath(s.name), os.O_TRUNC)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	fmt.Fprintf(f, "# platformctl %s — %s\n", strings.Join(s.args, " "), time.Now().UTC().Format(time.RFC3339))
 
+	// Every line of the step's output is redacted before it reaches the file.
+	w := redact.NewWriter(f)
+	defer w.Flush()
 	c := exec.CommandContext(ctx, exe, s.args...)
-	c.Stdout, c.Stderr = f, f
+	c.Stdout, c.Stderr = w, w
+	// A process the step leaves running must not keep the copy open.
+	c.WaitDelay = 30 * time.Second
 	c.Env = append(childEnviron(os.Environ(), envFileKeys(envFilePath)),
 		childEnv+"=1", "PLATFORMCTL_AUTO=true", "KUBECONFIG=/etc/rancher/k3s/k3s.yaml")
 	if err := c.Run(); err != nil {
