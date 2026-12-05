@@ -25,6 +25,31 @@ These tools only read. They are the safest choice and the assistant should prefe
 
 Example: "List the pods in the `platform` namespace and show the last logs of the API pod."
 
+## Ask for a change
+
+These tools do not change anything by themselves. Each one opens a request that waits for a person to approve it in the portal (**AI agents (MCP)**, **Waiting for approval**). After approval, Cairn makes the change as the person the assistant acts for, so that person's role and project access apply. The audit log shows "agent *name* on behalf of *person*".
+
+| Tool | What it asks for | Permission it needs |
+|---|---|---|
+| `platform_request_deploy` | Deploy a branch or tag (`ref`), `commitSha` or `imageTag` to an environment (`environmentId` or `environmentName`). Optional `deployFolder`. | Ask to deploy (`actions:deploy`) |
+| `platform_request_rollback` | Roll back the current deployment (`deploymentId`) to the previous good one. | Ask to roll back (`actions:rollback`) |
+| `platform_request_env_set` | Set a variable or secret (`key`, `value`, `secret`, optional `environmentId`). The value is never shown again, not even to the assistant. | Ask to change variables (`actions:env`) |
+| `platform_request_env_unset` | Remove a variable or secret (`key`, `type`, optional `environmentId`). | Ask to change variables (`actions:env`) |
+| `platform_request_deploy_folder` | Change the repository folder an environment deploys from. | Ask to change the deploy folder (`actions:deploy-folder`) |
+| `platform_request_autoscaling` | Change autoscaling (`settings`: `enabled`, `minReplicas`, `maxReplicas`, targets). | Ask to change autoscaling (`actions:autoscaling`) |
+| `platform_action_status` | Shows one request (`id`) or the assistant's recent requests. | any |
+| `platform_list_deployments` | Lists a project's deployments, to find the `deploymentId` for a rollback. | Read every project |
+
+Every request needs a `reason`, which the approver sees. Rules:
+
+- A request expires after one hour if nobody decides.
+- An assistant can never approve. Only a person signed in to the portal can.
+- Rollbacks, removing a variable, and any change to an environment named `production` need someone other than the person the assistant acts for. Admins can turn this off for single-person installs with `AGENT_APPROVAL_ALLOW_OWNER=1` on the API.
+- Who can approve: Admin, DevOps or Tech lead with access to the project. Rollbacks and the deploy folder need the DevOps project role; autoscaling needs Admin or DevOps.
+- The person the assistant acts for needs a role that may make the change. If not, the request is refused straight away with a hint.
+
+Example: "Deploy main to staging." The assistant calls `platform_request_deploy`, tells you it is waiting, you approve it in the portal, and the assistant checks `platform_action_status`.
+
 ## Run a cluster command
 
 `platform_run_command` takes one `command`, plus optional `reason`, `confirm` and `approvalId`. It always works in two steps:
@@ -76,9 +101,29 @@ Anything not listed is refused (`no-matching-policy`).
 - `DROP DATABASE`, `DROP SCHEMA`
 - Fork bombs and empty commands
 
+## When something is refused
+
+Refusals include a `hint` with the reason and what to do instead: `{ id, reason, suggestion, tool, scope, role }`. Common cases:
+
+| You tried | The hint says |
+|---|---|
+| `kubectl patch` or `edit` of an Argo CD Application | Use `platform_request_deploy` or `platform_request_deploy_folder`. |
+| `kubectl set image` | Use `platform_request_deploy` with `imageTag`. |
+| `kubectl set env`, editing a Secret or ConfigMap | Use `platform_request_env_set` or `platform_request_env_unset`. |
+| `kubectl scale`, `autoscale`, editing an HPA | Use `platform_request_autoscaling`. |
+| `kubectl rollout undo`, `helm rollback` | Use `platform_request_rollback`. |
+| `kubectl -n x get pods` | Put the subcommand first. |
+| A pipe, `;` or `&&` | Send one command at a time. |
+| A tool whose permission the token lacks | Which scope is missing, and to ask the token's owner for a new token. |
+| A change the person behind the token may not make | Which role is needed. |
+
+The full table lives in [`platform/api/src/lib/denial-hints.ts`](https://github.com/Mpratyush54/SERVER-automation/blob/master/platform/api/src/lib/denial-hints.ts).
+
 ## Approve a request
 
-When a command needs a person, the first step returns an `approvalId`. A person with the Admin or DevOps role approves it:
+Requests from the [Ask for a change](#ask-for-a-change) tools are approved in the portal only; once approved, Cairn makes the change right away.
+
+When a command needs a person, the first step returns an `approvalId`. A person with the Admin or DevOps role approves it. A delete or other destructive command must be approved by someone other than the person the token belongs to:
 
 - **In the portal:** **Monitoring**, **AI agents**, **Waiting for approval**, then **Approve** or **Reject**.
 - **In the AI tool:** `platform_login` (accounts without two-factor sign-in only), then:
@@ -111,8 +156,10 @@ It works only with a person's session (Developer, Tech lead, DevOps or Admin), n
 | 400 | The command is missing, needs `confirm: true` or a `reason`, or the `approvalId` belongs to a different command. |
 | 401 | No credentials, or they expired. Set `PLATFORM_AGENT_TOKEN` or call `platform_login`. |
 | 403 | Command refused, token lacks a permission, role too low, approval not yet approved or expired, or the action needs a person. |
-| 404 | The approval does not exist. |
+| 404 | The approval or action does not exist, or is not yours. |
 | 409 | The approval was already used, or someone else approved or rejected it first. |
+| 410 | The action request expired. Ask again if it is still needed. |
+| 502 | The action was approved but the change failed. `platform_action_status` shows why. |
 | 504 | The call took longer than the MCP server's time limit. |
 
 ## How it works
@@ -123,6 +170,8 @@ It works only with a person's session (Developer, Tech lead, DevOps or Admin), n
 - Because `platform_run_command` checks the command again before running it, the second call for an approved command also opens a new pending request. It is harmless; reject it or let it expire.
 - Commands run inside the API pod, without a shell, with a 60-second limit, 2 MB of output, and only `PATH`, `HOME`, `KUBECONFIG` and the Kubernetes service address in the environment.
 - Mutating and destructive commands are recorded with their result. Every execution is written to the audit log as `agent_command.execute`.
+- Every audit entry written for an agent names the agent and the person it acts for (`metadata.agent`, `metadata.onBehalfOf`, `metadata.actor`). Actions add `agent_action.request`, `agent_action.approve`, `agent_action.execute` and `agent_action.reject`, plus the normal entry of the change itself (for example `deployment.created`).
+- An approved action runs through the same API route a person would use, as the person the agent acts for. No session token is created for it; a route that needs a fresh two-factor check refuses it.
 - With `AGENT_COMMAND_DRY_RUN=1` on the API (and always in tests), commands are checked but not run; the result says `[dry-run]`.
 
 ## For developers / API
@@ -139,6 +188,11 @@ Permission names, as the API uses them:
 | Read the audit log | `audit:read` |
 | Read install status | `bootstrap:read` |
 | Read session replays (personal data) | `replays:read` (not in the default set) |
+| Ask to deploy | `actions:deploy` (not in the default set) |
+| Ask to roll back | `actions:rollback` (not in the default set) |
+| Ask to change variables | `actions:env` (not in the default set) |
+| Ask to change the deploy folder | `actions:deploy-folder` (not in the default set) |
+| Ask to change autoscaling | `actions:autoscaling` (not in the default set) |
 
 A token with `*` has every scope. Uploading source maps from CI needs the project-bound scope `errors:sourcemaps:<projectId>`; `projects:read` is not enough.
 
@@ -158,6 +212,10 @@ Tool to API mapping:
 | `platform_list_pending_commands` | `GET /api/agent/commands/pending` |
 | `platform_approve_command` / `platform_reject_command` | `POST /api/agent/commands/:id/approve`, `.../reject` |
 | `platform_deploy` | `POST /api/deploy` |
+| `platform_request_*` | `POST /api/agent/actions` with `type` `deploy`, `rollback`, `env.set`, `env.unset`, `deploy_folder.set` or `autoscaling.set` |
+| `platform_action_status` | `GET /api/agent/actions/:id` or `GET /api/agent/actions` |
+| `platform_list_deployments` | `GET /api/deployments/:projectId` |
+| (portal) approve or reject an action | `GET /api/agent/actions/pending`, `POST /api/agent/actions/:id/approve`, `.../reject` |
 | `platform_login` | `POST /api/auth/login` |
 
 MCP resources:
