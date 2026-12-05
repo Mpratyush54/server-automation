@@ -67,6 +67,10 @@ type Config struct {
 	InstallCertManager bool
 	AutoUpdate         bool
 	AutoUpgrade        bool // Opt-in daily release patch upgrades.
+	// PortalHostOperations is PORTAL_HOST_OPERATIONS: "true" lets the portal
+	// start backups and upgrades on the host, "false" keeps them off, ""
+	// (unset, e.g. on a server that joined later) leaves the cluster as it is.
+	PortalHostOperations string
 
 	// InstallKyverno enables the Kyverno admission controller. Only honored
 	// when Profile is full and INSTALL_KYVERNO=true (opt-in; keeps default
@@ -215,6 +219,7 @@ func Load() *Config {
 		SkipPreflight:               os.Getenv("SKIP_PREFLIGHT") == "true",
 		AutoUpdate:                  getEnvBool("AUTO_UPDATE", true),
 		AutoUpgrade:                 getEnvBool("AUTO_UPGRADE", false),
+		PortalHostOperations:        envTriState("PORTAL_HOST_OPERATIONS"),
 		SkipHardening:               !getEnvBool("PLATFORM_HARDEN", true) || getEnvBool("SKIP_HARDENING", false),
 		SkipSSHHardening:            !getEnvBool("PLATFORM_SSH_HARDEN", true),
 		UpstreamDNS:                 strings.TrimSpace(os.Getenv("PLATFORM_UPSTREAM_DNS")),
@@ -687,6 +692,9 @@ func (c *Config) SaveEnvFile(path string) error {
 	b.WriteString(fmt.Sprintf("PLATFORM_IMAGE_TAG=%s\n", c.ImageTag))
 	b.WriteString(fmt.Sprintf("AUTO_UPDATE=%t\n", c.AutoUpdate))
 	b.WriteString(fmt.Sprintf("AUTO_UPGRADE=%t\n", c.AutoUpgrade))
+	if c.PortalHostOperations != "" {
+		b.WriteString(fmt.Sprintf("PORTAL_HOST_OPERATIONS=%s\n", c.PortalHostOperations))
+	}
 	b.WriteString(fmt.Sprintf("PLATFORM_HARDEN=%t\nPLATFORM_WAF=%t\n", !c.SkipHardening, c.WAF))
 	if c.SkipSSHHardening {
 		b.WriteString("PLATFORM_SSH_HARDEN=false\n")
@@ -843,6 +851,18 @@ func getEnvIngressLimit(key string, defaultVal, max int) int {
 		return defaultVal
 	}
 	return n
+}
+
+// envTriState returns "true" or "false" for a set boolean variable and ""
+// when it is unset.
+func envTriState(key string) string {
+	if strings.TrimSpace(os.Getenv(key)) == "" {
+		return ""
+	}
+	if getEnvBool(key, false) {
+		return "true"
+	}
+	return "false"
 }
 
 func getEnvBool(key string, defaultVal bool) bool {

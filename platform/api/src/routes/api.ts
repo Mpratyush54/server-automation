@@ -44,6 +44,7 @@ import appCommandRoutes from './app-commands';
 import registryTokenRoutes from './registry-token';
 import operationRoutes from './operations';
 import backupRoutes from './backups';
+import backupSetupRoutes from './backup-setup';
 import licenseRoutes from './license';
 import telemetryRoutes from './telemetry';
 import privacyRoutes from './privacy';
@@ -102,6 +103,7 @@ router.use('/', mcpConnectionRoutes); // connected AI assistants (remote MCP gra
 router.use('/', notificationRoutes);
 router.use('/', operationRoutes);
 router.use('/', backupRoutes);
+router.use('/', backupSetupRoutes); // backups from the portal: runs platformctl on the host in a Job (#6)
 router.use('/', licenseRoutes);
 router.use('/', syntheticRoutes); // synthetic checks, results, status feed, browser runner (#42)
 router.use('/', observabilityRoutes); // project-scoped Prometheus/Loki/Tempo/Pyroscope query proxies, fleet view (#48)

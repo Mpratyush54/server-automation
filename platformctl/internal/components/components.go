@@ -980,6 +980,9 @@ func InstallPlatform(cfg *config.Config) error {
 	if err := applyAPIRBAC(); err != nil {
 		return err
 	}
+	if err := ReconcileHostOperations(cfg); err != nil {
+		return err
+	}
 	// Backup + platform-api-migrate Job before the API Deployment changes (#17).
 	if err := RunAPIMigrations(cfg, apiImg); err != nil {
 		return err

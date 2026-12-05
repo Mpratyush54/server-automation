@@ -222,3 +222,10 @@
   .st-field-inline { flex-direction: column; }
   .st-port { width: 100%; }
 }
+
+/* Backups (#6) */
+.st-fit { align-self: flex-start; }
+.st-wrap { overflow-wrap: anywhere; }
+.st-inline-num { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.st-inline-num input { width: 5.5em; }
+.st-log { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12px; }

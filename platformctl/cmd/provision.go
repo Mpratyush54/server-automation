@@ -230,6 +230,10 @@ func provisionSteps() error {
 		return err
 	}
 	cfg.RegisterSecrets()
+	if err := offerNightlyBackups(cfg); err != nil {
+		return err
+	}
+	resolvePortalHostOperations(cfg)
 	cfg.PostgresEngine = components.ResolvePostgresEngine(cfg)
 
 	cfg.GenerateSecrets()
