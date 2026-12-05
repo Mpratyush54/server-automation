@@ -102,7 +102,7 @@ func Join(role Role, serverURL, token, githubToken string, o ServerOptions) (err
 	if err != nil {
 		return err
 	}
-	changed, err := joinWriteConfig(content, upstreamDNS())
+	changed, err := joinWriteConfig(content, hostResolv().Servers)
 	if err != nil {
 		return err
 	}
