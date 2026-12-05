@@ -126,6 +126,7 @@ export const DOC_GROUPS: DocGroup[] = [
           p('apt lock', 'troubleshooting/apt-lock', { heading: 'Install' }),
           p('DNS or IPv6 timeout', 'troubleshooting/dns-ipv6-timeout'),
           p('DNS resolution', 'troubleshooting/general-dns-resolution'),
+          p('Pods cannot resolve names', 'troubleshooting/pod-dns'),
           p('sslip.io inside the cluster', 'troubleshooting/sslip-io-dns'),
           p('k3s port conflict', 'troubleshooting/k3s-port-conflict'),
           p('Docker Hub rate limit', 'troubleshooting/dockerhub-rate-limit'),

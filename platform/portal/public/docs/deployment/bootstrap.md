@@ -20,7 +20,7 @@ Full command list: [platformctl CLI](../getting-started/platformctl.md).
 
 1. Apt prerequisites  
 2. Docker CE  
-3. k3s (`--disable traefik`) + CoreDNS patch  
+3. k3s (`--disable traefik`, `resolv-conf` pods can reach) + CoreDNS patch + pod DNS check  
 4. Helm repos  
 5. Namespaces  
 6. ingress-nginx, cert-manager  

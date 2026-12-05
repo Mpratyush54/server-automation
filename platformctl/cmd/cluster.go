@@ -13,8 +13,8 @@ import (
 
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/backup"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/components"
-	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/diagnostics"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/config"
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/diagnostics"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/harden"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/ingressha"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/k3s"
@@ -106,6 +106,7 @@ func init() {
 	joinCmd.Flags().StringVar(&joinNodeIP, "node-ip", "", "address k3s advertises for this node (default PLATFORM_NODE_IP)")
 	joinCmd.Flags().BoolVar(&cfg.SkipPreflight, "skip-preflight", cfg.SkipPreflight, "skip the join checks")
 	joinCmd.Flags().BoolVar(&cfg.SkipHardening, "skip-hardening", cfg.SkipHardening, "leave host security to the operator (PLATFORM_HARDEN=false)")
+	joinCmd.Flags().BoolVar(&cfg.SkipSSHHardening, "skip-ssh-hardening", cfg.SkipSSHHardening, "leave sshd unchanged: keep password login (PLATFORM_SSH_HARDEN=false)")
 	joinCmd.Flags().StringVar(&joinIngressHAMode, "ingress-ha-mode", "", "servers: vip or external, as on the cluster (default INGRESS_HA_MODE)")
 	joinCmd.Flags().StringVar(&joinIngressVIP, "ingress-vip", "", "servers: the cluster's ingress VIP (default INGRESS_VIP)")
 	joinCmd.Flags().StringVar(&joinIngressVIPIface, "ingress-vip-interface", "", "servers: the cluster's kube-vip interface name; empty = default-route autodetect (default INGRESS_VIP_INTERFACE)")
@@ -505,6 +506,8 @@ func joinEnv(c *config.Config) map[string]string {
 		"PLATFORM_CLUSTER_NODES": strings.Join(c.Cluster.Nodes, ","),
 		"PLATFORM_NODE_IP":       c.Cluster.NodeIP,
 		"PLATFORM_HARDEN":        fmt.Sprintf("%t", !c.SkipHardening),
+		"PLATFORM_SSH_HARDEN":    fmt.Sprintf("%t", !c.SkipSSHHardening),
+		"PLATFORM_UPSTREAM_DNS":  c.UpstreamDNS,
 		// Ingress HA (#54): later `harden` runs need API_VIP for its 6443
 		// rule; re-running join must render the same k3s fragment.
 		"INGRESS_HA_MODE":       c.IngressHAMode,
