@@ -2,9 +2,11 @@ const mockApps = { readNamespacedDeployment: jest.fn(), createNamespacedDeployme
 const mockCore = { readNamespacedSecret: jest.fn(), createNamespacedSecret: jest.fn(), replaceNamespacedSecret: jest.fn(), readNamespacedService: jest.fn(), createNamespacedService: jest.fn() };
 jest.mock('@kubernetes/client-node', () => ({ AppsV1Api: 'apps', CoreV1Api: 'core', KubeConfig: class { makeApiClient(type: string) { return type === 'apps' ? mockApps : mockCore; } } }));
 jest.mock('../../../src/lib/kube-config', () => ({ loadKubeConfig: jest.fn() }));
+jest.mock('../../../src/lib/app-resources-store', () => ({ storedEnvironmentResources: jest.fn() }));
 import crypto from 'crypto';
 import { applySourceWorkload, sourceWorkloadReady } from '../../../src/lib/source-deploy';
 import { pullCredential, setRegistrySignerForTests } from '../../../src/lib/registry-token';
+import { storedEnvironmentResources } from '../../../src/lib/app-resources-store';
 const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1', privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 beforeAll(() => { setRegistrySignerForTests(privateKey); process.env.BUILDS_REGISTRY = 'registry.example.com'; });
 afterAll(() => setRegistrySignerForTests(null));
@@ -58,4 +60,16 @@ it('sets the release metadata in the workload itself (no second rollout, no Stat
     { name: 'OTEL_SERVICE_VERSION', value: 'c'.repeat(40) }]));
   const plain = sourceWorkload('ns', 'app', 'img', 'p1', 'staging').spec.template.spec.containers[0].env;
   expect(plain).toEqual([{ name: 'PORT', value: '8080' }]);
+});
+
+it('uses the stored container resources of the environment, else the built-in values', async () => {
+  mockApps.readNamespacedDeployment.mockRejectedValue({ code: 404 });
+  const stored = { requests: { cpu: '250m', memory: '256Mi' }, limits: { cpu: '2', memory: '1Gi' } };
+  (storedEnvironmentResources as jest.Mock).mockResolvedValueOnce(stored);
+  await applySourceWorkload('ns', 'app', 'registry/p@sha256:abc', 'p', 'production');
+  expect(storedEnvironmentResources).toHaveBeenCalledWith('p', 'production');
+  expect(mockApps.createNamespacedDeployment.mock.calls[0][0].body.spec.template.spec.containers[0].resources).toEqual(stored);
+  (storedEnvironmentResources as jest.Mock).mockResolvedValueOnce(null);
+  await applySourceWorkload('ns', 'app', 'registry/p@sha256:abc', 'p', 'production');
+  expect(mockApps.createNamespacedDeployment.mock.calls[1][0].body.spec.template.spec.containers[0].resources).toEqual({ requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '1', memory: '512Mi' } });
 });

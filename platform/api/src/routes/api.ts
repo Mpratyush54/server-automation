@@ -13,6 +13,8 @@ import envSecretRoutes from './env-secrets';
 import deploymentRoutes from './deployments';
 import autoscalingRoutes from './autoscaling';
 import environmentDeployRoutes from './environment-deploy';
+import appResourceRoutes from './app-resources';
+import appStatusRoutes from './app-status';
 import configRoutes from './config';
 import secretRoutes from './secrets';
 import environmentRoutes from './environment';
@@ -67,6 +69,8 @@ router.use('/', projectArgoRoutes);
 router.use('/', deploymentRoutes);
 router.use('/', autoscalingRoutes);
 router.use('/', environmentDeployRoutes); // deploy folder + deploy form validation
+router.use('/', appResourceRoutes); // container CPU/memory per environment
+router.use('/', appStatusRoutes); // pods, events, container logs, env var status per environment
 router.use('/', buildRoutes);
 router.use('/', releaseRoutes);
 router.use('/', configRoutes);

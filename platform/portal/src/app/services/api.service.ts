@@ -39,6 +39,35 @@ export class ApiService {
   putEnvironmentAutoscaling(projectId: string, environmentId: string, settings: any): Observable<any> {
     return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`, settings);
   }
+  // Container CPU/memory and runtime status of one environment
+  getEnvironmentResources(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`);
+  }
+  putEnvironmentResources(projectId: string, environmentId: string, resources: any): Observable<any> {
+    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`, resources);
+  }
+  resetEnvironmentResources(projectId: string, environmentId: string): Observable<any> {
+    return this.http.delete(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`);
+  }
+  getEnvironmentPods(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods`);
+  }
+  getEnvironmentEvents(projectId: string, environmentId: string, filter: { object?: string; type?: string } = {}): Observable<any> {
+    const params: Record<string, string> = {};
+    if (filter.object) params['object'] = filter.object;
+    if (filter.type) params['type'] = filter.type;
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/events`, { params });
+  }
+  getContainerLogs(projectId: string, environmentId: string, pod: string, opts: { container?: string; previous?: boolean; tailLines?: number } = {}): Observable<any> {
+    const params: Record<string, string> = {};
+    if (opts.container) params['container'] = opts.container;
+    if (opts.previous) params['previous'] = 'true';
+    if (opts.tailLines) params['tailLines'] = String(opts.tailLines);
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods/${encodeURIComponent(pod)}/logs`, { params });
+  }
+  getEnvironmentVariableStatus(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/env-status`);
+  }
   deploy(data: any): Observable<any> { return this.http.post(`${this.base}/deploy`, data); }
   /** Deploy form pre-check: deploy folder and hosts other environments own. */
   validateDeploy(projectId: string, body: { environmentId: string; gitPath?: string }): Observable<any> {

@@ -3,6 +3,7 @@ import {
 } from 'typeorm';
 import { Project } from './Project';
 import type { AutoscalingSettings } from '../lib/autoscaling';
+import type { ContainerResources } from '../lib/app-resources';
 
 export enum EnvironmentName {
   PREVIEW = 'preview',
@@ -36,6 +37,10 @@ export class Environment {
 
   @Column({ type: 'jsonb', nullable: true })
   autoscaling: AutoscalingSettings | null;
+
+  /** CPU and memory for Cairn-generated workloads (source builds, previews); null: built-in values. */
+  @Column({ type: 'jsonb', nullable: true })
+  resources: ContainerResources | null;
 
   @Column({ type: 'boolean', default: false, name: 'build_on_push' })
   buildOnPush: boolean;

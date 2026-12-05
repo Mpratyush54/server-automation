@@ -9,6 +9,8 @@ import { loadKubeConfig } from './kube-config';
 import { triggerArgoSync } from './argocd';
 import { argoSourcePath, DEFAULT_DEPLOY_FOLDER } from './deploy-folder';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
+import { ContainerResources, PREVIEW_DEFAULT_RESOURCES, containerResourcesBlock } from './app-resources';
+import { storedEnvironmentResources } from './app-resources-store';
 
 export type { NodeResourceMetrics } from './node-metrics';
 export { parseResourceQuantity, buildNodeResourceMetrics } from './node-metrics';
@@ -215,7 +217,7 @@ export async function deployK8sPreview(
   imageTag: string,
   projectId: string,
   release: string = imageTag,
-  options: { pullSecret?: boolean } = {},
+  options: { pullSecret?: boolean; resources?: ContainerResources | null } = {},
 ): Promise<boolean> {
   const sanitized = branch
     .replace(/^(feature|fix|chore)\//i, '')
@@ -240,6 +242,8 @@ export async function deployK8sPreview(
     await ensureProjectNamespace(projectId, { name: 'preview', namespace });
     // Images from the build registry need the project's pull-only credential, as source workloads do.
     if (options.pullSecret) await (await import('./source-deploy')).applySourcePullSecret(namespace, projectId);
+    // Configuration > Environments > preview > Container resources, else the built-in values.
+    const resources = options.resources === undefined ? await storedEnvironmentResources(projectId, 'preview') : options.resources;
 
     // Create/patch Deployment
     const deployment: k8s.V1Deployment = {
@@ -262,7 +266,7 @@ export async function deployK8sPreview(
               // the namespace's default ServiceAccount carries cairn-registry when one is stored.
               envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }],
               env: [{ name: 'PORT', value: String(PREVIEW_CONTAINER_PORT) }, ...releaseEnv(release)],
-              resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '500m', memory: '512Mi' } },
+              resources: containerResourcesBlock(resources || PREVIEW_DEFAULT_RESOURCES),
               readinessProbe: { tcpSocket: { port: PREVIEW_CONTAINER_PORT }, periodSeconds: 2, failureThreshold: 30 },
               securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
               ports: [{ containerPort: PREVIEW_CONTAINER_PORT }],

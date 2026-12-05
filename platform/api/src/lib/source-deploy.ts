@@ -2,6 +2,8 @@ import * as k8s from '@kubernetes/client-node';
 import { loadKubeConfig } from './kube-config';
 import { pullCredential } from './registry-token';
 import { releaseEnv } from './release-version';
+import { ContainerResources, SOURCE_DEFAULT_RESOURCES, containerResourcesBlock } from './app-resources';
+import { storedEnvironmentResources } from './app-resources-store';
 
 function clients() {
   const kc = new k8s.KubeConfig(); loadKubeConfig(kc);
@@ -14,7 +16,7 @@ const body = (r: any) => r.body || r;
  * generic release injection would roll the Deployment a second time and needs workload rights
  * (StatefulSets) the API does not have in project namespaces.
  */
-export function sourceWorkload(namespace: string, name: string, image: string, projectId: string, environmentName: string, release?: string) {
+export function sourceWorkload(namespace: string, name: string, image: string, projectId: string, environmentName: string, release?: string, resources: ContainerResources | null = null) {
   const labels = { app: name, 'platform.io/project': projectId, 'platform.io/env': environmentName };
   return { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name, namespace, labels }, spec: {
     replicas: 1, selector: { matchLabels: { app: name } }, template: { metadata: { labels }, spec: {
@@ -26,7 +28,8 @@ export function sourceWorkload(namespace: string, name: string, image: string, p
       // namespace written before it existed still starts.
       containers: [{ name: 'app', image, imagePullPolicy: 'Always', ports: [{ containerPort: 8080 }], envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }], env: [{ name: 'PORT', value: '8080' }, ...(release ? releaseEnv(release) : [])],
         readinessProbe: { tcpSocket: { port: 8080 }, initialDelaySeconds: 3, periodSeconds: 5 },
-        resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '1', memory: '512Mi' } },
+        // Configuration > Environments > Container resources (lib/app-resources.ts), else built-in values.
+        resources: containerResourcesBlock(resources || SOURCE_DEFAULT_RESOURCES),
         securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
       }],
     } },
@@ -58,10 +61,11 @@ export async function applySourcePullSecret(namespace: string, projectId: string
   }
 }
 
-export async function applySourceWorkload(namespace: string, name: string, image: string, projectId: string, environmentName: string, release?: string): Promise<void> {
+export async function applySourceWorkload(namespace: string, name: string, image: string, projectId: string, environmentName: string, release?: string, resources?: ContainerResources | null): Promise<void> {
   const { apps, core } = clients();
   await applySourcePullSecret(namespace, projectId);
-  const desired: any = sourceWorkload(namespace, name, image, projectId, environmentName, release);
+  const stored = resources === undefined ? await storedEnvironmentResources(projectId, environmentName) : resources;
+  const desired: any = sourceWorkload(namespace, name, image, projectId, environmentName, release, stored);
   try {
     const current = body(await apps.readNamespacedDeployment({ namespace, name }));
     if (current.metadata?.labels?.['platform.io/project'] !== projectId) throw new Error('Source deployment name is already in use');

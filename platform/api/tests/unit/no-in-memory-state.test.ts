@@ -16,6 +16,8 @@ const ALLOWED: Record<string, string> = {
   'middleware/auth.ts': 'local cache with pub/sub invalidation',
   // Request-scoped lookup table (users by id) inside one handler.
   'routes/projects.ts': 'request-scoped',
+  // App status (pods, env var status): per-response lookup tables inside one request.
+  'lib/app-status.ts': 'request-scoped',
   // Observability proxies (#48): per-response lookup tables (series by label, graph edges).
   'lib/observability-backends.ts': 'request-scoped',
   'routes/observability.ts': 'request-scoped',
