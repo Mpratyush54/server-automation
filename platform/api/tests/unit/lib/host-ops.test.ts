@@ -10,7 +10,7 @@ jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CoreV1Api: '
 
 import {
   HOST_OP_IMAGE, HOST_OP_INPUT_SECRET, HOST_OPS_ENABLE_COMMAND, HostOpBusyError, HostOpDisabledError, HostOpInvalidError, NSENTER, hostOperationsEnabled, hostOpsDisabledBody, PLATFORMCTL, hostOpJobName, hostOpStatus, readHostOp,
-  renderHostOpJob, scrubHostOpLog, setHostOpClientsForTests, startHostOp, validateHostOpArgs,
+  renderHostOpJob, scrubHostOpLog, setHostOpClientsForTests, startHostOp, validateHostOpArgs, deleteInputOnceStarted, setInputWatchForTests,
 } from '../../../src/lib/host-ops';
 
 const job = (name: string, kind: string, status: any = {}, created = '2026-12-01T00:00:00Z') => ({
@@ -182,6 +182,41 @@ describe('off by default', () => {
     expect(b).toMatchObject({ code: 'host_operations_disabled', enableCommand: HOST_OPS_ENABLE_COMMAND, serverCommand: 'sudo platformctl backup --all' });
     expect(HOST_OPS_ENABLE_COMMAND).toBe('sudo platformctl host-operations enable');
     expect(new HostOpDisabledError().status).toBe(403);
+  });
+});
+
+describe('input Secret lifetime', () => {
+  afterEach(() => setInputWatchForTests((name, uid, c) => { deleteInputOnceStarted(name, uid, c).catch(() => undefined); }));
+
+  it('starts watching the run as soon as its input is stored', async () => {
+    const watch = jest.fn();
+    setInputWatchForTests(watch);
+    const c = fakeClients();
+    c.core.createNamespacedSecret.mockImplementation(async (a: any) => ({ ...a.body, metadata: { ...a.body.metadata, uid: 'secret-uid' } }));
+    const s = await startHostOp({ kind: 'restore-test', args: ['backup', 'restore-test', '--identity-from-env'], requestedBy: 'x', summary: 's', input: { PLATFORMCTL_AGE_IDENTITY: 'k' } }, c);
+    expect(watch).toHaveBeenCalledWith(s.name, 'secret-uid', c);
+    watch.mockClear();
+    await startHostOp({ kind: 'backup', args: ['backup', '--all'], requestedBy: 'x', summary: 's' }, fakeClients());
+    expect(watch).not.toHaveBeenCalled();
+  });
+
+  it('deletes only that Secret, once the container started, without a status read', async () => {
+    const c = fakeClients([job('platform-op-restore-test-1-aaaa', 'restore-test', { active: 1 })]);
+    c.core.deleteNamespacedSecret.mockResolvedValue({});
+    c.core.listNamespacedPod
+      .mockResolvedValueOnce({ items: [{ metadata: { name: 'p' }, status: { containerStatuses: [{ state: { waiting: { reason: 'ContainerCreating' } } }] } }] })
+      .mockResolvedValue({ items: [{ metadata: { name: 'p' }, status: { containerStatuses: [{ state: { running: {} } }] } }] });
+    const sleep = jest.fn(async () => undefined);
+    expect(await deleteInputOnceStarted('platform-op-restore-test-1-aaaa', 'secret-uid', c, { sleep })).toBe(true);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(c.core.deleteNamespacedSecret).toHaveBeenCalledTimes(1);
+    expect(c.core.deleteNamespacedSecret.mock.calls[0][0]).toMatchObject({ name: HOST_OP_INPUT_SECRET, body: { preconditions: { uid: 'secret-uid' } } });
+  });
+
+  it('a newer run\'s Secret (uid mismatch, 409) is left alone without an error', async () => {
+    const c = fakeClients([job('platform-op-backup-target-1-aaaa', 'backup-target', { succeeded: 1 })]);
+    c.core.deleteNamespacedSecret.mockRejectedValue({ code: 409 });
+    expect(await deleteInputOnceStarted('platform-op-backup-target-1-aaaa', 'old-uid', c, { sleep: async () => undefined })).toBe(true);
   });
 });
 

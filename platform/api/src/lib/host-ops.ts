@@ -325,10 +325,48 @@ export async function activeHostOp(c = clients()): Promise<HostOpStatus | null> 
   return null;
 }
 
-async function deleteInput(c: HostOpClients): Promise<void> {
-  try { await c.core.deleteNamespacedSecret({ namespace: HOST_OP_NAMESPACE, name: HOST_OP_INPUT_SECRET }); }
-  catch (e) { if (!isCode(e, 404)) throw e; }
+async function deleteInput(c: HostOpClients, uid?: string): Promise<void> {
+  // With a uid only that Secret goes: a later run may already have stored its own input.
+  const opts = uid ? { body: { preconditions: { uid } } } : {};
+  try { await c.core.deleteNamespacedSecret({ namespace: HOST_OP_NAMESPACE, name: HOST_OP_INPUT_SECRET, ...opts } as any); }
+  catch (e) { if (!isCode(e, 404) && !isCode(e, 409)) throw e; }
 }
+
+export interface InputWatchOptions { intervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void> }
+const unrefSleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as any).unref?.(); });
+
+/**
+ * Deletes the input Secret `secretUid` as soon as the Job's container has started (it has read its
+ * environment) or the run is over, without waiting for someone to read the run's status. Best
+ * effort: readHostOp, the next start and the Job's owner reference remain as fallbacks.
+ */
+export async function deleteInputOnceStarted(name: string, secretUid: string | undefined, c: HostOpClients, o: InputWatchOptions = {}): Promise<boolean> {
+  const interval = o.intervalMs ?? 2000;
+  const deadline = Date.now() + (o.timeoutMs ?? 15 * 60_000);
+  const sleep = o.sleep ?? unrefSleep;
+  while (Date.now() < deadline) {
+    try {
+      const job = body(await c.batch.readNamespacedJob({ namespace: HOST_OP_NAMESPACE, name }));
+      const pod = await podOf(c, name);
+      const cs = pod?.status?.containerStatuses?.[0]?.state;
+      const state = hostOpStatus(job, pod).state;
+      if (cs?.running || cs?.terminated || state === 'succeeded' || state === 'failed') {
+        await deleteInput(c, secretUid);
+        return true;
+      }
+    } catch (e) {
+      if (isCode(e, 404)) { await deleteInput(c, secretUid).catch(() => undefined); return true; }
+    }
+    await sleep(interval);
+  }
+  return false;
+}
+
+let inputWatch: ((name: string, secretUid: string | undefined, c: HostOpClients) => void) | null = (name, uid, c) => {
+  deleteInputOnceStarted(name, uid, c).catch(() => undefined);
+};
+/** Tests replace (or turn off with null) the background input watcher. */
+export function setInputWatchForTests(fn: typeof inputWatch): void { inputWatch = fn; }
 
 /** Delete finished runs beyond HISTORY_KEEP for `kind`. */
 async function prune(c: HostOpClients, jobs: any[], kind: HostOpKind): Promise<void> {
@@ -364,8 +402,9 @@ export async function startHostOp(req: HostOpRequest, c = clients()): Promise<Ho
       // Owned by the Job: if the API never gets to delete it, garbage collection does when the
       // Job is pruned. The pod waits (CreateContainerConfigError) until it exists.
       const uid = created?.metadata?.uid;
+      let secret: any;
       try {
-        await c.core.createNamespacedSecret({
+        secret = await c.core.createNamespacedSecret({
           namespace: HOST_OP_NAMESPACE,
           body: {
             apiVersion: 'v1', kind: 'Secret', type: 'Opaque',
@@ -380,6 +419,8 @@ export async function startHostOp(req: HostOpRequest, c = clients()): Promise<Ho
         try { await c.batch.deleteNamespacedJob({ namespace: HOST_OP_NAMESPACE, name, propagationPolicy: 'Background' }); } catch { /* best effort */ }
         throw e;
       }
+      // Gone once the container has read it, even if nobody opens the run's status.
+      inputWatch?.(name, body(secret)?.metadata?.uid, c);
     }
     return hostOpStatus(created || job);
   } finally {
