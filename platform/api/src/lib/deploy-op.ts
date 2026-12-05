@@ -91,7 +91,7 @@ export function selectAppService(services: any[], expectedNames: string[]): { na
 export function missingServiceMessage(namespace: string, gitPath: string, expected: string[], found: any[], readError = ''): string {
   const names = found.map(s => s.metadata?.name).filter(Boolean);
   const seen = readError ? `the Services could not be listed (${readError})`
-    : names.length ? `found ${names.length} Services (${names.join(', ')}) but none matches` : 'found no Service';
+    : names.length ? `found ${names.length} Service${names.length === 1 ? "" : "s"} (${names.join(', ')}) but none matches` : 'found no Service';
   return `No Service to route the app's domain to in namespace ${namespace}: ${seen}. `
     + `Add a Service to the manifests in ${gitPath} named ${expected.map(n => `"${n}"`).join(' or ')}, `
     + `or label the app's Service ${INGRESS_SERVICE_LABEL}: "true".`;

@@ -55,7 +55,7 @@ describe('the Service an Argo CD app is routed to', () => {
   it('says which Service names and label it expected', () => {
     const message = mod.missingServiceMessage('shop-ns', 'k8s', ['shop', 'sdk-demo'], [{ metadata: { name: 'db' } }]);
     expect(message).toContain('shop-ns');
-    expect(message).toContain('found 1 Services (db) but none matches');
+    expect(message).toContain('found 1 Service (db) but none matches');
     expect(message).toContain('"shop" or "sdk-demo"');
     expect(message).toContain('platform.io/ingress: "true"');
     expect(mod.missingServiceMessage('ns', 'k8s', ['a'], [])).toContain('found no Service');
