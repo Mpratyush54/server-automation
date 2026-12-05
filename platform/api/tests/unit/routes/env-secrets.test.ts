@@ -83,6 +83,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   for (const u of [DEVOPS, DEV]) repo('User').rows.push({ ...u, isActive: true, roleId: null });
   repo('Environment').rows.push({ id: ENV_ID, projectId: PROJECT, name: 'development', namespace: NS, isActive: true });
+  repo('Project').rows.push({ id: PROJECT, name: 'shop', isActive: true });
   sas.set(`${NS}/default`, { metadata: { name: 'default', namespace: NS } });
   mockAccess.mockResolvedValue({ ok: true });
 });
@@ -175,6 +176,8 @@ describe('cairn-sdk rotation', () => {
     expect(res.body.tokenId).toBe(fresh.id);
     expect(JSON.stringify(res.body)).not.toContain(fresh.token);
     expect(Buffer.from(secrets.get(`${NS}/cairn-sdk`).data.PLATFORM_SDK_TOKEN, 'base64').toString()).toBe(fresh.token);
+    expect(Buffer.from(secrets.get(`${NS}/cairn-sdk`).data.PLATFORM_PROJECT_NAME, 'base64').toString()).toBe('shop');
+    expect(Buffer.from(secrets.get(`${NS}/cairn-sdk`).data.PLATFORM_ENVIRONMENT, 'base64').toString()).toBe('development');
 
     const status = await request(app).get(`/api/projects/${PROJECT}/environments/development/sdk-secret`).set(as(devopsToken));
     expect(status.status).toBe(200);

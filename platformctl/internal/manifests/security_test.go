@@ -27,9 +27,9 @@ func TestAPIRBACIsDedicatedAndResourceScoped(t *testing.T) {
 	for _, required := range []string{"kind: ServiceAccount", "name: platform-api", "resourceNames:", "platform-env", "platform-rotate-pending", "platform-credentials", "platform-oidc-signing-key", "namespace: databases", "namespace: argocd", "name: platform-namespace-baseline", "kind: ValidatingAdmissionPolicy", "name: platform-project-namespaces", "failurePolicy: Fail",
 		// #55: the project-namespace "secrets: create" grant is limited to the named pull Secret.
 		"name: platform-project-secrets", "object.metadata.name in ['source-registry', 'cairn-registry']", "object.type == 'kubernetes.io/dockerconfigjson'", "key: platform.io/project, operator: Exists",
-		// Environment secrets: cairn-sdk carries exactly PLATFORM_URL + PLATFORM_SDK_TOKEN; the default
+		// Environment secrets: cairn-sdk carries exactly its four PLATFORM_* keys; the default
 		// ServiceAccount may only gain or lose the cairn-registry pull secret.
-		"object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque'", "size(object.data) == 2 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data",
+		"object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque'", "size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data",
 		"name: platform-project-serviceaccounts", "object.metadata.name == 'default'", "s.name != 'cairn-registry'",
 		// Project deletion: namespace and Argo CD Application deletes are confined by admission.
 		"name: platform-project-namespace-delete", "operations: [\"DELETE\"]", "name: platform-argocd-application-delete", "['platform', 'platform-sdk']",

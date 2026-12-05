@@ -67,7 +67,7 @@ import { ApiService } from '../../services/api.service';
       <div class="card-header"><h2 id="set-sdk-secret-title">SDK secret per environment</h2></div>
       <div class="panel-body">
         <p class="hint">
-          Each deploy writes <span class="mono">cairn-sdk</span> with <span class="mono">PLATFORM_URL</span> and a token that only works
+          Each deploy writes <span class="mono">cairn-sdk</span> with <span class="mono">PLATFORM_URL</span>, the project and environment names, and a token that only works
           for that environment. Load it with <span class="mono">envFrom: [{{ '{' }} secretRef: {{ '{' }} name: cairn-sdk {{ '}' }} {{ '}' }}]</span>.
           Rotating revokes the old token at once; restart or redeploy the environment afterwards.
         </p>

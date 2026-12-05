@@ -4,14 +4,16 @@ Every environment of a project runs in its own Kubernetes namespace. On each dep
 
 | Secret | Type | Contents | Used for |
 |---|---|---|---|
-| `cairn-sdk` | Opaque | `PLATFORM_URL`, `PLATFORM_SDK_TOKEN` | The Cairn SDKs in your app |
+| `cairn-sdk` | Opaque | `PLATFORM_URL`, `PLATFORM_SDK_TOKEN`, `PLATFORM_PROJECT_NAME`, `PLATFORM_ENVIRONMENT` | The Cairn SDKs in your app |
 | `cairn-registry` | `kubernetes.io/dockerconfigjson` | Your registry login | Pulling private images |
 
 `cairn-registry` is only written after you save a registry credential for the project (see below).
 
 ## cairn-sdk: the SDK token for the environment
 
-`PLATFORM_SDK_TOKEN` is a server SDK token that only works for **this project and this environment**. For example, a token from the development namespace can't read production settings or database credentials, and it stops working when its environment is removed. `PLATFORM_URL` is the API's address inside the cluster (`http://platform-api.platform.svc.cluster.local:3000`). The namespace network rules already allow apps to reach it. An administrator can point it somewhere else by setting `PLATFORM_SDK_URL` on the API.
+`PLATFORM_SDK_TOKEN` is a server SDK token that only works for **this project and this environment**. SDK endpoints use the token's environment: when the app names no environment, it gets its own, and requests that name another environment are refused. The token stops working when its environment is removed. `PLATFORM_URL` is the API's address inside the cluster (`http://platform-api.platform.svc.cluster.local:3000`). The namespace network rules already allow apps to reach it. An administrator can point it somewhere else by setting `PLATFORM_SDK_URL` on the API.
+
+`PLATFORM_PROJECT_NAME` and `PLATFORM_ENVIRONMENT` hold the project and environment names, so the SDK connects as the right project and environment without extra settings.
 
 To use it, load the Secret in your Deployment:
 

@@ -196,8 +196,8 @@ spec:
     message: "The platform API may only write the source-registry and cairn-registry image-pull Secrets and the cairn-sdk Secret in project namespaces"
   - expression: "object.metadata.name == 'cairn-sdk' || (has(object.data) && size(object.data) == 1 && '.dockerconfigjson' in object.data)"
     message: "The source-registry and cairn-registry Secrets may only carry .dockerconfigjson"
-  - expression: "object.metadata.name != 'cairn-sdk' || (has(object.data) && size(object.data) == 2 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data)"
-    message: "The cairn-sdk Secret may only carry PLATFORM_URL and PLATFORM_SDK_TOKEN"
+  - expression: "object.metadata.name != 'cairn-sdk' || (has(object.data) && size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data)"
+    message: "The cairn-sdk Secret may only carry PLATFORM_URL, PLATFORM_SDK_TOKEN, PLATFORM_PROJECT_NAME and PLATFORM_ENVIRONMENT"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -512,9 +512,10 @@ rules:
 - apiGroups: [""]
   resources: ["secrets"]
   verbs: ["create"]
-# Environment secrets (lib/env-secrets.ts): cairn-sdk (PLATFORM_URL + an
-# environment-bound SDK token) and cairn-registry (the project's pull
-# credential), named only; writes are confined by platform-project-secrets.
+# Environment secrets (lib/env-secrets.ts): cairn-sdk (PLATFORM_URL, an
+# environment-bound SDK token, project and environment names) and
+# cairn-registry (the project's pull credential), named only; writes are
+# confined by platform-project-secrets.
 - apiGroups: [""]
   resources: ["secrets"]
   resourceNames: ["cairn-sdk", "cairn-registry"]

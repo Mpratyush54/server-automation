@@ -3,7 +3,8 @@
  * hand (they used to be missing from new environments, which then failed with ImagePullBackOff or
  * an SDK without a token):
  *
- *  - `cairn-sdk` (Opaque): PLATFORM_URL and PLATFORM_SDK_TOKEN for the Cairn SDKs. The token is a
+ *  - `cairn-sdk` (Opaque): PLATFORM_URL, PLATFORM_SDK_TOKEN, PLATFORM_PROJECT_NAME and
+ *    PLATFORM_ENVIRONMENT for the Cairn SDKs. The token is a
  *    server SDK credential bound to this project AND environment (`managed`, `environmentId`),
  *    minted once and reused on every deploy while it is active. Rotation revokes it and mints a
  *    new one. Apps load it with `envFrom: [{ secretRef: { name: cairn-sdk } }]`; workloads the
@@ -82,7 +83,8 @@ function sameData(a: Record<string, string> | undefined, b: Record<string, strin
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a as Record<string, string>)[k] === b[k]);
 }
 
-export interface EnvRef { id: string; name: string; namespace: string }
+/** An environment of a project. projectName goes into cairn-sdk (PLATFORM_PROJECT_NAME). */
+export interface EnvRef { id: string; name: string; namespace: string; projectName: string }
 
 function labels(projectId: string, envName: string): Record<string, string> {
   return { 'app.kubernetes.io/managed-by': 'platform', 'platform.io/project': projectId, 'platform.io/env': envName };
@@ -139,13 +141,21 @@ export function newSdkToken(): string {
   return `sdk_live_${randomBytes(16).toString('hex')}`;
 }
 
-export function buildSdkSecret(namespace: string, projectId: string, envName: string, token: string, url = platformSdkUrl()) {
+/** Keys of cairn-sdk; the platform-project-secrets admission policy allows exactly these. */
+export const SDK_SECRET_KEYS = ['PLATFORM_URL', 'PLATFORM_SDK_TOKEN', 'PLATFORM_PROJECT_NAME', 'PLATFORM_ENVIRONMENT'] as const;
+
+export function buildSdkSecret(namespace: string, projectId: string, env: { name: string; projectName: string }, token: string, url = platformSdkUrl()) {
   return {
     apiVersion: 'v1',
     kind: 'Secret',
     type: 'Opaque',
-    metadata: { name: SDK_SECRET_NAME, namespace, labels: labels(projectId, envName) },
-    data: { PLATFORM_URL: b64(url), PLATFORM_SDK_TOKEN: b64(token) },
+    metadata: { name: SDK_SECRET_NAME, namespace, labels: labels(projectId, env.name) },
+    data: {
+      PLATFORM_URL: b64(url),
+      PLATFORM_SDK_TOKEN: b64(token),
+      PLATFORM_PROJECT_NAME: b64(env.projectName),
+      PLATFORM_ENVIRONMENT: b64(env.name),
+    },
   };
 }
 
@@ -183,7 +193,7 @@ export async function ensureEnvironmentSdkSecret(projectId: string, env: EnvRef,
   let credential = await findManagedSdkToken(projectId, env.id);
   const minted = !credential;
   if (!credential) credential = await mintManagedSdkToken(projectId, env);
-  const outcome = await upsertSecret(api, buildSdkSecret(namespace, projectId, env.name, credential.token));
+  const outcome = await upsertSecret(api, buildSdkSecret(namespace, projectId, env, credential.token));
   return { outcome, tokenId: credential.id, minted };
 }
 
@@ -199,7 +209,7 @@ export async function rotateEnvironmentSdkSecret(projectId: string, env: EnvRef,
   const credential = await mintManagedSdkToken(projectId, env);
   try {
     const api = client ?? (await coreApi());
-    const outcome = await upsertSecret(api, buildSdkSecret(namespace, projectId, env.name, credential.token));
+    const outcome = await upsertSecret(api, buildSdkSecret(namespace, projectId, env, credential.token));
     return { outcome, tokenId: credential.id };
   } catch (err) {
     return { outcome: 'error', tokenId: credential.id, error: describeError(err) };
@@ -207,7 +217,7 @@ export async function rotateEnvironmentSdkSecret(projectId: string, env: EnvRef,
 }
 
 /** Revoke the environment's managed token and remove its Secret (environment removal). */
-export async function revokeEnvironmentSdkSecret(projectId: string, env: EnvRef, namespace = env.namespace, client?: EnvSecretApi): Promise<{ revoked: number; secret: 'deleted' | 'absent' }> {
+export async function revokeEnvironmentSdkSecret(projectId: string, env: Omit<EnvRef, 'projectName'>, namespace = env.namespace, client?: EnvSecretApi): Promise<{ revoked: number; secret: 'deleted' | 'absent' }> {
   const repo = await sdkRepo();
   const res = await repo.update({ projectId, environmentId: env.id, managed: true, status: 'active' } as any, { status: 'revoked' });
   const api = client ?? (await coreApi());
@@ -314,7 +324,7 @@ export async function ensureServiceAccountPullSecret(namespace: string, present:
 export type RegistryOutcome = SecretOutcome | 'deleted' | 'absent';
 
 /** Write (or, with no credential, remove) the namespace's cairn-registry Secret and SA entry. */
-export async function applyRegistrySecret(projectId: string, env: EnvRef, cred: RegistryCredentialInput | null, namespace = env.namespace, client?: EnvSecretApi, retryDelaysMs?: number[]): Promise<{ secret: RegistryOutcome; serviceAccount: string }> {
+export async function applyRegistrySecret(projectId: string, env: Omit<EnvRef, 'projectName'>, cred: RegistryCredentialInput | null, namespace = env.namespace, client?: EnvSecretApi, retryDelaysMs?: number[]): Promise<{ secret: RegistryOutcome; serviceAccount: string }> {
   const api = client ?? (await coreApi());
   if (!cred) {
     const serviceAccount = await ensureServiceAccountPullSecret(namespace, false, api, retryDelaysMs);

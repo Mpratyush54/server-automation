@@ -14,6 +14,7 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
+import { Project } from '../entities/Project';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { ProjectRegistryCredential } from '../entities/ProjectRegistryCredential';
 import { UserRole } from '../entities/User';
@@ -126,7 +127,9 @@ router.post('/projects/:projectId/environments/:environmentId/sdk-secret/rotate'
     if (!(await access(req, res))) return;
     const env = await loadEnvironment(req, res);
     if (!env) return;
-    const result = await rotateEnvironmentSdkSecret(req.params.projectId, { id: env.id, name: String(env.name), namespace: env.namespace }, env.namespace);
+    const project = await (await getDb()).getRepository(Project).findOne({ where: { id: req.params.projectId } });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const result = await rotateEnvironmentSdkSecret(req.params.projectId, { id: env.id, name: String(env.name), namespace: env.namespace, projectName: project.name }, env.namespace);
     const authReq = req as AuthenticatedRequest;
     await logAudit({
       userId: authReq.user?.id, action: 'sdk_secret.rotated', targetType: 'Environment', targetId: env.id,

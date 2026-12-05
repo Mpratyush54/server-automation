@@ -39,7 +39,7 @@ import {
 } from '../../../src/lib/env-secrets';
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
-const ENV = { id: '22222222-2222-4222-8222-222222222222', name: 'development', namespace: 'shop-development-0123456789abcdef' };
+const ENV = { id: '22222222-2222-4222-8222-222222222222', name: 'development', namespace: 'shop-development-0123456789abcdef', projectName: 'shop' };
 const NS = ENV.namespace;
 const READ_PACKAGES_TOKEN = 'ghp_TESTONLYnotarealtoken0000000000000';
 
@@ -99,7 +99,7 @@ afterAll(() => { delete process.env.SECRETS_ENCRYPTION_KEY; });
 const client = () => api as unknown as EnvSecretApi;
 
 describe('cairn-sdk', () => {
-  it('mints one environment-bound server token and writes PLATFORM_URL + PLATFORM_SDK_TOKEN', async () => {
+  it('mints one environment-bound server token and writes the URL, token, project and environment', async () => {
     const r = await ensureEnvironmentSdkSecret(PROJECT, ENV, NS, client());
     expect(r).toMatchObject({ outcome: 'created', minted: true });
     const tokens = repo('SdkCredential').rows;
@@ -108,7 +108,9 @@ describe('cairn-sdk', () => {
     expect(tokens[0].token).toMatch(/^sdk_live_[0-9a-f]{32}$/);
     const secret = api.secrets.get(`${NS}/${SDK_SECRET_NAME}`);
     expect(secret.type).toBe('Opaque');
-    expect(Object.keys(secret.data).sort()).toEqual(['PLATFORM_SDK_TOKEN', 'PLATFORM_URL']);
+    expect(Object.keys(secret.data).sort()).toEqual(['PLATFORM_ENVIRONMENT', 'PLATFORM_PROJECT_NAME', 'PLATFORM_SDK_TOKEN', 'PLATFORM_URL']);
+    expect(decode(secret.data.PLATFORM_PROJECT_NAME)).toBe('shop');
+    expect(decode(secret.data.PLATFORM_ENVIRONMENT)).toBe('development');
     expect(decode(secret.data.PLATFORM_URL)).toBe(DEFAULT_PLATFORM_SDK_URL);
     expect(decode(secret.data.PLATFORM_SDK_TOKEN)).toBe(tokens[0].token);
     expect(secret.metadata.labels).toMatchObject({ 'app.kubernetes.io/managed-by': 'platform', 'platform.io/project': PROJECT, 'platform.io/env': 'development' });
@@ -134,6 +136,13 @@ describe('cairn-sdk', () => {
     const secret = api.secrets.get(`${NS}/${SDK_SECRET_NAME}`);
     expect(decode(secret.data.PLATFORM_URL)).toBe('https://api.example.test');
     expect(api.replaceNamespacedSecret.mock.calls[0][0].body.metadata.resourceVersion).toBeDefined();
+  });
+
+  it('rewrites PLATFORM_PROJECT_NAME after a rename without minting a token', async () => {
+    await ensureEnvironmentSdkSecret(PROJECT, ENV, NS, client());
+    const r = await ensureEnvironmentSdkSecret(PROJECT, { ...ENV, projectName: 'shop-renamed' }, NS, client());
+    expect(r).toMatchObject({ outcome: 'updated', minted: false });
+    expect(decode(api.secrets.get(`${NS}/${SDK_SECRET_NAME}`).data.PLATFORM_PROJECT_NAME)).toBe('shop-renamed');
   });
 
   it('mints a new token when the managed one was revoked (e.g. deleted in the portal)', async () => {

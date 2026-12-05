@@ -178,7 +178,7 @@ export const deployOperation = defineOperation<DeployState>({
         }
         // cairn-sdk (PLATFORM_URL + an environment-bound SDK token) and cairn-registry (the
         // project's pull credential, also listed on the default ServiceAccount). Never fatal.
-        const secrets = await ensureEnvironmentSecrets(project.id, { id: env.id, name: String(env.name), namespace: target.namespace }, target.namespace);
+        const secrets = await ensureEnvironmentSecrets(project.id, { id: env.id, name: String(env.name), namespace: target.namespace, projectName: project.name }, target.namespace);
         const secretWarnings = secrets.warnings;
         dep.metadata = { ...(dep.metadata || {}), namespaceWarnings, ...(secretWarnings.length ? { secretWarnings } : {}) };
         for (const warning of [...namespaceWarnings, ...secretWarnings]) console.warn(`[deploy:${dep.id}] ${warning}`);
