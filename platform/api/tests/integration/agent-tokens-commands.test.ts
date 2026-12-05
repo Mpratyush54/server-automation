@@ -70,7 +70,8 @@ let agentRecord: any = {
   tokenPrefix: AGENT_PREFIX,
   tokenHash: AGENT_HASH,
   scopes: ['commands:validate', 'commands:execute', 'projects:read', 'logs:read', 'cluster:read', 'audit:read', 'bootstrap:read'],
-  createdByUserId: ADMIN.id,
+  // Owned by the tech lead: destructive requests need someone other than the owner to approve (four eyes).
+  createdByUserId: TECH_LEAD.id,
   lastUsedAt: null,
   expiresAt: null,
   revokedAt: null,

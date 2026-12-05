@@ -65,7 +65,7 @@ describe('validateRegistration', () => {
 describe('scope ceiling', () => {
   it('maps roles to grantable scopes', () => {
     expect(allowedScopesForRole('viewer')).toEqual(['projects:read', 'logs:read']);
-    expect(allowedScopesForRole('tech_lead')).toEqual(['projects:read', 'logs:read', 'audit:read', 'commands:validate']);
+    expect(allowedScopesForRole('tech_lead')).toEqual(['projects:read', 'logs:read', 'audit:read', 'commands:validate', 'actions:deploy', 'actions:rollback', 'actions:env', 'actions:deploy-folder']);
     expect(allowedScopesForRole('admin')).toContain('commands:execute');
     expect(allowedScopesForRole('nope')).toEqual([]);
   });
