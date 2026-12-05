@@ -15,7 +15,7 @@ Follow [docs/mcp/for-agents.md](../../../docs/mcp/for-agents.md) in full. This s
 Env:
 
 - `PLATFORM_URL` — API base (domain or IP; with or without `/api`)
-- `PLATFORM_AGENT_TOKEN` — `plat_agent_*` (create via human `POST /api/agent-tokens`)
+- `PLATFORM_AGENT_TOKEN` — `plat_agent_*`. Each person creates their own on the portal page **AI agents (MCP)** (`POST /api/agent-tokens/mine`); it acts for them.
 
 ```bash
 cd platform/mcp-server && npm run build && npm start
@@ -53,6 +53,7 @@ Resources: `platform://openapi` `platform://command-policy`
 | GET | `/api/health` | none |
 | GET | `/api/openapi.json` | none |
 | GET | `/api/agent-tokens/me` | agent or human |
+| POST | `/api/agent-tokens/mine` | any signed-in human (personal token) |
 | POST | `/api/agent-tokens` | human admin/devops |
 | POST | `/api/agent/commands/validate` | `commands:validate` |
 | POST | `/api/agent/commands/execute` | `commands:execute` |
