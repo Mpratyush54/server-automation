@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * folder and autoscaling requested by an AI agent use the same approval table as guarded
  * commands. Additive and idempotent; existing rows become `kind = 'command'`.
  */
-export class AgentTypedActions1799000000630 implements MigrationInterface {
-  name = 'AgentTypedActions1799000000630';
+export class AgentTypedActions1799000000720 implements MigrationInterface {
+  name = 'AgentTypedActions1799000000720';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`ALTER TABLE "agent_command_approvals" ADD COLUMN IF NOT EXISTS "kind" character varying(32) NOT NULL DEFAULT 'command'`);
