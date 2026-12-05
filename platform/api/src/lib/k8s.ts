@@ -8,7 +8,6 @@ import { deploymentRestartAnnotationsPatch, deploymentRestartJsonPatch } from '.
 import { loadKubeConfig } from './kube-config';
 import { triggerArgoSync } from './argocd';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
-import { applySourcePullSecret } from './source-deploy';
 
 export type { NodeResourceMetrics } from './node-metrics';
 export { parseResourceQuantity, buildNodeResourceMetrics } from './node-metrics';
@@ -239,7 +238,7 @@ export async function deployK8sPreview(
     const namespace = previewNamespace(projectId);
     await ensureProjectNamespace(projectId, { name: 'preview', namespace });
     // Images from the build registry need the project's pull-only credential, as source workloads do.
-    if (options.pullSecret) await applySourcePullSecret(namespace, projectId);
+    if (options.pullSecret) await (await import('./source-deploy')).applySourcePullSecret(namespace, projectId);
 
     // Create/patch Deployment
     const deployment: k8s.V1Deployment = {

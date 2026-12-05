@@ -23,7 +23,7 @@ jest.mock('../../../src/lib/webhook-dedupe', () => ({
 }));
 jest.mock('../../../src/lib/github-app', () => ({ githubWebhookSecrets: async () => [], verifyHubSignature: () => mockVerify(), handleInstallationWebhook: jest.fn() }));
 jest.mock('../../../src/lib/gitlab-app', () => ({ gitlabWebhookSecrets: async () => [], verifyGitlabTokenAgainst: () => mockVerify() }));
-jest.mock('../../../src/lib/k8s', () => ({ deployK8sPreview: jest.fn() }));
+jest.mock('../../../src/lib/k8s', () => ({ deployK8sPreview: jest.fn(), terminateK8sPreview: jest.fn(), previewResourceName: () => 'preview-name', previewNamespace: () => 'preview-ns' }));
 jest.mock('../../../src/lib/gitlab', () => ({ triggerPipeline: jest.fn() }));
 jest.mock('../../../src/lib/clickup', () => ({}));
 import router from '../../../src/routes/webhooks';
@@ -139,4 +139,21 @@ describe('pushes no build picks up (bug: Pending deployments that never run)', (
     const result = await push('github');
     expect(result.status).toBe(200); expect(result.body.deployed).toBe(false);
   });
+});
+
+it.each([
+  ['github', 'push', { ref: 'refs/heads/feature/x', after: 'a'.repeat(40), repository: { clone_url: 'https://github.com/acme/app.git' } }],
+  ['gitlab', 'Push Hook', { ref: 'refs/heads/feature/x', after: 'a'.repeat(40), project: { http_url: 'https://gitlab.com/acme/app.git' } }],
+  ['github', 'pull_request', { action: 'opened', pull_request: { number: 3, head: { ref: 'feature/x', sha: 'a'.repeat(40) }, base: { repo: { clone_url: 'https://github.com/acme/app.git' } } } }],
+  ['gitlab', 'Merge Request Hook', { object_attributes: { action: 'open', iid: 3, source_branch: 'feature/x', last_commit: { id: 'a'.repeat(40) } }, project: { http_url: 'https://gitlab.com/acme/app.git' } }],
+])('a %s %s preview with no built image is skipped with a reason, never deployed', async (provider, event, payload) => {
+  mockPush.mockResolvedValue('none');
+  const { deployK8sPreview } = jest.requireMock('../../../src/lib/k8s');
+  const result = await request(app).post(`/webhooks/${provider}`).set(provider === 'github' ? 'x-github-event' : 'x-gitlab-event', event as string).send(payload);
+  expect(result.status).toBe(200);
+  expect(result.body).toEqual(expect.objectContaining({ success: true, deployed: false }));
+  expect(result.body.message).toContain('preview not deployed');
+  expect(deployK8sPreview).not.toHaveBeenCalled();
+  // No deployment marked Building/Deployed for an image that does not exist.
+  expect(mockSave.mock.calls.map(c => c[0]).filter((r: any) => r.entity === 'Deployment' && r.status !== 'terminated')).toEqual([]);
 });

@@ -68,3 +68,24 @@ it('Sentinel mode: re-creates missing project and API users on every data node (
   expect(master.admin.disconnect).toHaveBeenCalled();
   expect(promoted.admin.disconnect).toHaveBeenCalled();
 });
+
+it('restores a user from the id-keyed secrets when stale name-keyed rows of an earlier release remain', async () => {
+  const { mergeStoredRedisUsers } = await import('../../../src/lib/redis-acl-reconcile');
+  const envId = '6f1c2b8e-3a4d-4c5e-9f00-112233445566';
+  const values = (password: string) => ({ REDIS_USERNAME: 'plat_a_dev', REDIS_PASSWORD: password, REDIS_KEY_PREFIX: 'plat:a:dev:' });
+  // Whatever order the database returns the rows in, the current (id-keyed) password wins.
+  for (const groups of [
+    [{ projectId: 'p', environment: envId, values: values('current-password') }, { projectId: 'p', environment: 'development', values: values('stale-password') }],
+    [{ projectId: 'p', environment: 'development', values: values('stale-password') }, { projectId: 'p', environment: envId, values: values('current-password') }],
+  ]) {
+    const users = mergeStoredRedisUsers(groups);
+    expect(users).toHaveLength(1);
+    expect(users[0]).toEqual(expect.objectContaining({ username: 'plat_a_dev', password: 'current-password' }));
+  }
+  // Different users of one project stay separate; incomplete rows are skipped.
+  expect(mergeStoredRedisUsers([
+    { projectId: 'p', environment: 'development', values: values('a') },
+    { projectId: 'p', environment: 'production', values: { ...values('b'), REDIS_USERNAME: 'plat_a_prod' } },
+    { projectId: 'p', environment: 'staging', values: { REDIS_USERNAME: 'plat_a_stg' } },
+  ]).map(u => u.username).sort()).toEqual(['plat_a_dev', 'plat_a_prod']);
+});

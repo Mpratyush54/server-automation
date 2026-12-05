@@ -15,3 +15,14 @@ it('a resumed deployment is not superseded by itself', () => {
   expect((where.id as unknown as FindOperator<string>).type).toBe('not');
   expect((where.id as unknown as FindOperator<string>).value).toBe('d1');
 });
+
+it('fails a rollout only after the same fatal pod problem is seen on consecutive polls', async () => {
+  const { workloadProblemTracker, WorkloadProblemError } = await import('../../../src/lib/deploy-op');
+  const diagnose: any = jest.fn();
+  const tracker = workloadProblemTracker(3, diagnose as any);
+  diagnose.mockResolvedValueOnce('pull failed').mockResolvedValueOnce(null).mockResolvedValueOnce('pull failed').mockResolvedValueOnce('pull failed');
+  for (let i = 0; i < 4; i++) await tracker.check('ns', 'web');
+  diagnose.mockResolvedValueOnce('pull failed');
+  await expect(tracker.check('ns', 'web')).rejects.toBeInstanceOf(WorkloadProblemError);
+  expect(diagnose).toHaveBeenCalledWith('ns', 'web');
+});
