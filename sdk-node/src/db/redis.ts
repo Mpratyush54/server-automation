@@ -53,6 +53,11 @@ export class RedisManager {
       password: config.password || process.env.PLATFORM_REDIS_PASSWORD || undefined,
       keyPrefix: config.keyPrefix || process.env.PLATFORM_REDIS_KEY_PREFIX || undefined,
       db: config.db ?? (process.env.PLATFORM_REDIS_DB ? parseInt(process.env.PLATFORM_REDIS_DB, 10) : undefined),
+      // ioredis' ready check sends INFO on every (re)connect. INFO is in @dangerous, which the
+      // per-project ACL user does not have (+@all -@admin -@dangerous), so it logged
+      // "NOPERM ... 'info'" on startup. In Sentinel mode the master role is verified through
+      // Sentinel itself, and a demoted master is handled by reconnectOnError (READONLY).
+      enableReadyCheck: false,
     };
     if (sentinels?.length) {
       this._mode = 'sentinel';
