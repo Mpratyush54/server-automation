@@ -25,6 +25,7 @@ import {
   type AliasOutcome,
   deleteRegistryCredential,
   findManagedSdkToken,
+  loadRegistryCredential,
   publicRegistryView,
   rotateEnvironmentSdkSecret,
   saveRegistryCredential,
@@ -94,7 +95,13 @@ router.get('/projects/:projectId/registry-credential', expressAuthenticate, asyn
 router.put('/projects/:projectId/registry-credential', expressAuthenticate, writers, async (req: Request, res: Response) => {
   try {
     if (!(await access(req, res))) return;
-    const input = validateRegistryInput(req.body);
+    // No token with a credential already stored: keep the stored token (e.g. only the extra names changed).
+    let body = req.body || {};
+    if ((body.token === undefined || body.token === null || body.token === '') && typeof body === 'object') {
+      const stored = await loadRegistryCredential(req.params.projectId).catch(() => null);
+      if (stored) body = { ...body, token: stored.token };
+    }
+    const input = validateRegistryInput(body);
     if (input.ok === false) return res.status(400).json({ error: input.error });
     const authReq = req as AuthenticatedRequest;
     const before = await (await getDb()).getRepository(ProjectRegistryCredential).findOne({ where: { projectId: req.params.projectId } });

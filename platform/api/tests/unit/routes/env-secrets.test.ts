@@ -159,7 +159,9 @@ describe('registry credential', () => {
     expect(res.body.extraSecretNames).toEqual(['ghcr-pull', 'regcred']);
     expect(secrets.get(`${NS}/ghcr-pull`).metadata.labels['platform.io/registry-alias']).toBe('true');
     expect(secrets.has(`${NS}/regcred`)).toBe(true);
-    const next = await request(app).put(credUrl).set(as(devopsToken)).send({ username: 'octo', token: TOKEN, extraSecretNames: 'ghcr-pull' });
+    // No token: the stored one is kept (only the extra names change).
+    const next = await request(app).put(credUrl).set(as(devopsToken)).send({ username: 'octo', extraSecretNames: 'ghcr-pull' });
+    expect(next.status).toBe(200);
     expect(next.body.extraSecretNames).toEqual(['ghcr-pull']);
     expect(secrets.has(`${NS}/regcred`)).toBe(false);
     expect(secrets.has(`${NS}/ghcr-pull`)).toBe(true);
