@@ -2184,13 +2184,63 @@ paths:
                 version: { type: string }
                 branch: { type: string }
                 commitSha: { type: string }
+                gitPath: { type: string, description: "Deploy folder; saved as the environment's deploy folder. Relative, no '..'." }
       responses:
         '201':
           description: Deployment created (includes operationId)
+        '400':
+          description: Invalid request, or an invalid gitPath (code invalid_deploy_folder)
         '409':
-          description: Another deploy/rollback/restart/terminate holds lock:project:<id>:deploy:<env> (operationId of the holder)
+          description: Another deploy/rollback/restart/terminate holds lock:project:<id>:deploy:<env> (operationId of the holder), or the host is used by another environment (code host_conflict, conflicts[])
         '422':
           description: Idempotency-Key reused with a different body
+  /projects/{projectId}/deploy/validate:
+    post:
+      tags: [Deployments]
+      summary: Deploy form pre-check (deploy folder and hosts other environments own); changes nothing
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environmentId]
+              properties:
+                environmentId: { type: string, format: uuid }
+                gitPath: { type: string }
+      responses:
+        '200':
+          description: "{ ok, deployFolder, savedDeployFolder, folderError, host, conflicts[] }"
+        '404':
+          description: Environment not found
+  /projects/{projectId}/environments/{environmentId}/deploy-folder:
+    put:
+      tags: [Deployments]
+      summary: Set the environment's deploy folder (Argo CD source path); an existing Application follows it
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deployFolder: { type: string, nullable: true }
+      responses:
+        '200':
+          description: "{ id, deployFolder, applied: updated | next-deploy | kept | error }"
+        '400':
+          description: Invalid folder (code invalid_deploy_folder)
+        '404':
+          description: Environment not found
   /operations/{id}:
     get:
       tags: [Operations]
