@@ -21,6 +21,7 @@ This file provides a machine-readable index of all documentation pages for LLM c
 - `docs/guides/secrets-management.md` — Store secrets and settings for your app: Configuration > Variables, encryption, history, SDK config
 - `docs/guides/preview-environments.md` — Preview environment pipeline
 - `docs/guides/app-resources-and-status.md` — Container CPU/memory per environment, and app status: pods, events, container logs, variable status
+- `docs/guides/run-command.md` — Run a one-off command (migration, seed) from the app's image: argv or shell, step-up, time limit, history
 - `docs/guides/monitoring.md` — See what your apps are doing: project Monitoring views, fleet Monitoring, Grafana
 - `docs/guides/observability.md` — Search logs, traces and metrics: Monitoring views (Overview, Logs, Traces, Users, Resources), limits, API
 - `docs/guides/frontend-rum.md` — Monitor real users in the browser: React/Angular SDK web vitals, errors, routes, session replay, privacy

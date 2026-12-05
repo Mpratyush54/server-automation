@@ -229,6 +229,8 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
     // Registry aliases: unnamed update/delete, admitted only for the API's labeled copies.
     { apiGroups: [''], resources: ['secrets'], verbs: ['update', 'delete'] },
     { apiGroups: [''], resources: ['serviceaccounts'], resourceNames: ['default'], verbs: ['get', 'update'] },
+    // Run command: command-run Jobs only (platform-project-jobs admission policy).
+    { apiGroups: ['batch'], resources: ['jobs'], verbs: ['get', 'create', 'delete'] },
   ]);
   const secretReads = baseline.rules.filter((r: any) => r.resources.includes('secrets') && r.verbs.includes('get'));
   expect(secretReads).toEqual([

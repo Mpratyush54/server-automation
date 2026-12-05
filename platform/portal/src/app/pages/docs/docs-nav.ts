@@ -51,6 +51,7 @@ export const DOC_GROUPS: DocGroup[] = [
           p('Connect GitHub or GitLab', 'guides/git-providers'),
           p('Branches and Argo CD', 'guides/gitops-branches'),
           p('Production checklist', 'guides/production-checklist'),
+          p('Run a command', 'guides/run-command'),
         ],
       }),
     ],

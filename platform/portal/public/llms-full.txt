@@ -166,6 +166,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/guides/preview-environments
 - https://cairnpaas.dev/docs/guides/production-checklist.md
   html: https://cairnpaas.dev/docs/guides/production-checklist
+- https://cairnpaas.dev/docs/guides/run-command.md
+  html: https://cairnpaas.dev/docs/guides/run-command
 - https://cairnpaas.dev/docs/guides/secrets-management.md
   html: https://cairnpaas.dev/docs/guides/secrets-management
 - https://cairnpaas.dev/docs/guides/status-pages.md
