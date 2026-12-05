@@ -473,6 +473,13 @@ rules:
 - apiGroups: ["cert-manager.io"]
   resources: ["certificates"]
   verbs: ["list"]
+# Environment variable status (lib/app-status.ts): get (no list or watch) the
+# ConfigMaps a workload in this project namespace references, to report whether
+# each exists and its key names. Values are never returned. Secrets stay
+# unreadable: their state comes from pod status and events.
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get"]
 
 - apiGroups: ["autoscaling"]
   resources: ["horizontalpodautoscalers"]
