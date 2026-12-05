@@ -245,7 +245,7 @@ spec:
   policyName: platform-project-serviceaccounts
   validationActions: [Deny]
 ---
-# Host operations started from the portal (backups, backup settings): the API
+# Host operations started from the portal (backups, backup settings, upgrades): the API
 # runs `platformctl` on the host in a Job, with the same root/hostPID boundary
 # as the nightly platform-backup-nightly CronJob. RBAC cannot look inside a Job,
 # so this policy pins what the API may create: one container, the fixed image
@@ -286,7 +286,7 @@ spec:
   - name: args
     expression: "has(variables.c.args) ? variables.c.args : []"
   validations:
-  - expression: "variables.op in ['backup', 'restore-test', 'backup-target', 'backup-key', 'backup-schedule']"
+  - expression: "variables.op in ['backup', 'restore-test', 'backup-target', 'backup-key', 'backup-schedule', 'upgrade']"
     message: "The platform API may only manage its own host operation Jobs"
   - expression: "request.operation != 'UPDATE'"
     message: "Host operation Jobs cannot be changed after they are created"
@@ -296,7 +296,7 @@ spec:
     message: "Host operation Jobs may only run /usr/local/bin/platformctl on the host"
   - expression: "request.operation == 'DELETE' || !has(variables.c.env) || variables.c.env.all(e, e.name in ['BACKUP_S3_ACCESS_KEY', 'BACKUP_S3_SECRET_KEY', 'PLATFORMCTL_AGE_IDENTITY'] && has(e.valueFrom) && has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name == 'platform-host-op-input')"
     message: "Host operation Jobs read their input only from the platform-host-op-input Secret"
-  - expression: "request.operation == 'DELETE' || (variables.op == 'backup' && variables.args == ['backup', '--all']) || (variables.op == 'restore-test' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'restore-test' && variables.args.all(a, a.matches('^(backup|restore-test|--identity-from-env|--from=[0-9A-Za-z.-]{1,64})$'))) || (variables.op == 'backup-target' && size(variables.args) >= 4 && variables.args[0] == 'backup' && variables.args[1] == 'target' && variables.args[2] == 'set' && variables.args.all(a, a.matches('^(backup|target|set|--endpoint=https?://[A-Za-z0-9.:/_-]{1,255}|--bucket=[a-z0-9][a-z0-9.-]{1,62}|--region=[A-Za-z0-9-]{1,32}|--prefix=[A-Za-z0-9._/-]{1,200})$'))) || (variables.op == 'backup-key' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'init' && variables.args.all(a, a.matches('^(backup|init|--replace|--recipient=age1[0-9a-z]{50,70}|--keep-(daily|weekly|monthly)=[0-9]{1,4})$'))) || (variables.op == 'backup-schedule' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'schedule' && variables.args.all(a, a.matches('^(backup|schedule|--off|--at=([01][0-9]|2[0-3]):[0-5][0-9]|--keep-(daily|weekly|monthly)=[0-9]{1,4})$')))"
+  - expression: "request.operation == 'DELETE' || (variables.op == 'upgrade' && size(variables.args) == 3 && variables.args[0] == 'upgrade' && variables.args[1].matches('^--to=v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$') && variables.args[2] == '--yes') || (variables.op == 'backup' && variables.args == ['backup', '--all']) || (variables.op == 'restore-test' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'restore-test' && variables.args.all(a, a.matches('^(backup|restore-test|--identity-from-env|--from=[0-9A-Za-z.-]{1,64})$'))) || (variables.op == 'backup-target' && size(variables.args) >= 4 && variables.args[0] == 'backup' && variables.args[1] == 'target' && variables.args[2] == 'set' && variables.args.all(a, a.matches('^(backup|target|set|--endpoint=https?://[A-Za-z0-9.:/_-]{1,255}|--bucket=[a-z0-9][a-z0-9.-]{1,62}|--region=[A-Za-z0-9-]{1,32}|--prefix=[A-Za-z0-9._/-]{1,200})$'))) || (variables.op == 'backup-key' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'init' && variables.args.all(a, a.matches('^(backup|init|--replace|--recipient=age1[0-9a-z]{50,70}|--keep-(daily|weekly|monthly)=[0-9]{1,4})$'))) || (variables.op == 'backup-schedule' && size(variables.args) >= 3 && variables.args[0] == 'backup' && variables.args[1] == 'schedule' && variables.args.all(a, a.matches('^(backup|schedule|--off|--at=([01][0-9]|2[0-3]):[0-5][0-9]|--keep-(daily|weekly|monthly)=[0-9]{1,4})$')))"
     message: "Host operation arguments are not on the allowed list"
 ---
 apiVersion: v1
@@ -370,7 +370,7 @@ metadata:
 rules:
 - apiGroups: [""]
   resources: ["configmaps"]
-  resourceNames: ["platform-backup-backup", "platform-backup-restore-test", "platform-backup-target", "platform-backup-settings", "platform-license-status"]
+  resourceNames: ["platform-backup-backup", "platform-backup-restore-test", "platform-backup-target", "platform-backup-settings", "platform-upgrade-history", "platform-license-status"]
   verbs: ["get"]
 - apiGroups: [""]
   resources: ["secrets"]

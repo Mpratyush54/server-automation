@@ -41,8 +41,8 @@ const LOW_PRIORITY = ['nice', '-n', '19', 'ionice', '-c', '3'];
 /** Finished runs kept per kind (shown as history). */
 export const HISTORY_KEEP = 10;
 
-export type HostOpKind = 'backup' | 'restore-test' | 'backup-target' | 'backup-key' | 'backup-schedule';
-export const HOST_OP_KINDS: HostOpKind[] = ['backup', 'restore-test', 'backup-target', 'backup-key', 'backup-schedule'];
+export type HostOpKind = 'backup' | 'restore-test' | 'backup-target' | 'backup-key' | 'backup-schedule' | 'upgrade';
+export const HOST_OP_KINDS: HostOpKind[] = ['backup', 'restore-test', 'backup-target', 'backup-key', 'backup-schedule', 'upgrade'];
 export type HostOpState = 'pending' | 'running' | 'succeeded' | 'failed';
 
 /** Environment variables a Job may read from the input Secret (also pinned by admission). */
@@ -113,12 +113,17 @@ const ARG_RULES: Record<HostOpKind, { head: string[]; arg: RegExp; exact?: strin
   'backup-target': { head: ['backup', 'target', 'set'], arg: /^(backup|target|set|--endpoint=https?:\/\/[A-Za-z0-9.:/_-]{1,255}|--bucket=[a-z0-9][a-z0-9.-]{1,62}|--region=[A-Za-z0-9-]{1,32}|--prefix=[A-Za-z0-9._/-]{1,200})$/ },
   'backup-key': { head: ['backup', 'init'], arg: /^(backup|init|--replace|--recipient=age1[0-9a-z]{50,70}|--keep-(daily|weekly|monthly)=[0-9]{1,4})$/ },
   'backup-schedule': { head: ['backup', 'schedule'], arg: /^(backup|schedule|--off|--at=([01][0-9]|2[0-3]):[0-5][0-9]|--keep-(daily|weekly|monthly)=[0-9]{1,4})$/ },
+  // Exactly `upgrade --to=vX.Y.Z --yes`: a stable release, nothing else (no --allow-unreleased).
+  upgrade: { head: ['upgrade'], arg: /^$/, exact: [] },
 };
 
 /** True when `args` would pass the admission policy for `kind`. */
 export function validateHostOpArgs(kind: HostOpKind, args: string[]): boolean {
   const rule = ARG_RULES[kind];
   if (!rule || !Array.isArray(args)) return false;
+  if (kind === 'upgrade') {
+    return args.length === 3 && args[0] === 'upgrade' && /^--to=v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$/.test(args[1]) && args[2] === '--yes';
+  }
   if (rule.exact) return args.length === rule.exact.length && args.every((a, i) => a === rule.exact![i]);
   // At least one option after the subcommand (the policy's size() checks).
   if (args.length < rule.head.length + 1) return false;
