@@ -11,7 +11,7 @@ import { argoAppName, deployK8sPreview, ensureAndSyncArgoApp, ensureProjectIngre
 import { diagnoseWorkloads } from './workload-diagnosis';
 import { syncProjectRepoCredential } from './argocd-repo-creds';
 import { reportNamespaceBaseline } from './namespace-backfill';
-import { ensureProjectNamespace } from './namespace-baseline';
+import { ensureNamespaceWithProjectSettings } from './environment-baselines';
 import { defineOperation } from './operations';
 import { loadKubeConfig } from './kube-config';
 import { applyEnvironmentAutoscaling } from './autoscaling-k8s';
@@ -237,7 +237,8 @@ export const deployOperation = defineOperation<DeployState>({
         }
         // Namespace isolation baseline (#22): labels, PSA, NetworkPolicies, quota, LimitRange.
         const target = env.name === EnvironmentName.PREVIEW ? { name: 'preview', namespace: previewNamespace(project.id) } : env;
-        await ensureProjectNamespace(project.id, target);
+        // With the project's ResourceQuota overrides: a deploy must not reset them.
+        await ensureNamespaceWithProjectSettings(project.id, target);
         const baselineReport = await reportNamespaceBaseline(project.id, target);
         const namespaceWarnings = baselineReport.warnings.flatMap((w) => w.warnings.map((message) => `${w.pod}: ${message}`));
         if (baselineReport.desired.namespace.metadata.labels['pod-security.kubernetes.io/enforce'] !== 'restricted') {

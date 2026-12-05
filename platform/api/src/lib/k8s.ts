@@ -1,5 +1,4 @@
 import { releaseEnv } from './release-version';
-import { ensureProjectNamespace } from './namespace-baseline';
 import { createHash } from 'crypto';
 import { assignedNamespace } from './project-namespace';
 import * as k8s from '@kubernetes/client-node';
@@ -11,6 +10,15 @@ import { argoSourcePath, DEFAULT_DEPLOY_FOLDER } from './deploy-folder';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
 import { ContainerResources, PREVIEW_DEFAULT_RESOURCES, containerResourcesBlock } from './app-resources';
 import { storedEnvironmentResources } from './app-resources-store';
+
+/**
+ * The namespace baseline with the project's ResourceQuota overrides (lib/environment-baselines.ts),
+ * so previews, Ingress writes and Argo CD syncs do not reset the quota set under Usage. Loaded lazily:
+ * environment-baselines pulls in the database layer.
+ */
+async function ensureProjectNamespace(projectId: string, env: { name: string; namespace: string }): Promise<unknown> {
+  return (await import('./environment-baselines')).ensureNamespaceWithProjectSettings(projectId, env);
+}
 
 export type { NodeResourceMetrics } from './node-metrics';
 export { parseResourceQuantity, buildNodeResourceMetrics } from './node-metrics';

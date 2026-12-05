@@ -1,6 +1,5 @@
 import { projectRevision } from '../lib/project-revision';
-import { ensureProjectNamespace } from '../lib/namespace-baseline';
-import { requestProjectEnvironmentBaselines } from '../lib/environment-baselines';
+import { ensureNamespaceWithProjectSettings, requestProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
@@ -350,7 +349,7 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
     // Auto-create / refresh ArgoCD Application from SDK register (GitHub → ArgoCD)
     if (useGitops) {
       try {
-        await ensureProjectNamespace(project.id, env);
+        await ensureNamespaceWithProjectSettings(project.id, env);
         // Private GitHub repositories: give Argo CD the App credential before it clones.
         await syncProjectRepoCredential(project);
         const customApi = new k8s.KubeConfig();

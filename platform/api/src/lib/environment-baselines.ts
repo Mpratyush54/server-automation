@@ -94,6 +94,19 @@ export async function baselineSettings(projectId: string, envName: string): Prom
 }
 
 /**
+ * ensureProjectNamespace with the project's ResourceQuota overrides. Deploys, previews, Ingress
+ * writes, Argo CD syncs and SDK registration re-apply the baseline; without the overrides each of
+ * them would reset the quota an admin set under Usage. If the settings cannot be read, the
+ * baseline's own defaults apply, as before.
+ */
+export async function ensureNamespaceWithProjectSettings(projectId: string, env: { name: string; namespace: string }): Promise<unknown> {
+  const { ensureProjectNamespace } = await baselineModule();
+  let settings: BaselineSettings | undefined;
+  try { settings = await baselineSettings(projectId, String(env.name)); } catch { settings = undefined; }
+  return settings ? ensureProjectNamespace(projectId, env, { settings }) : ensureProjectNamespace(projectId, env);
+}
+
+/**
  * A status from namespaceBaselineStatus that re-applying the baseline would not change. Extra
  * NetworkPolicies make `policyApplied` false but are never removed by the baseline, so only the
  * baseline's own policies count here (`baselinePoliciesApplied`).
