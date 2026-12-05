@@ -67,17 +67,110 @@ function stripPrefix(prefix: string, name: unknown): unknown {
   return name;
 }
 
+// ── Keys ioredis' keyPrefix can miss ─────────────────────────────────────────
+
+const word = (v: unknown): string => (typeof v === 'string' || Buffer.isBuffer(v) ? v.toString().toUpperCase() : '');
+
+/** Positions of the stream keys of XREAD / XREADGROUP: the first half of the args after STREAMS. */
+function streamKeyPositions(args: unknown[], from: number): number[] {
+  for (let i = from; i < args.length - 1; i++) {
+    if (word(args[i]) !== 'STREAMS') continue;
+    const count = Math.floor((args.length - 1 - i) / 2);
+    return Array.from({ length: count }, (_, k) => i + 1 + k);
+  }
+  return [];
+}
+
+/** EVAL-style commands: `numkeys` at position `at`, then that many keys. */
+function numkeysPositions(args: unknown[], at: number): number[] {
+  const n = Number(args[at]);
+  if (!Number.isInteger(n) || n <= 0) return [];
+  return Array.from({ length: Math.min(n, args.length - at - 1) }, (_, k) => at + 1 + k);
+}
+
+const subcommandKey = (subcommands: string[]) => (args: unknown[]) => (subcommands.includes(word(args[0])) ? [1] : []);
+const first = () => [0];
+
+/**
+ * Where the keys of these commands are, independent of ioredis' command table. ioredis applies
+ * `keyPrefix` from the Redis command table, and Redis 7 reports container commands such as XGROUP
+ * and XINFO with no keys at all (their keys are declared per subcommand), so ioredis sent
+ * `XGROUP CREATE orders ...` unprefixed and the project ACL (`~prefix*`) refused it with NOPERM.
+ * The other entries are covered by ioredis today; listing them makes the SDK correct with any
+ * ioredis version. A key that already starts with the prefix is never prefixed again, so keys
+ * ioredis did prefix (and names an app prefixed by hand) are left alone.
+ */
+const KEY_POSITIONS: Record<string, (args: unknown[]) => number[]> = {
+  xgroup: subcommandKey(['CREATE', 'CREATECONSUMER', 'DELCONSUMER', 'DESTROY', 'SETID']),
+  xinfo: subcommandKey(['STREAM', 'GROUPS', 'CONSUMERS']),
+  xread: (args) => streamKeyPositions(args, 0),
+  xreadgroup: (args) => streamKeyPositions(args, 3), // GROUP <group> <consumer> first
+  xadd: first, xack: first, xpending: first, xclaim: first, xautoclaim: first,
+  xdel: first, xlen: first, xrange: first, xrevrange: first, xtrim: first, xsetid: first,
+  lmove: () => [0, 1], blmove: () => [0, 1],
+  eval: (args) => numkeysPositions(args, 1), evalsha: (args) => numkeysPositions(args, 1),
+  eval_ro: (args) => numkeysPositions(args, 1), evalsha_ro: (args) => numkeysPositions(args, 1),
+  fcall: (args) => numkeysPositions(args, 1), fcall_ro: (args) => numkeysPositions(args, 1),
+};
+
+function addKeyPrefix(prefix: string, key: unknown): unknown {
+  if (typeof key === 'number') return prefix + String(key);
+  return Array.isArray(key) ? key : addPrefix(prefix, key);
+}
+
+/** XREAD / XREADGROUP reply: `[[stream, entries], ...]` or null. Strip the prefix from each stream. */
+export function stripStreamNames(prefix: string, reply: unknown): unknown {
+  if (!Array.isArray(reply)) return reply;
+  return reply.map((entry) => (Array.isArray(entry) && entry.length ? [stripPrefix(prefix, entry[0]), ...entry.slice(1)] : entry));
+}
+
+/** The parts of an ioredis Command this module touches. */
+export interface PrefixableCommand { name: string; args: unknown[]; resolve?: (value: unknown) => void }
+
+/**
+ * Prefix the keys of an ioredis Command that ioredis' `keyPrefix` left unprefixed, and make the
+ * stream names of an XREAD / XREADGROUP reply come back without the prefix. Runs once per command
+ * (ioredis re-sends queued commands through sendCommand after a reconnect).
+ */
+export function prefixCommandKeys(prefix: string, command: PrefixableCommand): void {
+  const c = command as PrefixableCommand & { __platformKeysPrefixed?: boolean };
+  if (!prefix || !c || c.__platformKeysPrefixed || typeof c.name !== 'string' || !Array.isArray(c.args)) return;
+  c.__platformKeysPrefixed = true;
+  const name = c.name.toLowerCase();
+  const locate = KEY_POSITIONS[name];
+  if (!locate) return;
+  for (const i of locate(c.args)) {
+    if (i < c.args.length) c.args[i] = addKeyPrefix(prefix, c.args[i]);
+  }
+  if ((name === 'xread' || name === 'xreadgroup') && typeof c.resolve === 'function') {
+    const resolve = c.resolve;
+    c.resolve = (value: unknown) => resolve(stripStreamNames(prefix, value));
+  }
+}
+
 /**
  * The project ACL user may only use channels under its key prefix (`&prefix*`), but ioredis'
  * `keyPrefix` does not apply to channels. Patch a client instance so pub/sub channel names and
  * patterns are prefixed on the way out and stripped again on received messages; apps keep
  * using their own channel names. Clients from `duplicate()` (needed for subscriber
  * connections) are patched the same way. Names that already carry the prefix are left alone.
+ *
+ * When the client's own `keyPrefix` is this prefix, keys ioredis does not prefix (XGROUP, XINFO;
+ * see KEY_POSITIONS) are prefixed too, and XREAD / XREADGROUP replies name streams without the
+ * prefix. This hooks `sendCommand`, which every command goes through: client methods, `call()`,
+ * pipelines and MULTI.
  */
 export function withChannelPrefix<T extends Redis>(client: T, prefix?: string): T {
   if (!prefix || (client as any).__platformChannelPrefix) return client;
   const c = client as any;
   c.__platformChannelPrefix = prefix;
+  if (c.options?.keyPrefix === prefix && typeof c.sendCommand === 'function') {
+    const sendCommand = c.sendCommand;
+    c.sendCommand = function (this: any, command: any, ...rest: unknown[]) {
+      prefixCommandKeys(prefix, command);
+      return sendCommand.call(this, command, ...rest);
+    };
+  }
   for (const command of CHANNEL_COMMANDS) {
     const original = c[command];
     if (typeof original !== 'function') continue;
@@ -260,8 +353,10 @@ export class RedisManager {
 
   /**
    * The underlying ioredis client (null before `connect()`). Keys are confined to the project
-   * prefix by ioredis' `keyPrefix`; pub/sub channel names are prefixed by the SDK, so
-   * `client.publish('events', ...)` and `client.duplicate().subscribe('events')` just work.
+   * prefix by ioredis' `keyPrefix`, plus the SDK for the stream keys ioredis misses (XGROUP,
+   * XINFO); pub/sub channel names are prefixed by the SDK, so `client.publish('events', ...)`,
+   * `client.duplicate().subscribe('events')` and `client.xgroup('CREATE', 'orders', ...)` just
+   * work, and XREAD / XREADGROUP replies name streams without the prefix.
    */
   get client(): Redis | null { return this.redis; }
 

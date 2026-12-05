@@ -1,5 +1,6 @@
 import { projectRevision } from '../lib/project-revision';
 import { ensureProjectNamespace } from '../lib/namespace-baseline';
+import { requestProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
@@ -223,6 +224,8 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
         projectId: project.id,
       });
       env = await envRepo.save(env);
+      // A new environment gets its namespace baseline and Secrets now, not on its first deploy.
+      requestProjectEnvironmentBaselines(project.id, [String(envName)]);
     } else {
       // Force server-owned domain (ignore any client override)
       let envDirty = false;

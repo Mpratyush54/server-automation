@@ -139,7 +139,7 @@ export class ApiService {
   deleteProjectToken(projectId: string, tokenId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/tokens/${tokenId}`); }
   // Per-environment secrets: registry pull credential (cairn-registry) and the cairn-sdk token.
   getRegistryCredential(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/registry-credential`); }
-  saveRegistryCredential(projectId: string, data: { registryHost: string; username: string; token: string }): Observable<any> {
+  saveRegistryCredential(projectId: string, data: { registryHost: string; username: string; token?: string; extraSecretNames?: string | string[] }): Observable<any> {
     return this.http.put(`${this.base}/projects/${projectId}/registry-credential`, data);
   }
   deleteRegistryCredential(projectId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/registry-credential`); }

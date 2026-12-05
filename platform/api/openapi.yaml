@@ -980,16 +980,20 @@ paths:
         - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
-          description: '`{ configured, secretName: cairn-registry, registryHost?, username?, updatedAt? }`'
+          description: '`{ configured, secretName: cairn-registry, extraSecretNames, registryHost?, username?, updatedAt? }`'
         '403':
           description: No DevOps access to the project
     put:
       tags: [Projects]
-      summary: Store the pull credential (encrypted) and write cairn-registry into deployed environments
+      summary: Store the pull credential (encrypted) and write cairn-registry into every environment now
       description: |
         Needs the DevOps or Tech Lead role and DevOps access to the project. The token (e.g. a GitHub token with
-        read:packages) is never returned. Each deployed environment namespace gets the `cairn-registry`
-        dockerconfigjson Secret, listed in the imagePullSecrets of its default ServiceAccount.
+        read:packages) is never returned. Every environment namespace gets the `cairn-registry` dockerconfigjson
+        Secret right away, listed in the imagePullSecrets of its default ServiceAccount; an environment whose
+        namespace baseline is missing gets it applied first. `extraSecretNames` writes the same credential under
+        other names too (for manifests that set their own imagePullSecrets, e.g. `ghcr-pull`); a Secret of that
+        name not created by Cairn is left alone and reported in `warnings`. Omit `token` to keep the stored one;
+        omit `extraSecretNames` to keep the stored list, send `[]` to clear it.
       security:
         - bearerAuth: []
       parameters:
@@ -1000,21 +1004,26 @@ paths:
           application/json:
             schema:
               type: object
-              required: [username, token]
+              required: [username]
               properties:
                 registryHost: { type: string, default: ghcr.io }
                 username: { type: string }
-                token: { type: string, writeOnly: true }
+                token: { type: string, writeOnly: true, description: Required unless a credential is stored }
+                extraSecretNames:
+                  description: Up to 5 Secret names (list, or a comma separated string)
+                  oneOf:
+                    - { type: array, maxItems: 5, items: { type: string } }
+                    - { type: string }
       responses:
         '200':
-          description: '`{ configured, registryHost, username, updatedAt, environments: { <env>: created|updated|unchanged|not-deployed|error } }`'
+          description: '`{ configured, registryHost, username, extraSecretNames, updatedAt, environments: { <env>: created|updated|unchanged|not-deployed|error }, warnings? }`'
         '400':
-          description: Invalid host, username or token
+          description: Invalid host, username, token or extra name
         '403':
           description: Missing role or project access
     delete:
       tags: [Projects]
-      summary: Delete the pull credential and remove cairn-registry from every environment
+      summary: Delete the pull credential and remove cairn-registry and its extra names from every environment
       security:
         - bearerAuth: []
       parameters:

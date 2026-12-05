@@ -26,6 +26,13 @@ export class ProjectRegistryCredential {
   @Column({ type: 'text', name: 'token_enc' })
   tokenEnc: string;
 
+  /**
+   * Extra Secret names the credential is also written under in every environment namespace (for
+   * manifests that set their own imagePullSecrets, e.g. `ghcr-pull`). Null: none.
+   */
+  @Column({ type: 'jsonb', nullable: true, name: 'extra_secret_names' })
+  extraSecretNames: string[] | null;
+
   @Column({ type: 'uuid', nullable: true, name: 'updated_by' })
   updatedBy: string | null;
 

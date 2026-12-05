@@ -1,6 +1,7 @@
 import { explicitRevision, projectRevision } from '../lib/project-revision';
 import { mapArgoStatus } from '../lib/argocd';
 import { namespaceBaselineStatus } from '../lib/namespace-baseline';
+import { baselineSettings, requestProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Project, StackType } from '../entities/Project';
@@ -149,6 +150,8 @@ router.post('/projects', expressAuthenticate, expressRequireRole([UserRole.ADMIN
     requestTelemetryOriginsSync(); // environment hosts are browser origins
     // Argo CD needs the GitHub App credential to clone a private repository.
     if (argoRepoUrl(saved.repositoryUrl)) requestRepoCredentialSync(saved);
+    // Every environment gets its namespace baseline and Secrets now, not on its first deploy.
+    requestProjectEnvironmentBaselines(saved.id);
     return res.status(201).json(withRelations || saved);
   } catch (err: any) {
     if (err instanceof RepositoryInUseError || isRepositoryConflict(err)) return res.status(409).json({ error: new RepositoryInUseError().message, code: 'repository_in_use' });
@@ -170,7 +173,11 @@ router.get('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
     if (!project) {
       return res.status(404).json({ error: 'Project not found' });
     }
-    const namespaceBaselines = await Promise.all((project.environments || []).map(env => namespaceBaselineStatus(project.id, env)));
+    const namespaceBaselines = await Promise.all((project.environments || []).map(async env => {
+      // The settings the baseline is applied with, including the project's ResourceQuota overrides.
+      const settings = await baselineSettings(project.id, env.name).catch(() => undefined);
+      return namespaceBaselineStatus(project.id, env, undefined, undefined, settings);
+    }));
     return res.json({ ...project, namespaceBaselines });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });

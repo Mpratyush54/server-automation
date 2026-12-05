@@ -4,8 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 
 /**
- * Settings panel for the Secrets Cairn writes into every environment on deploy:
- *  - the project's registry pull credential (cairn-registry), entered once;
+ * Settings panel for the Secrets Cairn writes into every environment:
+ *  - the project's registry pull credential (cairn-registry, plus optional extra names for
+ *    manifests that set their own imagePullSecrets), entered once and written right away;
  *  - the environment-bound SDK token in cairn-sdk, which can be rotated here.
  * The stored registry token is never shown again after saving.
  */
@@ -17,17 +18,20 @@ import { ApiService } from '../../services/api.service';
   host: { class: 'stack' },
   template: `
     <section id="registry-credential" class="card card-flush" aria-labelledby="set-registry-title">
-      <div class="card-header"><h2 id="set-registry-title">Private image registry</h2></div>
+      <div class="card-header"><h2 id="set-registry-title">Private image registry (pull secret)</h2></div>
       <div class="panel-body">
         <p class="hint">
-          Cairn writes this as the <span class="mono">cairn-registry</span> pull secret into every environment and adds it to the
-          namespace's default service account, so private images pull without extra setup. For GitHub Container Registry use a
-          token with <span class="mono">read:packages</span>.
+          Cairn writes this as the <span class="mono">cairn-registry</span> pull secret into every environment as soon as you save,
+          and adds it to each namespace's default service account, so private images pull without extra setup. For GitHub
+          Container Registry use a token with <span class="mono">read:packages</span>.
           <a href="https://cairnpaas.dev/docs/guides/environment-secrets" target="_blank" rel="noopener">Learn more</a>
         </p>
         @if (registry?.configured) {
           <p data-testid="registry-configured">
             Saved: <span class="mono">{{ registry.username }}</span> at <span class="mono">{{ registry.registryHost }}</span>
+            @if (registry.extraSecretNames?.length) {
+              <span class="secondary">· also as</span> <span class="mono">{{ registry.extraSecretNames.join(', ') }}</span>
+            }
             <span class="secondary">· updated {{ registry.updatedAt | date:'short' }}</span>
           </p>
         } @else if (registryLoaded) {
@@ -40,16 +44,28 @@ import { ApiService } from '../../services/api.service';
               <input id="registry-host" [(ngModel)]="form.registryHost" placeholder="ghcr.io" autocomplete="off">
             </div>
             <div class="form-group">
-              <label for="registry-username">Username</label>
+              <label for="registry-username">{{ isGhcr ? 'GitHub username' : 'Username' }}</label>
               <input id="registry-username" [(ngModel)]="form.username" autocomplete="off">
             </div>
             <div class="form-group grow">
-              <label for="registry-token">Token</label>
+              <label for="registry-token">{{ tokenLabel }}</label>
               <input id="registry-token" type="password" [(ngModel)]="form.token" autocomplete="new-password"
-                [placeholder]="registry?.configured ? 'Enter a new token to replace the saved one' : ''">
+                [placeholder]="registry?.configured ? 'Leave empty to keep the saved token' : ''">
+            </div>
+          </div>
+          <div class="inline-form">
+            <div class="form-group grow">
+              <label for="registry-extra-names">Also create as (optional)</label>
+              <input id="registry-extra-names" [(ngModel)]="form.extraNames" placeholder="ghcr-pull" autocomplete="off"
+                aria-describedby="registry-extra-names-hint">
+              <p id="registry-extra-names-hint" class="hint">
+                Only if your manifests set <span class="mono">imagePullSecrets</span> to a name of their own, such as
+                <span class="mono">ghcr-pull</span>. Pods that name a pull secret do not use <span class="mono">cairn-registry</span>.
+                Separate names with commas, up to 5.
+              </p>
             </div>
             <div class="form-group">
-              <button type="button" class="btn btn-primary" (click)="saveRegistry()" [disabled]="busy || !form.username.trim() || !form.token.trim()">
+              <button type="button" class="btn btn-primary" (click)="saveRegistry()" [disabled]="busy || !canSave">
                 {{ busy === 'save' ? 'Saving…' : 'Save' }}
               </button>
             </div>
@@ -59,6 +75,7 @@ import { ApiService } from '../../services/api.service';
           }
         }
         @if (message) { <p class="hint" role="status">{{ message }}</p> }
+        @for (w of warnings; track w) { <p class="warn" role="status">{{ w }}</p> }
         @if (error) { <p class="error" role="alert">{{ error }}</p> }
       </div>
     </section>
@@ -95,12 +112,28 @@ export class EnvSecretsPanelComponent implements OnChanges {
 
   registry: any = null;
   registryLoaded = false;
-  form = { registryHost: 'ghcr.io', username: '', token: '' };
+  form = { registryHost: 'ghcr.io', username: '', token: '', extraNames: '' };
   busy: '' | 'save' | 'delete' | `rotate:${string}` = '';
   message = '';
+  warnings: string[] = [];
   error = '';
   rotateMessage = '';
   rotateError = '';
+
+  /** GitHub Container Registry (the default host). */
+  get isGhcr(): boolean {
+    const host = (this.form.registryHost || '').trim().toLowerCase();
+    return !host || host === 'ghcr.io';
+  }
+
+  get tokenLabel(): string {
+    return this.isGhcr ? 'GitHub token (read:packages)' : 'Registry token (read access)';
+  }
+
+  /** A token is needed for the first save; afterwards an empty token keeps the stored one. */
+  get canSave(): boolean {
+    return !!this.form.username.trim() && (!!this.form.token.trim() || !!this.registry?.configured);
+  }
 
   get environments(): any[] {
     return (this.project?.environments || []).filter((e: any) => e?.id && e.isActive !== false);
@@ -118,6 +151,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
           this.registryLoaded = true;
           if (r?.registryHost) this.form.registryHost = r.registryHost;
           if (r?.username) this.form.username = r.username;
+          this.form.extraNames = (r?.extraSecretNames || []).join(', ');
         },
         error: () => { this.registryLoaded = true; },
       });
@@ -134,15 +168,22 @@ export class EnvSecretsPanelComponent implements OnChanges {
   saveRegistry(): void {
     this.busy = 'save';
     this.message = '';
+    this.warnings = [];
     this.error = '';
-    const body = { registryHost: this.form.registryHost.trim() || 'ghcr.io', username: this.form.username.trim(), token: this.form.token.trim() };
+    const body = {
+      registryHost: this.form.registryHost.trim() || 'ghcr.io',
+      username: this.form.username.trim(),
+      token: this.form.token.trim(),
+      extraSecretNames: this.form.extraNames.trim(),
+    };
     this.api.saveRegistryCredential(this.project.id, body).subscribe({
       next: (r: any) => {
         this.busy = '';
         this.registry = r;
         this.form.token = '';
-        const written = Object.values(r?.environments || {}).filter((v) => v === 'created' || v === 'updated' || v === 'unchanged').length;
-        this.message = written ? `Saved and written to ${written} environment${written === 1 ? '' : 's'}.` : 'Saved. It is written on the next deploy.';
+        this.form.extraNames = (r?.extraSecretNames || []).join(', ');
+        this.message = registrySaveMessage(r?.environments);
+        this.warnings = Array.isArray(r?.warnings) ? r.warnings : [];
       },
       error: (e: any) => this.fail(e),
     });
@@ -157,6 +198,8 @@ export class EnvSecretsPanelComponent implements OnChanges {
         this.busy = '';
         this.registry = { configured: false };
         this.form.token = '';
+        this.form.extraNames = '';
+        this.warnings = [];
         this.message = 'Removed from the project and its environments.';
       },
       error: (e: any) => this.fail(e),
@@ -178,4 +221,18 @@ export class EnvSecretsPanelComponent implements OnChanges {
       },
     });
   }
+}
+
+/** "Saved and written to development, staging and production." with the environments that were not. */
+export function registrySaveMessage(environments: Record<string, string> | null | undefined): string {
+  const entries = Object.entries(environments || {});
+  const ok = entries.filter(([, v]) => v === 'created' || v === 'updated' || v === 'unchanged').map(([k]) => k);
+  const pending = entries.filter(([, v]) => v === 'not-deployed' || v === 'skipped').map(([k]) => k);
+  const failed = entries.filter(([, v]) => v === 'error').map(([k]) => k);
+  const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
+  const parts: string[] = [];
+  parts.push(ok.length ? `Saved and written to ${list(ok)}.` : 'Saved.');
+  if (pending.length) parts.push(`${list(pending)}: written as soon as the environment's namespace is ready (within 30 minutes, or on its next deploy).`);
+  if (failed.length) parts.push(`${list(failed)}: could not be written; check the API logs, then save again.`);
+  return parts.join(' ');
 }

@@ -13,6 +13,11 @@
  *    a private registry such as ghcr.io. The namespace's `default` ServiceAccount lists it in
  *    imagePullSecrets, so pods from user manifests that set no imagePullSecrets of their own pull
  *    with it too.
+ *  - registry aliases: the same dockerconfigjson under the extra names the project lists
+ *    (`extraSecretNames`, e.g. `ghcr-pull`), for manifests that name their own imagePullSecrets.
+ *    A pod that sets imagePullSecrets does not get the ServiceAccount's, so without a Secret of that
+ *    name the image pull fails. Aliases carry the label `platform.io/registry-alias: "true"`; the API
+ *    never overwrites or deletes a Secret of that name that it did not create (admission policy).
  *
  * Secret values are never logged. RBAC (platform-namespace-baseline, bound only in project
  * namespaces) grants get/update/delete on these two names and create on Secrets, and the
@@ -30,6 +35,12 @@ import { decryptAppSecret, encryptAppSecret } from './git-app-store';
 export const SDK_SECRET_NAME = 'cairn-sdk';
 export const REGISTRY_SECRET_NAME = 'cairn-registry';
 export const DEFAULT_SERVICE_ACCOUNT = 'default';
+/** Label that marks a Secret as a Cairn-written copy of the registry credential under another name. */
+export const REGISTRY_ALIAS_LABEL = 'platform.io/registry-alias';
+/** Most extra names a project may list. */
+export const MAX_REGISTRY_ALIASES = 5;
+/** Names the API writes for other purposes; never usable as an alias. */
+const RESERVED_SECRET_NAMES = new Set(['cairn-sdk', 'cairn-registry', 'source-registry']);
 /** In-cluster API address; the namespace baseline allows egress to platform-api:3000. */
 export const DEFAULT_PLATFORM_SDK_URL = 'http://platform-api.platform.svc.cluster.local:3000';
 
@@ -227,7 +238,30 @@ export async function revokeEnvironmentSdkSecret(projectId: string, env: Omit<En
 
 // ── cairn-registry ───────────────────────────────────────────────────────────
 
-export interface RegistryCredentialInput { registryHost: string; username: string; token: string }
+export interface RegistryCredentialInput {
+  registryHost: string;
+  username: string;
+  token: string;
+  /** Extra Secret names to write the same credential under (undefined on input: keep the stored list). */
+  extraSecretNames?: string[];
+}
+
+const SECRET_NAME_RE = /^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$/;
+
+/** Parse `extraSecretNames` (a list, or a comma/space separated string); returns an error message when invalid. */
+export function parseExtraSecretNames(raw: unknown): { ok: true; value: string[] | undefined } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (raw === null || raw === '') return { ok: true, value: [] };
+  const list = typeof raw === 'string' ? raw.split(/[\s,]+/) : Array.isArray(raw) ? raw : null;
+  if (!list || list.some((n) => typeof n !== 'string')) return { ok: false, error: 'extraSecretNames must be a list of Secret names' };
+  const names = Array.from(new Set((list as string[]).map((n) => n.trim()).filter(Boolean)));
+  if (names.length > MAX_REGISTRY_ALIASES) return { ok: false, error: `extraSecretNames may list at most ${MAX_REGISTRY_ALIASES} names` };
+  for (const n of names) {
+    if (!SECRET_NAME_RE.test(n)) return { ok: false, error: `${JSON.stringify(n.slice(0, 64))} is not a valid Secret name (lowercase letters, digits, '-' and '.')` };
+    if (RESERVED_SECRET_NAMES.has(n)) return { ok: false, error: `${n} is written by Cairn already and cannot be an extra name` };
+  }
+  return { ok: true, value: names };
+}
 
 const HOST_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$/;
 
@@ -241,7 +275,9 @@ export function validateRegistryInput(body: any): { ok: true; value: RegistryCre
   if (!username || username.length > 255 || /[\s:]/.test(username)) return { ok: false, error: 'username is required (no spaces or colons, at most 255 characters)' };
   const token = typeof body?.token === 'string' ? body.token.trim() : '';
   if (!token || token.length > 4096 || /\s/.test(token)) return { ok: false, error: 'token is required (a registry token with read access, e.g. a GitHub token with read:packages)' };
-  return { ok: true, value: { registryHost, username, token } };
+  const extra = parseExtraSecretNames(body?.extraSecretNames);
+  if (extra.ok === false) return { ok: false, error: extra.error };
+  return { ok: true, value: { registryHost, username, token, ...(extra.value !== undefined ? { extraSecretNames: extra.value } : {}) } };
 }
 
 async function registryRepo() {
@@ -256,6 +292,8 @@ export async function saveRegistryCredential(projectId: string, input: RegistryC
   row.registryHost = input.registryHost;
   row.username = input.username;
   row.tokenEnc = encryptAppSecret(input.token);
+  if (input.extraSecretNames !== undefined) row.extraSecretNames = input.extraSecretNames.length ? input.extraSecretNames : null;
+  else if (!existing) row.extraSecretNames = null;
   row.updatedBy = userId;
   return repo.save(row);
 }
@@ -263,13 +301,19 @@ export async function saveRegistryCredential(projectId: string, input: RegistryC
 export async function loadRegistryCredential(projectId: string): Promise<RegistryCredentialInput | null> {
   const row = await (await registryRepo()).findOne({ where: { projectId } });
   if (!row) return null;
-  return { registryHost: row.registryHost, username: row.username, token: decryptAppSecret(row.tokenEnc) };
+  return { registryHost: row.registryHost, username: row.username, token: decryptAppSecret(row.tokenEnc), extraSecretNames: storedAliases(row) };
+}
+
+/** The extra names stored on a credential row (none for a missing row). */
+export function storedAliases(row: { extraSecretNames?: string[] | null } | null | undefined): string[] {
+  const list = row?.extraSecretNames;
+  return Array.isArray(list) ? list.filter((n) => typeof n === 'string' && n.length > 0) : [];
 }
 
 /** The only shape routes may serialize: never the token. */
 export function publicRegistryView(row: ProjectRegistryCredential | null) {
-  if (!row) return { configured: false, secretName: REGISTRY_SECRET_NAME };
-  return { configured: true, secretName: REGISTRY_SECRET_NAME, registryHost: row.registryHost, username: row.username, updatedAt: row.updatedAt };
+  if (!row) return { configured: false, secretName: REGISTRY_SECRET_NAME, extraSecretNames: [] as string[] };
+  return { configured: true, secretName: REGISTRY_SECRET_NAME, extraSecretNames: storedAliases(row), registryHost: row.registryHost, username: row.username, updatedAt: row.updatedAt };
 }
 
 export async function deleteRegistryCredential(projectId: string): Promise<boolean> {
@@ -277,16 +321,65 @@ export async function deleteRegistryCredential(projectId: string): Promise<boole
   return (res?.affected ?? 0) > 0;
 }
 
-export function buildRegistrySecret(namespace: string, projectId: string, envName: string, cred: RegistryCredentialInput) {
+export function buildRegistrySecret(namespace: string, projectId: string, envName: string, cred: RegistryCredentialInput, name = REGISTRY_SECRET_NAME) {
   const auth = Buffer.from(`${cred.username}:${cred.token}`).toString('base64');
   const config = { auths: { [cred.registryHost]: { username: cred.username, password: cred.token, auth } } };
+  const secretLabels: Record<string, string> = name === REGISTRY_SECRET_NAME
+    ? labels(projectId, envName)
+    : { ...labels(projectId, envName), [REGISTRY_ALIAS_LABEL]: 'true' };
   return {
     apiVersion: 'v1',
     kind: 'Secret',
     type: 'kubernetes.io/dockerconfigjson',
-    metadata: { name: REGISTRY_SECRET_NAME, namespace, labels: labels(projectId, envName) },
+    metadata: { name, namespace, labels: secretLabels },
     data: { '.dockerconfigjson': b64(JSON.stringify(config)) },
   };
+}
+
+/**
+ * Outcome of one alias: `conflict` means a Secret of that name exists that Cairn did not create
+ * (it is left alone), or the cluster's RBAC predates registry aliases; `kept` means a Secret that
+ * Cairn did not create was not deleted.
+ */
+export type AliasOutcome = 'created' | 'updated' | 'conflict' | 'deleted' | 'absent' | 'kept';
+
+const refused = (err: any) => { const c = statusCode(err); return c === 403 || c === 422; };
+
+/**
+ * Write an alias without reading it first: the API has no read access to arbitrary Secret names
+ * in project namespaces. Create; if the name exists, replace it unconditionally. The
+ * platform-project-secrets admission policy refuses the replace unless the existing Secret carries
+ * the alias label, so a user's own Secret of that name is never overwritten.
+ */
+async function writeAlias(api: EnvSecretApi, body: any): Promise<AliasOutcome> {
+  const { name, namespace } = body.metadata;
+  try {
+    await api.createNamespacedSecret({ namespace, body });
+    return 'created';
+  } catch (err) {
+    if (statusCode(err) !== 409) {
+      if (refused(err)) return 'conflict';
+      throw err;
+    }
+  }
+  try {
+    await api.replaceNamespacedSecret({ name, namespace, body });
+    return 'updated';
+  } catch (err) {
+    if (refused(err)) return 'conflict';
+    throw err;
+  }
+}
+
+async function deleteAlias(api: EnvSecretApi, namespace: string, name: string): Promise<AliasOutcome> {
+  try {
+    await api.deleteNamespacedSecret({ name, namespace });
+    return 'deleted';
+  } catch (err) {
+    if (statusCode(err) === 404) return 'absent';
+    if (refused(err)) return 'kept'; // not a Cairn alias: never ours to delete
+    throw err;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -323,25 +416,43 @@ export async function ensureServiceAccountPullSecret(namespace: string, present:
 
 export type RegistryOutcome = SecretOutcome | 'deleted' | 'absent';
 
-/** Write (or, with no credential, remove) the namespace's cairn-registry Secret and SA entry. */
-export async function applyRegistrySecret(projectId: string, env: Omit<EnvRef, 'projectName'>, cred: RegistryCredentialInput | null, namespace = env.namespace, client?: EnvSecretApi, retryDelaysMs?: number[]): Promise<{ secret: RegistryOutcome; serviceAccount: string }> {
+export interface RegistryApplyResult { secret: RegistryOutcome; serviceAccount: string; aliases?: Record<string, AliasOutcome> }
+
+/**
+ * Write (or, with no credential, remove) the namespace's cairn-registry Secret and SA entry, plus
+ * the credential's extra names. `removeAliases` are names dropped from the list (or, with no
+ * credential, the names it had): their Cairn-written copies are deleted.
+ */
+export async function applyRegistrySecret(projectId: string, env: Omit<EnvRef, 'projectName'>, cred: RegistryCredentialInput | null, namespace = env.namespace, client?: EnvSecretApi, retryDelaysMs?: number[], removeAliases: string[] = []): Promise<RegistryApplyResult> {
   const api = client ?? (await coreApi());
+  const keep = new Set(cred?.extraSecretNames || []);
+  const aliases: Record<string, AliasOutcome> = {};
+  for (const name of removeAliases) {
+    if (!keep.has(name) && !RESERVED_SECRET_NAMES.has(name)) aliases[name] = await deleteAlias(api, namespace, name);
+  }
+  const result = (secret: RegistryOutcome, serviceAccount: string): RegistryApplyResult =>
+    (Object.keys(aliases).length ? { secret, serviceAccount, aliases } : { secret, serviceAccount });
   if (!cred) {
     const serviceAccount = await ensureServiceAccountPullSecret(namespace, false, api, retryDelaysMs);
     const secret = await deleteSecretIfPresent(api, namespace, REGISTRY_SECRET_NAME);
-    return { secret, serviceAccount };
+    return result(secret, serviceAccount);
   }
   const secret = await upsertSecret(api, buildRegistrySecret(namespace, projectId, env.name, cred));
   const serviceAccount = await ensureServiceAccountPullSecret(namespace, true, api, retryDelaysMs);
-  return { secret, serviceAccount };
+  for (const name of keep) {
+    if (!RESERVED_SECRET_NAMES.has(name)) aliases[name] = await writeAlias(api, buildRegistrySecret(namespace, projectId, env.name, cred, name));
+  }
+  return result(secret, serviceAccount);
 }
 
 /**
  * Re-apply the registry Secret in every active environment namespace of the project (after the
- * credential is saved or deleted). Namespaces that do not exist yet (403/404: no deploy so far)
- * are skipped; the first deploy writes them.
+ * credential is saved or deleted). A namespace that cannot be written (403/404: its baseline is
+ * not applied yet) is reported as `not-deployed`; callers apply the baseline and retry
+ * (lib/environment-baselines.ts). `removeAliases`: extra names to delete (see applyRegistrySecret).
+ * Alias outcomes `conflict` / `kept` are added to `aliasIssues` by environment name.
  */
-export async function syncProjectRegistrySecrets(projectId: string, client?: EnvSecretApi): Promise<Record<string, string>> {
+export async function syncProjectRegistrySecrets(projectId: string, client?: EnvSecretApi, removeAliases: string[] = [], aliasIssues?: Record<string, Record<string, AliasOutcome>>): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const ds = await getDb();
   const envs = await ds.getRepository(Environment).find({ where: { projectId, isActive: true } });
@@ -358,8 +469,10 @@ export async function syncProjectRegistrySecrets(projectId: string, client?: Env
     const name = String(env.name);
     if (!env.namespace || !api) { out[name] = 'skipped'; continue; }
     try {
-      const r = await applyRegistrySecret(projectId, { id: env.id, name, namespace: env.namespace }, cred, env.namespace, api);
+      const r = await applyRegistrySecret(projectId, { id: env.id, name, namespace: env.namespace }, cred, env.namespace, api, undefined, removeAliases);
       out[name] = r.secret;
+      const issues = Object.fromEntries(Object.entries(r.aliases || {}).filter(([, v]) => v === 'conflict' || v === 'kept'));
+      if (aliasIssues && Object.keys(issues).length) aliasIssues[name] = issues;
     } catch (err) {
       const code = statusCode(err);
       out[name] = code === 404 || code === 403 ? 'not-deployed' : 'error';
@@ -402,6 +515,9 @@ export async function ensureEnvironmentSecrets(projectId: string, env: EnvRef, n
     report.registry = r.secret;
     report.serviceAccount = r.serviceAccount;
     if (cred && r.serviceAccount === 'missing') report.warnings.push(`default ServiceAccount not found in ${namespace}; ${REGISTRY_SECRET_NAME} not added to its imagePullSecrets`);
+    for (const [alias, outcome] of Object.entries(r.aliases || {})) {
+      if (outcome === 'conflict') report.warnings.push(`Secret ${alias} in ${namespace} exists and was not created by Cairn; the registry credential was not written under that name`);
+    }
   } catch (err) {
     report.warnings.push(`${REGISTRY_SECRET_NAME} Secret not written: ${describeError(err)}`);
   }

@@ -31,6 +31,9 @@ const LEGACY_TABS: Record<string, ProjectSection> = {
   access: 'settings',
   'sdk-tokens': 'settings',
   privacy: 'settings',
+  // Deep links to the registry pull credential (ImagePullBackOff help, docs).
+  registry: 'settings',
+  'pull-secret': 'settings',
 };
 
 /** Panel inside a section that an old tab pointed at, so bookmarks land on it. */
@@ -46,6 +49,8 @@ const LEGACY_ANCHORS: Record<string, string> = {
   access: 'access',
   'sdk-tokens': 'sdk-tokens',
   privacy: 'privacy',
+  registry: 'registry-credential',
+  'pull-secret': 'registry-credential',
 };
 
 /** Monitoring view (`?view=`) an old monitoring tab now lives in. */
