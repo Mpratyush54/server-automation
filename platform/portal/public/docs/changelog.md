@@ -1,8 +1,8 @@
 # Changelog
 
-## v2.0.4 (2026-12-05)
+## v2.0.5 (2026-12-05)
 
-v2.0.3 was tagged but not promoted: the Angular SDK's lockfile from a dependency refresh failed to install, so its end-to-end tests failed. v2.0.4 is the same release with that lockfile restored.
+v2.0.3 and v2.0.4 were tagged but not promoted. v2.0.3's Angular SDK lockfile from a dependency refresh failed to install; v2.0.4's end-to-end tests hit connections that ingress-nginx closed while reloading. v2.0.5 is the same product with the lockfile restored and the tests retrying such requests once.
 
 ### Fixed
 - **Connecting GitHub.** After GitHub created the App, the portal mistook GitHub's one-time code for a sign-in code: it signed the admin out ("Sign-in link expired") and the App was never saved, so each retry created another App on GitHub. The settings page now finishes the connection.

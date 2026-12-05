@@ -29,15 +29,31 @@ export function finish() {
   if (failures > 0) process.exit(1);
 }
 
-/** fetch without following redirects; never throws on HTTP status. */
-export async function request(url, { method = 'GET', headers = {}, body, timeoutMs = 20000 } = {}) {
-  const res = await fetch(url, {
+/**
+ * fetch without following redirects; never throws on HTTP status.
+ *
+ * Deploying an app adds an Ingress and ingress-nginx reloads: old workers close
+ * idle keep-alive connections, so a request on a reused socket can fail with
+ * "other side closed" before it reaches the API. Idempotent requests (and
+ * calls passing `retry: true`) are retried once on a fresh connection.
+ */
+export async function request(url, { method = 'GET', headers = {}, body, timeoutMs = 20000, retry: retryOnDrop = false } = {}) {
+  const send = () => fetch(url, {
     method,
     headers: body !== undefined ? { 'content-type': 'application/json', ...headers } : headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     redirect: 'manual',
     signal: AbortSignal.timeout(timeoutMs),
   });
+  let res;
+  try {
+    res = await send();
+  } catch (err) {
+    const code = err?.cause?.code;
+    const safe = retryOnDrop || ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'].includes(String(method).toUpperCase());
+    if (!safe || !['UND_ERR_SOCKET', 'ECONNRESET'].includes(code)) throw err;
+    res = await send();
+  }
   const text = await res.text();
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }

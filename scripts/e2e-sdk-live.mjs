@@ -40,7 +40,7 @@ function fail(name, detail = '') {
   console.error(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
-async function api(method, urlPath, { token, sdkToken, body } = {}) {
+async function api(method, urlPath, { token, sdkToken, body, retry = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (sdkToken) headers.Authorization = `Bearer ${sdkToken}`;
@@ -56,9 +56,10 @@ async function api(method, urlPath, { token, sdkToken, body } = {}) {
     // Registering an app adds an Ingress, and ingress-nginx reloads: the old
     // workers close idle keep-alive connections, so a request sent on a reused
     // socket can fail with "other side closed" before it reaches the API.
-    // Retry idempotent requests once on a fresh connection.
+    // Retry idempotent requests (and calls marked safe to repeat, such as the
+    // heartbeat POST) once on a fresh connection.
     const code = err?.cause?.code;
-    const idempotent = ['GET', 'HEAD', 'PUT', 'DELETE'].includes(method);
+    const idempotent = retry || ['GET', 'HEAD', 'PUT', 'DELETE'].includes(method);
     if (!idempotent || !['UND_ERR_SOCKET', 'ECONNRESET'].includes(code)) throw err;
     res = await send();
   }
@@ -206,6 +207,7 @@ async function main() {
   {
     const r = await api('POST', '/api/sdk/heartbeat', {
       sdkToken,
+      retry: true, // a heartbeat only updates status; sending it twice is harmless
       body: {
         projectName: PROJECT_NAME,
         environmentName: 'development',
