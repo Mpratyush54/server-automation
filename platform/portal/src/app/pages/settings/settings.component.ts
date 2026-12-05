@@ -2,6 +2,7 @@ import { StorageSettingsComponent } from './storage-settings.component';
 import { UsageSettingsComponent } from './usage-settings.component';
 import { LicenseSettingsComponent } from './license-settings.component';
 import { BackupSetupComponent } from './backup-setup.component';
+import { UpgradePanelComponent } from './upgrade-panel.component';
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -18,7 +19,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent],
+  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent],
   styleUrl: './settings.component.css',
   template: `
 <div class="page-header">
@@ -43,6 +44,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
   }
   @if (isAdmin) {
     <button type="button" [class.active]="activeTab === 'license'" [attr.aria-current]="activeTab === 'license' ? 'page' : null" (click)="activeTab = 'license'">License</button>
+    <button type="button" [class.active]="activeTab === 'upgrade'" [attr.aria-current]="activeTab === 'upgrade' ? 'page' : null" (click)="activeTab = 'upgrade'">Upgrade</button>
   }
 </nav>
 
@@ -260,6 +262,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @if (activeTab === 'usage' && isDevOps) { <app-usage-settings /> }
 
 @if (activeTab === 'license' && isAdmin) { <app-license-settings /> }
+@if (activeTab === 'upgrade' && isAdmin) { <app-upgrade-panel /> }
 
 <!-- Git access -->
 @if (activeTab === 'integrations') {
@@ -677,7 +680,7 @@ export class SettingsComponent implements OnInit {
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
-      if (tab && (tab === 'integrations' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups'].includes(tab)) || (this.isAdmin && tab === 'license'))) {
+      if (tab && (tab === 'integrations' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
         this.activeTab = tab;
       }
     });

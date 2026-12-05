@@ -8,6 +8,7 @@
     <main class="main-content" [class.collapsed-nav]="isSidebarCollapsed && !isMobile">
       <app-header [title]="pageTitle" [isSidebarCollapsed]="isSidebarCollapsed" [isMobile]="isMobile" [mobileNavOpen]="mobileNavOpen" (toggleSidebar)="toggleSidebar()"></app-header>
       <div class="content">
+        <app-upgrade-banner></app-upgrade-banner>
         <router-outlet></router-outlet>
       </div>
     </main>
