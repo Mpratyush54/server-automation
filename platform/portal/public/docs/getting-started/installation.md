@@ -112,6 +112,9 @@ On `ha`, `provision` also asks how the database copies writes between servers: `
 
 `provision` installs k3s (a small Kubernetes) and its own container runtime. Docker is not installed. It also applies a host security baseline: firewall, SSH safeguards and automatic security updates. See [Host hardening](../guides/host-hardening.md). To leave host security to yourself, add `--skip-hardening`.
 
+- **SSH.** Right after the pre-flight checks, before k3s, `provision` writes `/etc/ssh/sshd_config.d/00-cairn-hardening.conf`: key-only sign-in, root by key only. It does this only when root or the user you run `sudo` from has an SSH key in `~/.ssh/authorized_keys`, so you cannot be locked out; otherwise you get a warning and password sign-in stays on. The file is checked with `sshd -t` before SSH reloads, and provider files such as `50-cloud-init.conf` are not edited. Add `--skip-ssh-hardening` (or `PLATFORM_SSH_HARDEN=false`) to leave SSH as it is.
+- **Pod DNS.** k3s gets a resolver file pods can reach: systemd-resolved's real servers (`/run/systemd/resolve/resolv.conf`) instead of its `127.0.0.53` stub, otherwise `/etc/resolv.conf` if it has no loopback server, otherwise `1.1.1.1` and `8.8.8.8`. After k3s starts, a pod must resolve a cluster name and `ghcr.io`, or the install stops with the fix. See [Pods cannot resolve names](../troubleshooting/pod-dns.md).
+
 Configuration is saved in `/etc/platform/.env`. Use `--config <path>` to read another file. For a step-by-step view of the install, see [What the installer does](../deployment/bootstrap.md).
 
 ### Useful settings
@@ -127,6 +130,9 @@ Set these as environment variables before `provision`:
 | `GITHUB_TOKEN` | Not set | Lets the server pull private images from GHCR |
 | `SKIP_PREFLIGHT` | `false` | Skips the memory, disk and port checks |
 | `PLATFORM_DIAGNOSTICS` | `on` | Send anonymous install diagnostics to Cairn |
+| `PLATFORM_SSH_HARDEN` | `true` | `false` leaves SSH unchanged (same as `--skip-ssh-hardening`) |
+| `PLATFORM_UPSTREAM_DNS` | The host's resolvers | Comma-separated DNS servers CoreDNS forwards to, for networks that block public resolvers or need private names. Without host resolvers pods can reach: `1.1.1.1,8.8.8.8` |
+| `PLATFORM_DNS_CHECK` | `true` | `false` skips the pod DNS check after k3s starts |
 
 More options, such as install speed and offline installs, are on the [CLI](platformctl.md) page.
 

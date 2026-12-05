@@ -17,6 +17,7 @@ Not listed? Read the step logs in `/var/log/platformctl/`, or open an issue at <
 | `apt` hangs at "Waiting for cache lock" | [apt lock](apt-lock.md) |
 | `TLS handshake timeout` when downloading charts or images | [DNS or IPv6 timeout](dns-ipv6-timeout.md) |
 | Names do not resolve inside the cluster | [DNS resolution](general-dns-resolution.md) |
+| `pods cannot resolve ...` from the install's DNS check | [Pods cannot resolve names](pod-dns.md) |
 | A `*.sslip.io` name does not resolve inside the cluster | [sslip.io inside the cluster](sslip-io-dns.md) |
 | k3s does not start; port 6443, 80 or 443 is in use | [k3s port conflict](k3s-port-conflict.md) |
 | `toomanyrequests` when pulling images | [Docker Hub rate limit](dockerhub-rate-limit.md) |
