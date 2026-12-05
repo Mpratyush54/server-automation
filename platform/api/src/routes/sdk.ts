@@ -28,6 +28,7 @@ import { assignedNamespace, projectSlug as makeProjectSlug } from '../lib/projec
 import { loadKubeConfig } from '../lib/kube-config';
 import { syncProjectRepoCredential } from '../lib/argocd-repo-creds';
 import { argoSourcePath, defaultDeployFolder, resolveDeployFolder } from '../lib/deploy-folder';
+import { findHostConflicts, HostConflictError, normalizeHost } from '../lib/host-conflicts';
 
 const router = Router();
 
@@ -423,6 +424,21 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
           const host = env.domain || `${env.namespace}.${project.domain || process.env.DOMAIN || 'sslip.io'}`;
           const serviceName = body.serviceName || body.ingressServiceName || 'sdk-node-api';
           const servicePort = Number(body.servicePort || body.ingressServicePort || 80);
+          // Same host check as deploys (lib/host-conflicts.ts): never take over a host another
+          // environment routes. The registration still succeeds, without the Ingress.
+          const conflicts = await findHostConflicts({ projectId: project.id, environmentId: env.id, hosts: [host] });
+          if (conflicts.length) {
+            console.warn(`[sdk/register] Ingress not created: ${new HostConflictError(conflicts, project.id).message}`);
+            // The SDK caller only learns that the host is taken, not which project owns it.
+            const ownProjectId = project.id;
+            const sameProject = conflicts.every((c) => c.projectId === ownProjectId);
+            Object.assign(gitopsInfo, {
+              ingressHost: normalizeHost(host) || host, tls: false, serviceName, namespace: destNamespace,
+              repositoryUrlNormalized: normalizeGitUrl(repoUrl),
+              ingressError: { code: 'host_conflict', message: `Host ${normalizeHost(host) || host} is already used by ${sameProject ? 'another environment of this project' : 'another environment'}. The Ingress was not created: give this environment another domain, or remove the host from the other environment first.` },
+            });
+            throw new HostConflictError(conflicts, project.id);
+          }
           const ingress = await ensureProjectIngress({
             projectId: project.id, environmentName: String(env.name),
             name: appName,
@@ -441,7 +457,7 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
             await envRepo.save(env);
           }
         } catch (ingErr: any) {
-          console.warn('[sdk/register] ingress TLS setup:', ingErr.message);
+          if (!(ingErr instanceof HostConflictError)) console.warn('[sdk/register] ingress TLS setup:', ingErr.message);
         }
       } catch (e) {
         console.warn('[sdk/register] Failed to create ArgoCD Application:', (e as Error).message);
