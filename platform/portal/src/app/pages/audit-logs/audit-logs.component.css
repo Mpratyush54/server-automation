@@ -3,21 +3,20 @@
 .al-user { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .al-name { font-weight: 500; color: rgb(var(--fg)); }
 .al-email { font-size: 0.8125rem; color: rgb(var(--fg-3)); overflow-wrap: anywhere; }
-.al-action { font-size: 0.8125rem; color: rgb(var(--fg)); }
+.al-what { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.al-action-text { font-weight: 500; color: rgb(var(--fg)); }
+.al-action { display: block; margin-top: 2px; font-size: 0.75rem; color: rgb(var(--fg-3)); }
 .al-ip { font-size: 0.8125rem; white-space: nowrap; }
 .al-when { white-space: nowrap; }
-.al-meta {
+.al-details {
+  display: grid;
+  gap: 3px;
   margin: 0;
-  max-width: 300px;
-  max-height: 160px;
-  overflow: auto;
-  padding: 6px 8px;
-  border: 1px solid rgb(var(--line));
-  border-radius: 6px;
-  background: rgb(var(--canvas));
-  color: rgb(var(--fg-2));
-  font-size: 0.75rem;
+  min-width: 220px;
+  max-width: 420px;
+  font-size: 0.8125rem;
 }
-.al-target { margin-left: 6px; }
-.al-details summary { cursor: pointer; font-size: 0.8125rem; color: rgb(var(--accent-text)); }
-.al-details[open] summary { margin-bottom: 6px; }
+.al-detail { display: flex; gap: 8px; min-width: 0; }
+.al-detail dt { flex: none; color: rgb(var(--fg-3)); }
+.al-detail dt::after { content: ':'; }
+.al-detail dd { margin: 0; min-width: 0; color: rgb(var(--fg)); overflow-wrap: anywhere; }

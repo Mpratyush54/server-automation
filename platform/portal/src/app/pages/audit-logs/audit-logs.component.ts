@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { HttpClient } from '@angular/common/http';
+import { auditActionText, auditDetails } from './audit-details';
 
 @Component({
   selector: 'app-audit-logs',
@@ -39,7 +40,8 @@ export class AuditLogsComponent implements OnInit {
           ...log,
           userName: u ? u.name : 'Unknown User',
           userEmail: u ? u.email : log.userId,
-          metadataStr: log.metadata ? JSON.stringify(log.metadata, null, 2) : ''
+          actionText: auditActionText(log.action),
+          details: auditDetails(log.metadata, (id) => this.users.find((usr) => usr.id === id)?.name)
         };
       });
     } catch (err: any) {
