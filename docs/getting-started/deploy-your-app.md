@@ -104,3 +104,4 @@ A preview environment gives a branch its own short-lived address, so others can 
 - **Sync and refresh.** The project's Argo CD panel shows sync and health, and lets you refresh or sync an environment by hand.
 - **Logs and metrics.** Once your app runs, see [Monitoring and alerts](../guides/monitoring.md).
 - **Before going live.** Work through the [Production checklist](../guides/production-checklist.md).
+- **AI assistants.** Claude, Cursor or another assistant can read your project and ask to deploy or roll back. You approve each change. See [Connect an AI assistant](../mcp/setup.md).
