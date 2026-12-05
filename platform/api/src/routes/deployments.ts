@@ -325,7 +325,7 @@ router.post('/deployments/:id/terminate', expressAuthenticate, expressRequireRol
 async function controlDeployment(dep: Deployment, operation: 'restart' | 'scale' | 'terminate', replicas?: number): Promise<void> {
   if (dep.metadata?.previewResourceName) {
     if (operation !== 'terminate') throw new Error('Preview restart and scale are not supported');
-    if (!await terminateK8sPreview(dep.branch, dep.projectId, String(dep.metadata.previewResourceName), (dep.metadata as any)?.previewNamespace || 'preview')) throw new Error('Preview termination failed');
+    if (!await terminateK8sPreview(dep.branch, dep.projectId, String(dep.metadata.previewResourceName), (dep.metadata as any)?.previewNamespace)) throw new Error('Preview termination failed');
     return;
   }
   const ds = await getDb();
@@ -334,7 +334,7 @@ async function controlDeployment(dep: Deployment, operation: 'restart' | 'scale'
   if (operation === 'scale' && env.autoscaling?.enabled) throw new Error('Disable autoscaling before changing replicas manually');
   if (env.name === EnvironmentName.PREVIEW && !dep.metadata?.sourceBuild) {
     if (operation !== 'terminate') throw new Error('Preview restart and scale are not supported');
-    if (!await terminateK8sPreview(dep.branch, dep.projectId, dep.metadata?.previewResourceName as string | undefined, (dep.metadata as any)?.previewNamespace || 'preview')) throw new Error('Preview termination failed');
+    if (!await terminateK8sPreview(dep.branch, dep.projectId, dep.metadata?.previewResourceName as string | undefined, (dep.metadata as any)?.previewNamespace)) throw new Error('Preview termination failed');
     return;
   }
   await assertDedicatedNamespace(env);

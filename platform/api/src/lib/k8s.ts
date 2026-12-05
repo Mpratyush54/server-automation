@@ -8,6 +8,7 @@ import { deploymentRestartAnnotationsPatch, deploymentRestartJsonPatch } from '.
 import { loadKubeConfig } from './kube-config';
 import { triggerArgoSync } from './argocd';
 import { buildNodeResourceMetrics, type NodeResourceMetrics } from './node-metrics';
+import { applySourcePullSecret } from './source-deploy';
 
 export type { NodeResourceMetrics } from './node-metrics';
 export { parseResourceQuantity, buildNodeResourceMetrics } from './node-metrics';
@@ -205,12 +206,16 @@ export async function deletePod(namespace: string, podName: string): Promise<boo
 // ──────────────────────────────────────────────────────────────────────────────
 // Preview deployments (branch preview environments)
 // ──────────────────────────────────────────────────────────────────────────────
+/** Port preview containers listen on (PORT env), matching source workloads. */
+export const PREVIEW_CONTAINER_PORT = 8080;
+
 export async function deployK8sPreview(
   projectName: string,
   branch: string,
   imageTag: string,
   projectId: string,
   release: string = imageTag,
+  options: { pullSecret?: boolean } = {},
 ): Promise<boolean> {
   const sanitized = branch
     .replace(/^(feature|fix|chore)\//i, '')
@@ -233,6 +238,8 @@ export async function deployK8sPreview(
   try {
     const namespace = previewNamespace(projectId);
     await ensureProjectNamespace(projectId, { name: 'preview', namespace });
+    // Images from the build registry need the project's pull-only credential, as source workloads do.
+    if (options.pullSecret) await applySourcePullSecret(namespace, projectId);
 
     // Create/patch Deployment
     const deployment: k8s.V1Deployment = {
@@ -244,15 +251,18 @@ export async function deployK8sPreview(
           metadata: { labels: { app: deploymentName } },
           spec: {
             automountServiceAccountToken: false,
+            ...(options.pullSecret ? { imagePullSecrets: [{ name: 'source-registry' }] } : {}),
             securityContext: { runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
             containers: [{
               name: 'web',
               image,
-              env: releaseEnv(release),
+              // Same contract as source workloads: the app listens on $PORT (8080). A non-root
+              // container without capabilities cannot bind port 80.
+              env: [{ name: 'PORT', value: String(PREVIEW_CONTAINER_PORT) }, ...releaseEnv(release)],
               resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '500m', memory: '512Mi' } },
-              readinessProbe: { tcpSocket: { port: 80 }, periodSeconds: 2, failureThreshold: 30 },
+              readinessProbe: { tcpSocket: { port: PREVIEW_CONTAINER_PORT }, periodSeconds: 2, failureThreshold: 30 },
               securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
-              ports: [{ containerPort: 80 }],
+              ports: [{ containerPort: PREVIEW_CONTAINER_PORT }],
             }],
           },
         },
@@ -270,17 +280,24 @@ export async function deployK8sPreview(
       metadata: { name: deploymentName, namespace, labels: { 'platform-project-id': projectId } },
       spec: {
         selector: { app: deploymentName },
-        ports: [{ port: 80, targetPort: 80 as any }],
+        ports: [{ port: 80, targetPort: PREVIEW_CONTAINER_PORT as any }],
       },
     };
     try {
       await coreApi.createNamespacedService({ namespace, body: svc });
     } catch {
-      // already exists — patch selector/ports
+      // Already exists: replace selector/ports (a preview created before the port change still
+      // targets port 80). A Service replace needs the current resourceVersion and clusterIP.
       try {
-        await coreApi.replaceNamespacedService({ name: deploymentName, namespace, body: svc });
-      } catch {
-        // ignore
+        const current: any = await coreApi.readNamespacedService({ name: deploymentName, namespace });
+        const existing = current.body || current;
+        await coreApi.replaceNamespacedService({ name: deploymentName, namespace, body: {
+          ...svc,
+          metadata: { ...svc.metadata, resourceVersion: existing.metadata?.resourceVersion },
+          spec: { ...svc.spec, clusterIP: existing.spec?.clusterIP, clusterIPs: existing.spec?.clusterIPs },
+        } });
+      } catch (e: any) {
+        console.warn(`[k8s] preview service: ${e.message}`);
       }
     }
 
@@ -332,18 +349,41 @@ export async function deployK8sPreview(
 // ──────────────────────────────────────────────────────────────────────────────
 // Terminate preview
 // ──────────────────────────────────────────────────────────────────────────────
-export async function terminateK8sPreview(branch: string, projectId?: string, storedName?: string, namespace = 'preview'): Promise<boolean> {
+/**
+ * Previews run in the project's own preview namespace (previewNamespace); earlier releases used
+ * the shared `preview` namespace. Without a recorded namespace both are checked, the project's
+ * first: callers used to look only in `preview`, so closing a pull request never found (and
+ * never removed) a preview deployed by this release.
+ */
+export async function terminateK8sPreview(branch: string, projectId?: string, storedName?: string, namespace?: string): Promise<boolean> {
   if (!projectId || !storedName) throw new Error('Recorded project preview identity required; legacy previews need administrator migration');
   const deploymentName = storedName;
   const ignoreMissing = (err: any) => { if (err.code !== 404 && err.statusCode !== 404) throw err; };
+  const own = previewNamespace(projectId);
+  const candidates = namespace ? [namespace] : [own, 'preview'];
+  const networkApi = kc.makeApiClient(k8s.NetworkingV1Api);
   try {
-    const response: any = await appsApi.readNamespacedDeployment({ name: deploymentName, namespace });
-    const deployment = response.body || response;
-    if (deployment.metadata?.labels?.['platform-project-id'] !== projectId) throw new Error('Preview ownership could not be verified');
-    await appsApi.deleteNamespacedDeployment({ name: deploymentName, namespace }).catch(ignoreMissing);
-    await coreApi.deleteNamespacedService({ name: deploymentName, namespace }).catch(ignoreMissing);
-    const networkApi = kc.makeApiClient(k8s.NetworkingV1Api);
-    await networkApi.deleteNamespacedIngress({ name: deploymentName, namespace }).catch(ignoreMissing);
+    for (const ns of candidates) {
+      let response: any;
+      try { response = await appsApi.readNamespacedDeployment({ name: deploymentName, namespace: ns }); }
+      catch (err: any) {
+        ignoreMissing(err);
+        // Already gone (preview decay, manual cleanup). In the project's own namespace the
+        // Service and Ingress left behind are removed too; the shared namespace is not touched.
+        if (ns === own) {
+          await coreApi.deleteNamespacedService({ name: deploymentName, namespace: ns }).catch(ignoreMissing);
+          await networkApi.deleteNamespacedIngress({ name: deploymentName, namespace: ns }).catch(ignoreMissing);
+        }
+        continue;
+      }
+      const deployment = response.body || response;
+      if (deployment.metadata?.labels?.['platform-project-id'] !== projectId) throw new Error('Preview ownership could not be verified');
+      await appsApi.deleteNamespacedDeployment({ name: deploymentName, namespace: ns }).catch(ignoreMissing);
+      await coreApi.deleteNamespacedService({ name: deploymentName, namespace: ns }).catch(ignoreMissing);
+      await networkApi.deleteNamespacedIngress({ name: deploymentName, namespace: ns }).catch(ignoreMissing);
+      return true;
+    }
+    // Nothing left to remove: closing the pull request must not fail and be redelivered.
     return true;
   } catch (err: any) {
     console.warn(`[k8s] terminateK8sPreview failed: ${err.message}`);
