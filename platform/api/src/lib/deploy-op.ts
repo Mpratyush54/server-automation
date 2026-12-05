@@ -335,7 +335,21 @@ export const deployOperation = defineOperation<DeployState>({
             picked = selectAppService(found, expected);
           } catch (e: any) { readError = e?.message || String(e); }
         }
-        if (!picked) throw new Error(missingServiceMessage(destNs, gitPath, expected, found, readError));
+        if (!picked) {
+          // Usually Argo CD could not apply the folder (missing path, invalid manifest, refused
+          // resource): add its own reasons instead of only "no Service".
+          const summary = missingServiceMessage(destNs, gitPath, expected, found, readError);
+          let reasons: string[] = [];
+          try {
+            const res: any = await kubeConfig().makeApiClient(k8s.CustomObjectsApi).getNamespacedCustomObject({
+              group: 'argoproj.io', version: 'v1alpha1', namespace: 'argocd', plural: 'applications', name: appName,
+            });
+            const app = res?.body || res;
+            reasons = await argoDeployReasons(app, destNs, project.id);
+            if (reasons.length) await recordArgoOutcome(dep.id, app, null, reasons, summary);
+          } catch { /* the Service message alone */ }
+          throw new Error(reasons.length ? `${summary} Argo CD reports: ${reasons.join('; ')}` : summary);
+        }
         const serviceName = picked.name;
 
         const host = env.domain || `${appName}.${project.domain || process.env.DOMAIN || 'sslip.io'}`;
