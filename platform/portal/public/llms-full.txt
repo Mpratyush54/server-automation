@@ -140,6 +140,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/guides/builds
 - https://cairnpaas.dev/docs/guides/databases.md
   html: https://cairnpaas.dev/docs/guides/databases
+- https://cairnpaas.dev/docs/guides/environment-secrets.md
+  html: https://cairnpaas.dev/docs/guides/environment-secrets
 - https://cairnpaas.dev/docs/guides/frontend-rum.md
   html: https://cairnpaas.dev/docs/guides/frontend-rum
 - https://cairnpaas.dev/docs/guides/git-providers.md

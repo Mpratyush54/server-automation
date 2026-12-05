@@ -72,6 +72,7 @@
   <url><loc>https://cairnpaas.dev/docs/guides/authentication</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/builds</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/databases</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/guides/environment-secrets</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/frontend-rum</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/git-providers</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/gitops-branches</loc></url>

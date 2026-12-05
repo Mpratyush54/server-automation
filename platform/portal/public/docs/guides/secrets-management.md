@@ -16,7 +16,7 @@ Keys may use letters, digits, `_`, `.` and `-`, and must start with a letter or 
 
 ## Read the value in your app
 
-Your app reads variables through the Cairn SDK, using a server SDK token from the project's **Settings > SDK tokens**.
+Your app reads variables through the Cairn SDK. Each deploy writes `PLATFORM_URL` and an SDK token for the environment into the `cairn-sdk` Secret of its namespace; load it with `envFrom: [{ secretRef: { name: cairn-sdk } }]` (see [Secrets Cairn adds to each environment](environment-secrets.md)). Outside the cluster, use a server SDK token from the project's **Settings > SDK tokens**.
 
 ```js
 import platform from '@mpratyush54/sdk-node';
