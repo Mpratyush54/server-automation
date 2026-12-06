@@ -20,6 +20,7 @@ This file provides a machine-readable index of all documentation pages for LLM c
 - `docs/guides/mfa.md` — Two-factor sign-in: TOTP, recovery codes, step-up, required roles, break-glass
 - `docs/guides/secrets-management.md` — Store secrets and settings for your app: Configuration > Variables, encryption, history, SDK config
 - `docs/guides/preview-environments.md` — Preview environment pipeline
+- `docs/guides/domains-and-dns.md` — Project domain and custom domain per environment, DNS check before a change, certificate status, Records to add
 - `docs/guides/app-resources-and-status.md` — Container CPU/memory per environment, and app status: pods, events, container logs, variable status
 - `docs/guides/capacity.md` — Server capacity: CPU/memory reserved vs allocatable, won't-fit warnings before a change, pods waiting for room
 - `docs/guides/run-command.md` — Run a one-off command (migration, seed) from the app's image: argv or shell, step-up, time limit, history

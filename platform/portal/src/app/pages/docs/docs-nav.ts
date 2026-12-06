@@ -42,6 +42,7 @@ export const DOC_GROUPS: DocGroup[] = [
         children: [
           p('What the installer does', 'deployment/bootstrap'),
           p('Domains and HTTPS', 'deployment/ssl-certificates'),
+          p('Domains and DNS records', 'guides/domains-and-dns'),
         ],
       }),
       p('Your first project', 'getting-started/first-project'),

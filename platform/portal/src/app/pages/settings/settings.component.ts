@@ -4,6 +4,7 @@ import { LicenseSettingsComponent } from './license-settings.component';
 import { BackupSetupComponent } from './backup-setup.component';
 import { UpgradePanelComponent } from './upgrade-panel.component';
 import { CapacitySettingsComponent } from './capacity-settings.component';
+import { DnsRecordsComponent } from './dns-records.component';
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -20,7 +21,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent, CapacitySettingsComponent],
+  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent, CapacitySettingsComponent, DnsRecordsComponent],
   styleUrl: './settings.component.css',
   template: `
 <div class="page-header">
@@ -43,6 +44,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
     <button type="button" [class.active]="activeTab === 'rotate'" [attr.aria-current]="activeTab === 'rotate' ? 'page' : null" (click)="activeTab = 'rotate'">Rotate passwords</button>
     <button type="button" [class.active]="activeTab === 'security'" [attr.aria-current]="activeTab === 'security' ? 'page' : null" (click)="activeTab = 'security'">Security</button>
     <button type="button" [class.active]="activeTab === 'backups'" [attr.aria-current]="activeTab === 'backups' ? 'page' : null" (click)="activeTab = 'backups'">Backups</button>
+    <button type="button" [class.active]="activeTab === 'dns'" [attr.aria-current]="activeTab === 'dns' ? 'page' : null" (click)="activeTab = 'dns'">DNS records</button>
   }
   @if (isAdmin) {
     <button type="button" [class.active]="activeTab === 'license'" [attr.aria-current]="activeTab === 'license' ? 'page' : null" (click)="activeTab = 'license'">License</button>
@@ -393,6 +395,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @if (activeTab === 'backups' && isDevOps) {
   <app-backup-setup [isAdmin]="isAdmin"></app-backup-setup>
 }
+@if (activeTab === 'dns' && isDevOps) { <app-dns-records /> }
 
 @if (activeTab === 'security' && isDevOps) {
   <section class="card card-flush st-section mfa-policy" aria-labelledby="st-mfa">
@@ -684,7 +687,7 @@ export class SettingsComponent implements OnInit {
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
-      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
+      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
         this.activeTab = tab;
       }
     });

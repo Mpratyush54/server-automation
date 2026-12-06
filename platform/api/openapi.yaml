@@ -2577,6 +2577,85 @@ paths:
           description: "{ detail, level: ok | high | full, percent: { cpu, memory, cpuLimits, memoryLimits }, nodes, pendingCount, total?, pending? }"
         '503':
           description: The cluster could not be read
+  /projects/{projectId}/environments/{environmentId}/domain:
+    put:
+      tags: [Deployments]
+      summary: Set or clear the environment's custom domain (Ingress, TLS certificate, host checks), with a DNS pre-check
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customDomain: { type: string, nullable: true, description: "Host such as app.example.com; null or empty uses <namespace>.<project domain>" }
+                confirmDns: { type: boolean, description: "Save even when DNS does not point to the cluster yet" }
+      responses:
+        '200':
+          description: "{ id, customDomain, domain, ingress: updated | next-deploy | error | unchanged, dns? }"
+        '400':
+          description: Invalid domain (code invalid_custom_domain) or preview environment
+        '404':
+          description: Environment not found
+        '409':
+          description: "Host used by another environment (code host_conflict), or DNS not ready (code dns_not_ready, with dns: { checked, ok, rows[] })"
+  /projects/{projectId}/environments/{environmentId}/certificates:
+    get:
+      tags: [Deployments]
+      summary: TLS certificate status per host (cert-manager Ready/pending with the challenge reason) and DNS for hosts not ready
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "{ host, customDomain, certificates: [{ host, state: ready | pending | failed | none, reason, message, challenge, notAfter, dns }], dnsNote?, readError? }"
+        '404':
+          description: Environment not found
+  /projects/{projectId}/domain/check:
+    post:
+      tags: [Projects]
+      summary: DNS pre-check for a project domain change (each environment host it would produce)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string }
+      responses:
+        '200':
+          description: "{ domain, dns: { checked, skippedReason?, ok, checkedAt, expected: { ips, hostnames }, rows: [{ host, label, expected, found, status }] } }"
+  /dns/records:
+    get:
+      tags: [Settings]
+      summary: Records to add - every DNS record this install needs, with the last live check (DevOps)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: "{ checkedAt, dnsChecked, note?, targets, sections: [{ id, label, records: [{ id, label, name, type, value, status, found, expected, note }] }] }"
+  /dns/records/check:
+    post:
+      tags: [Settings]
+      summary: Check the required DNS records again now (DevOps)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Same body as GET /dns/records
   /operations/{id}:
     get:
       tags: [Operations]

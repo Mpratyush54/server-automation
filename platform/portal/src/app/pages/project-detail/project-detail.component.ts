@@ -10,6 +10,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AutoscalingComponent } from './autoscaling.component';
 import { ContainerResourcesComponent } from './container-resources.component';
 import { EnvironmentRuntimeComponent } from './environment-runtime.component';
+import { EnvironmentDomainComponent } from './environment-domain.component';
+import { DnsCheckTableComponent, DnsCheckReport } from '../../shared/dns-check-table.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ArgocdPanelComponent } from './argocd-panel.component';
@@ -42,7 +44,7 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
+  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, EnvironmentDomainComponent, DnsCheckTableComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
     ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
   templateUrl: './project-detail.component.html',
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
@@ -332,7 +334,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     );
   }
 
-  async saveProjectSettings() {
+  /** DNS pre-check of a project domain change that is not ready yet (409 dns_not_ready). */
+  domainDnsReport: DnsCheckReport | null = null;
+  domainDnsMessage = '';
+
+  async saveProjectSettings(confirmDns = false) {
     if (!this.project) return;
     this.savingSettings = true;
     try {
@@ -340,7 +346,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         repositoryUrl: this.projectSettings.repositoryUrl || null,
         gitRevision: this.projectSettings.gitRevision || null,
         domain: this.projectSettings.domain || null,
+        ...(confirmDns ? { confirmDns: true } : {}),
       }));
+      this.domainDnsReport = null;
       this.projectSettings = {
         repositoryUrl: this.project?.repositoryUrl || '',
         gitRevision: this.project?.gitRevision || '',
@@ -349,7 +357,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       await this.loadGitInfo();
       this.toast.ok('Project settings saved');
     } catch (err: any) {
-      this.toast.error('Project settings were not saved: ' + errorText(err));
+      if (err?.error?.code === 'dns_not_ready' && err.error.dns) {
+        this.domainDnsReport = err.error.dns;
+        this.domainDnsMessage = err.error.error || 'DNS for the new domain does not point to this server yet.';
+      } else {
+        this.toast.error('Project settings were not saved: ' + errorText(err));
+      }
     } finally {
       this.savingSettings = false;
     }

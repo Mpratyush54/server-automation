@@ -212,6 +212,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`["apps"]`, `["deployments", "replicasets"]`, "", `["list"]`},                       // #31 topology
 		{`["networking.k8s.io"]`, `["ingresses"]`, "", `["list"]`},                           // #31 topology
 		{`["cert-manager.io"]`, `["certificates"]`, "", `["list"]`},                          // #31 topology
+		{`["acme.cert-manager.io"]`, `["challenges"]`, "", `["list"]`},                       // certificate status per host
 		{`[""]`, `["configmaps"]`, "", `["get"]`},                                            // env var status: ConfigMap existence and key names
 		{`["autoscaling"]`, `["horizontalpodautoscalers"]`, "", `["get", "list", "create", "update", "delete"]`},
 		{`["keda.sh"]`, `["scaledobjects"]`, "", `["get", "list", "create", "update", "delete"]`},
