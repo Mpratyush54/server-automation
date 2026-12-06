@@ -12,6 +12,10 @@ Lists all deployments for a project, ordered by creation date descending.
 
 **Auth:** Bearer token (any authenticated user)
 
+Rows that never ran are left out: pushes that started no build or deploy, pull requests that got no preview, and pending rows older versions created for such pushes. Add `?includeSkipped=true` to include them (the portal's **Show skipped pushes**). Every ignored push is still in the audit log as `webhook.push_ignored`.
+
+`metadata.trigger` says where a deploy came from when it was not the portal: `ci` for a deploy through an agent token or SDK token (`metadata.triggeredVia` names the token), or for an Argo CD auto-sync that changed the running images (`metadata.images` lists them); `assistant` for a connected AI assistant. The history shows these as **Deployed by CI** and **Deployed by assistant**.
+
 **Response `200`:**
 ```json
 [
@@ -116,9 +120,14 @@ The deploy form's check before submit. It does not change anything. **Auth:** de
   "conflicts": [
     { "host": "shop-dev.example.com", "source": "cairn", "environmentName": "production", "projectName": "shop",
       "message": "Host shop-dev.example.com is already used by the production environment of this project. ..." }
-  ]
+  ],
+  "capacity": { "fits": false, "message": "Won't fit: needs 1.5 CPU more, 920m CPU free.", "pods": 5,
+    "needs": { "cpu": 1.5, "memory": 671088640 }, "free": { "cpu": 0.92, "memory": 10737418240 },
+    "display": { "needs": { "cpu": "1.5 CPU", "memory": "640Mi" }, "free": { "cpu": "920m CPU", "memory": "10Gi" } } }
 }
 ```
+
+`capacity` says whether the rollout (each workload's replicas plus the rolling-update surge) fits in the cluster's free CPU and memory. It is a warning and never makes `ok` false; it is `null` when the cluster could not be read. See [Server capacity](../../guides/capacity.md).
 
 ---
 

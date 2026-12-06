@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { DEFAULT_SINCE, FleetRow, fmtMs, fmtPct, fmtRate, healthLabel, humanizeStatus, isSince, SINCE_OPTIONS } from './observability-api';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 type SortKey = 'health' | 'name' | 'requestRate' | 'errorRate' | 'p95Ms' | 'activeAlerts';
 const HEALTH_ORDER: Record<string, number> = { critical: 0, degraded: 1, unknown: 2, healthy: 3 };
@@ -137,7 +138,7 @@ export class ObsFleetComponent implements OnInit {
       this.telemetryError = res.telemetryError || null;
       this.truncated = !!res.truncated;
     } catch (e: any) {
-      this.error = e?.error?.error || 'Could not load the fleet overview.';
+      this.error = errorText(e, 'Could not load the fleet overview.');
     } finally {
       this.loading = false;
     }

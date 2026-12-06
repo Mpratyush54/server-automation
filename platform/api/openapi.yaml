@@ -2466,7 +2466,7 @@ paths:
   /projects/{projectId}/deploy/validate:
     post:
       tags: [Deployments]
-      summary: Deploy form pre-check (deploy folder and hosts other environments own); changes nothing
+      summary: Deploy form pre-check (deploy folder, hosts other environments own, cluster capacity); changes nothing
       security:
         - bearerAuth: []
       parameters:
@@ -2483,7 +2483,7 @@ paths:
                 gitPath: { type: string }
       responses:
         '200':
-          description: "{ ok, deployFolder, savedDeployFolder, folderError, host, conflicts[] }"
+          description: "{ ok, deployFolder, savedDeployFolder, folderError, host, conflicts[], capacity }. capacity ({ fits, needs, free, pods, message, display } or null) is a warning: whether the rollout (replicas plus surge) fits the cluster's free CPU/memory; it never makes ok false."
         '404':
           description: Environment not found
   /projects/{projectId}/environments/{environmentId}/deploy-folder:
@@ -2510,6 +2510,73 @@ paths:
           description: Invalid folder (code invalid_deploy_folder)
         '404':
           description: Environment not found
+  /projects/{projectId}/environments/{environmentId}/resources/validate:
+    post:
+      tags: [Deployments]
+      summary: Check container CPU/memory without saving (ResourceQuota/LimitRange and cluster fit)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requests: { type: object, properties: { cpu: { type: string }, memory: { type: string } } }
+                limits: { type: object, properties: { cpu: { type: string }, memory: { type: string } } }
+      responses:
+        '200':
+          description: "{ ok, quotaError, capacity }. ok is false only when the namespace quota would refuse the values; capacity is a warning (null when the cluster cannot be read)."
+        '400':
+          description: Invalid values
+        '404':
+          description: Environment not found
+  /projects/{projectId}/environments/{environmentId}/autoscaling/validate:
+    post:
+      tags: [Deployments]
+      summary: Check autoscaling settings without saving (ResourceQuota and whether the maximum fits the cluster)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, minReplicas, maxReplicas]
+              properties:
+                enabled: { type: boolean }
+                minReplicas: { type: integer }
+                maxReplicas: { type: integer }
+                targetCpuPercent: { type: integer }
+                targetMemoryPercent: { type: integer }
+                targetRps: { type: number }
+      responses:
+        '200':
+          description: "{ ok, quotaError, capacity }"
+        '400':
+          description: Invalid settings
+        '404':
+          description: Environment not found
+  /cluster/capacity:
+    get:
+      tags: [Infrastructure]
+      summary: CPU and memory allocatable vs requested vs limits, and pods waiting for room
+      description: Administrators and DevOps get every node and the waiting pods (detail true); others get level, percent, node count and pendingCount.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: "{ detail, level: ok | high | full, percent: { cpu, memory, cpuLimits, memoryLimits }, nodes, pendingCount, total?, pending? }"
+        '503':
+          description: The cluster could not be read
   /operations/{id}:
     get:
       tags: [Operations]

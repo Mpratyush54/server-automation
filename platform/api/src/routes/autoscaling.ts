@@ -40,6 +40,26 @@ async function handle(req: Request, res: Response, write: boolean) {
   }
 }
 
+/**
+ * The autoscaling checks without saving: `quotaError` (saving would fail) and `capacity`, whether
+ * the maximum replicas plus rollout surge fit the cluster's free CPU/memory (a warning).
+ */
+router.post(`${path}/validate`, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+  try {
+    const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
+    if (access.ok === false) return res.status(access.status).json({ error: access.error });
+    const env = await (await getDb()).getRepository(Environment).findOne({ where: { id: req.params.environmentId, projectId: req.params.projectId } });
+    if (!env) return res.status(404).json({ error: 'Environment not found' });
+    const settings = validateAutoscaling(req.body, env.name === 'preview');
+    const { autoscalingFitCheck } = await import('../lib/capacity-fit');
+    const result = await autoscalingFitCheck(env, settings);
+    return res.json({ ok: !result.quotaError, ...result });
+  } catch (e: any) {
+    if (e instanceof AutoscalingError) return res.status(e.status).json({ error: e.message });
+    return res.status(503).json({ error: 'Autoscaling could not be checked; retry when the cluster is available' });
+  }
+});
+
 router.get(path, expressAuthenticate, (req, res) => handle(req, res, false));
 router.put(path, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), (req, res) => handle(req, res, true));
 export default router;

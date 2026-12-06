@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output, SimpleChanges, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 @Component({
   selector: 'app-argocd-panel', standalone: true,
@@ -81,7 +82,7 @@ export class ArgocdPanelComponent {
     this.loading = true;
     try {
       this.environmentStatus = await firstValueFrom(this.http.get(`/api/projects/${encodeURIComponent(this.project.id)}/argocd-status`, { params: { env: this.environment } }));
-    } catch (err: any) { this.error = err?.error?.error || 'Could not load the deployed version. Try again in a moment.'; }
+    } catch (err: any) { this.error = errorText(err, 'Could not load the deployed version. Try again in a moment.'); }
     finally { this.loading = false; }
   }
   busy: 'refresh' | 'sync' | null = null;
@@ -106,7 +107,7 @@ export class ArgocdPanelComponent {
       if (this.environment === 'development') this.reload.emit();
       else await this.loadEnvironmentStatus();
     } catch (err: any) {
-      this.error = err?.error?.error || 'That did not work. Try again, or check the server status in Infrastructure.';
+      this.error = errorText(err, 'That did not work. Try again, or check the server status in Infrastructure.');
     } finally { this.busy = null; }
   }
 }

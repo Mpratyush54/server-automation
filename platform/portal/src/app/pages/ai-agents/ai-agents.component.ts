@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { StepUpService } from '../../services/step-up.service';
-import { DialogService, ToastService } from '../../shared/feedback/feedback.service';
+import { DialogService, ToastService, errorText } from '../../shared/feedback/feedback.service';
 import { ProjectAgentsComponent } from '../project-detail/project-agents.component';
 import { MARKETING_HOSTS, isPublicMarketingHost } from '../../guards/public-domain.guard';
 
@@ -131,7 +131,7 @@ export class AiAgentsComponent implements OnInit {
       this.scopeOptions = (Array.isArray(res?.scopeOptions) ? res.scopeOptions : [])
         .map((s: any) => ({ ...s, checked: !!s.default }));
     } catch (e: any) {
-      this.error = e?.error?.error || 'Could not load your tokens. Reload the page to try again.';
+      this.error = errorText(e, 'Could not load your tokens. Reload the page to try again.');
     } finally {
       this.loading = false;
     }
@@ -187,7 +187,7 @@ export class AiAgentsComponent implements OnInit {
       this.newName = '';
       await this.load();
     } catch (e: any) {
-      this.createError = e?.error?.error || 'Could not create the token. Try again.';
+      this.createError = errorText(e, 'Could not create the token. Try again.');
     } finally {
       this.creating = false;
     }
@@ -210,7 +210,7 @@ export class AiAgentsComponent implements OnInit {
       await firstValueFrom(this.api.revokeMyAgentToken(t.id));
       await this.load();
     } catch (e: any) {
-      this.error = e?.error?.error || 'Could not revoke the token. Try again.';
+      this.error = errorText(e, 'Could not revoke the token. Try again.');
     } finally {
       this.revokingId = '';
     }

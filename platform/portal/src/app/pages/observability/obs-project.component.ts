@@ -15,6 +15,7 @@ import { ObsLogsComponent } from './obs-logs.component';
 import { ObsServiceMapComponent } from './obs-service-map.component';
 import { ObsFlamegraphComponent } from './obs-flamegraph.component';
 import { MonitoringView, viewForObsTab } from './monitoring-views';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 /** Web vitals reported by the RUM SDKs (#39) through Faro measurements. */
 export const WEB_VITALS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'] as const;
@@ -111,7 +112,7 @@ export class ObsProjectComponent implements OnInit, OnDestroy {
 
   replaysAvailable = false;
 
-  readonly onErr = (e: any) => { this.error = e?.error?.error || 'Request failed.'; };
+  readonly onErr = (e: any) => { this.error = errorText(e, 'Request failed.'); };
   readonly done = () => { this.loading = false; };
 
   async ngOnInit() {
@@ -231,7 +232,7 @@ export class ObsProjectComponent implements OnInit, OnDestroy {
     try {
       for (const t of this.activeTabs()) await this.loadOne(t);
     } catch (e: any) {
-      this.error = e?.error?.error || 'Could not load this view.';
+      this.error = errorText(e, 'Could not load this view.');
     } finally {
       this.loading = false;
     }
