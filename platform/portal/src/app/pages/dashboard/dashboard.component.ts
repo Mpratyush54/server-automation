@@ -7,9 +7,12 @@ import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from '../alerting/alerting-api.service';
 import { averageDeployTime } from './dashboard-stats';
 import {
-  ActivityItem, AppRow, AttentionItem, ChecklistItem,
-  buildActivity, buildApps, buildAttention, buildChecklist, timeAgo,
+  ActivityItem, AppRow, AttentionItem, ChecklistItem, EnvHealth,
+  applyLiveHealth, buildActivity, buildApps, buildAttention, buildChecklist, failedEnvironments, healthKey, timeAgo,
 } from './dashboard-model';
+
+/** At most this many failed environments are checked for current health per refresh. */
+const MAX_HEALTH_CHECKS = 10;
 
 const CHECKLIST_HIDDEN_KEY = 'platform.dashboard.setupHidden';
 const AGENT_CARD_HIDDEN_KEY = 'platform.dashboard.agentCardHidden';
@@ -114,7 +117,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.backupKnown = !!backupItems;
     this.backup = backupItems?.find((b: any) => b.operation === 'backup')?.status ?? null;
 
-    this.apps = buildApps(this.projects);
+    // A failed deploy only needs attention while the environment is still unhealthy.
+    const apps = buildApps(this.projects);
+    this.apps = applyLiveHealth(apps, await this.liveHealth(apps));
     const deployments = this.projects.flatMap((p) => p.deployments || []);
     this.avgDeployTime = averageDeployTime(deployments);
     this.activity = buildActivity(this.projects, openIncidents);
@@ -137,6 +142,22 @@ export class DashboardComponent implements OnInit, OnDestroy {
       agentTokens: this.myAgentTokens,
     });
     this.loaded = true;
+  }
+
+  /**
+   * Current Argo CD health of the environments whose latest deploy failed
+   * (`GET /projects/:id/argocd-status?env=`). Failures are left out (the warning stays).
+   */
+  private async liveHealth(apps: AppRow[]): Promise<Record<string, EnvHealth | null>> {
+    const out: Record<string, EnvHealth | null> = {};
+    await Promise.all(failedEnvironments(apps).slice(0, MAX_HEALTH_CHECKS).map(async ({ projectId, env }) => {
+      try {
+        out[healthKey(projectId, env)] = await firstValueFrom(this.api.getArgoCDStatus(projectId, env));
+      } catch {
+        out[healthKey(projectId, env)] = null;
+      }
+    }));
+    return out;
   }
 
   get showAgentCard(): boolean {
