@@ -10,6 +10,13 @@ export interface SmtpOptions {
   apiKey?: string;
   fromEmail: string;
   fromName?: string;
+  /**
+   * Custom servers only. `starttls` (port 587): plain connect, then STARTTLS is required.
+   * `tls` (port 465): TLS from the first byte. `none`: no TLS requirement (local relays).
+   * Unset: legacy behaviour driven by `secure`.
+   */
+  tlsMode?: 'starttls' | 'tls' | 'none' | null;
+  replyTo?: string | null;
 }
 
 /** Default bound for every SMTP phase (nodemailer's own connect default is 2 minutes). */
@@ -22,6 +29,8 @@ export interface SendMailOptions {
    * fast (and is retried with backoff) instead of holding the dispatcher.
    */
   timeoutMs?: number;
+  /** Plain-text alternative sent next to the HTML part. */
+  text?: string;
 }
 
 /** nodemailer timeout options, each bounded by `timeoutMs`. */
@@ -39,14 +48,26 @@ export function transportOptions(opts: SmtpOptions, timeoutMs: number = DEFAULT_
       return { host: 'smtp.mailgun.org', port: 587, auth: { user: opts.username, pass: opts.apiKey }, ...t };
     case 'ses':
       return { host: `email-smtp.${opts.host || 'us-east-1'}.amazonaws.com`, port: 587, auth: { user: opts.username, pass: opts.password }, ...t };
-    default:
+    default: {
+      const tls = tlsSettings(opts);
       return {
         host: opts.host!,
-        port: opts.port || 587,
-        secure: opts.secure ?? false,
+        port: opts.port || (tls.secure ? 465 : 587),
+        ...tls,
         auth: opts.username ? { user: opts.username, pass: opts.password } : undefined,
         ...t,
       };
+    }
+  }
+}
+
+/** nodemailer TLS flags for a custom server. */
+export function tlsSettings(opts: Pick<SmtpOptions, 'tlsMode' | 'secure'>): { secure: boolean; requireTLS?: boolean; ignoreTLS?: boolean } {
+  switch (opts.tlsMode) {
+    case 'tls': return { secure: true };
+    case 'starttls': return { secure: false, requireTLS: true };
+    case 'none': return { secure: false };
+    default: return { secure: opts.secure ?? false };
   }
 }
 
@@ -64,7 +85,7 @@ export async function sendMail(
   subject: string,
   html: string,
   options: SendMailOptions = {},
-): Promise<void> {
+): Promise<{ accepted?: unknown[]; rejected?: unknown[]; messageId?: string } | undefined> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_SMTP_TIMEOUT_MS;
   const transport = nodemailer.createTransport(transportOptions(opts, timeoutMs) as any);
   let timer: NodeJS.Timeout | undefined;
@@ -73,12 +94,14 @@ export async function sendMail(
     timer.unref?.();
   });
   try {
-    await Promise.race([
+    return await Promise.race([
       transport.sendMail({
-        from: `"${opts.fromName || 'Platform'}" <${opts.fromEmail}>`,
+        from: `"${opts.fromName || 'Cairn'}" <${opts.fromEmail}>`,
         to: Array.isArray(to) ? to.join(', ') : to,
         subject,
         html,
+        ...(options.text ? { text: options.text } : {}),
+        ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
       }),
       deadline,
     ]);

@@ -58,7 +58,9 @@ Each channel also has a **Minimum severity** (`info`, `warning` or `critical`).
 
 ### Email channels
 
-Email uses the default SMTP configuration in **Settings**. Set that up first.
+Email uses the mail server in **Settings > Email** (or the `SMTP_*` environment variables). Set that up first: see [Email](email.md).
+
+An email channel sends to the addresses you list. Tick **Also email project members** to also send to members of the project who keep **Alerts** on under **Profile > Email me when** (API: `config.members: true`; `config.to` may then be empty).
 
 ## How it works
 
@@ -78,7 +80,7 @@ error tracking, synthetics, deploys, ... ──► Redis stream plat:api:alerts:
 - **Dedupe**: one open incident per `(project, dedupeKey)`. Repeats only raise the event count (and the severity, if higher). A `resolved` event closes it and sends one resolution message to every channel and user that got the firing message. The next firing opens a new incident.
 - **Silences** apply to every source, inside the API. No matchers means the whole project. Matchers use Alertmanager rules (`=`, `!=`, regex) on the event labels plus `source`, `severity`, `dedupeKey` and `environment`. An incident silenced when it opened is notified if it is still firing when the silence ends. In the full profile, silences are also copied to Alertmanager (always with the `project` matcher).
 - **Escalation**: step N is sent `delayMinutes` after the incident opened if it is still firing and not acknowledged. Acknowledging stops escalation (PagerDuty gets `acknowledge`).
-- **Delivery** is retried with backoff (30 s doubling: 30, 60, 120, 240 s, capped at 30 minutes, up to `ALERTING_MAX_DELIVERY_ATTEMPTS`, default 5) for network errors, timeouts, HTTP 5xx, 408 and 429. Other 4xx fail at once and are shown on the channel. Email: connection problems, timeouts and SMTP 4xx replies are retried; SMTP 5xx replies and authentication failures fail at once.
+- **Delivery** is retried with backoff (30 s doubling: 30, 60, 120, 240 s, capped at 30 minutes, up to `ALERTING_MAX_DELIVERY_ATTEMPTS`, default 5) for network errors, timeouts, HTTP 5xx, 408 and 429. Other 4xx fail at once and are shown on the channel. Email: SMTP 4xx replies and connection problems before the message was sent are retried; SMTP 5xx replies, authentication failures and timeouts while the message was being sent fail at once, so an accepted email is never sent twice.
 - **Timeouts and concurrency**: every send is bounded by `ALERTING_DELIVERY_TIMEOUT_MS` (default 10 s, 1–60 s), including email (SMTP connect, greeting, socket inactivity and the whole send). The dispatcher sends up to `ALERTING_DELIVERY_CONCURRENCY` deliveries in parallel (default 4, 1–32), so an unreachable SMTP server or webhook holds one slot for at most the timeout.
 - **Resolution messages** use the title of the resolving event when the source sends one (for example `Synthetic check "api" recovered`). Manual resolves keep the incident title.
 - **Status pages**: on a published [status page](../guides/status-pages.md), a new `major` or `critical` incident (not maintenance) sends a `status-page` event; resolving it sends the resolution.
@@ -112,13 +114,13 @@ These factors are for a 30-day period; they scale with `windowDays`. The error b
 | `teams` | `webhookUrl` (Workflows) | Adaptive Card |
 | `discord` | `webhookUrl` | `allowed_mentions` disabled |
 | `webhook` | `url`, `signingSecret` (generated if empty, shown once) | Signed, see below |
-| `email` | none (`config.to`) | Default SMTP configuration |
+| `email` | none (`config.to`, `config.members`) | Settings > Email ([Email](email.md)) |
 
 Channel secrets are encrypted with `SECRETS_ENCRYPTION_KEY` and never returned; `GET` shows only which fields are set and the destination host. Outbound requests refuse loopback, private, CGNAT, link-local (including cloud metadata), multicast and internal host names, checked before the request and again at connect time. Redirects are not followed. Only a Cairn admin can set `allowPrivateNetwork` on a channel.
 
 **Webhook signature**: header `X-Platform-Signature: t=<unix seconds>,v1=<hex>` where `hex = HMAC-SHA256(signingSecret, "<t>.<raw body>")`. Verify with a constant-time compare and reject timestamps older than 5 minutes. `X-Platform-Event` is `incident.firing`, `incident.resolved`, `incident.acknowledged`, `incident.escalation` or `incident.test`.
 
-**SMTP configuration**: the password or API key is encrypted with `SECRETS_ENCRYPTION_KEY` and never returned (`GET` shows `***`). Configurations saved by older versions in plain text stay readable and are encrypted at the next API start. Only these fields are accepted: `name`, `provider`, `host`, `port`, `secure`, `username`, `password`, `apiKey`, `fromEmail`, `fromName`, `isDefault`; `host`, `port`, `secure` and `fromEmail` are validated. There is no update endpoint: delete and re-create a configuration to change it. Other SMTP users (deploy and backup emails) have a 15 s timeout.
+**SMTP configuration**: the password or API key is encrypted with `SECRETS_ENCRYPTION_KEY` and never returned (`GET` shows `***`). Configurations saved by older versions in plain text stay readable and are encrypted at the next API start. Only these fields are accepted: `name`, `provider`, `host`, `port`, `secure`, `username`, `password`, `apiKey`, `fromEmail`, `fromName`, `isDefault`; `host`, `port`, `secure` and `fromEmail` are validated. There is no update endpoint: delete and re-create a configuration to change it, or use **Settings > Email** (`PUT /api/settings/email`), which edits the default one. Other email (deploy and invite emails) goes through the mail queue described in [Email](email.md).
 
 ### Evaluation modes
 
