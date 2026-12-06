@@ -588,149 +588,19 @@ describe('Alerts API', () => {
 // ════════════════════════════════════════════════════════════════════
 // 3. SETTINGS — SMTP
 // ════════════════════════════════════════════════════════════════════
-describe('Settings — SMTP', () => {
-  describe('GET /api/settings/smtp', () => {
-    it('200 — devops can list SMTP configs', async () => {
-      const r = await request(app)
-        .get('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`);
-      expect(r.status).toBe(200);
-      expect(Array.isArray(r.body)).toBe(true);
-    });
-
-    it('password and apiKey are masked as "***" in list response', async () => {
-      smtpRepo.find.mockResolvedValue([seedSmtp]);
-      const r = await request(app)
-        .get('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`);
-      if (r.status === 200) {
-        r.body.forEach((c: Record<string, unknown>) => {
-          if (c.password !== null && c.password !== undefined) expect(c.password).toBe('***');
-          if (c.apiKey   !== null && c.apiKey   !== undefined) expect(c.apiKey).toBe('***');
-        });
-      }
-    });
-
-    it('403 — tech_lead cannot read SMTP settings', async () => {
-      const r = await request(app)
-        .get('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.tech_lead}`);
-      expect(r.status).toBe(403);
-    });
-
-    it('403 — developer cannot read SMTP settings', async () => {
-      const r = await request(app)
-        .get('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.developer}`);
-      expect(r.status).toBe(403);
-    });
-  });
-
-  describe('POST /api/settings/smtp', () => {
-    it('201 — devops creates SMTP config; password masked in response', async () => {
-      smtpRepo.save.mockImplementation((s: any) => Promise.resolve({ id: 'smtp-new', ...s, password: '***', apiKey: '***' }));
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`)
-        .send({
-          name: 'Primary', provider: 'custom',
-          host: 'smtp.example.com', port: 587, secure: true,
-          username: 'u', password: 'real-password-123',
-          fromEmail: 'noreply@platform.io',
-        });
-      expect(r.status).toBe(201);
-      expect(r.body.password).toBe('***');
-      expect(r.body.fromEmail).toBe('noreply@platform.io');
-    });
-
-    it('400 — fromEmail is required', async () => {
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`)
-        .send({ name: 'Missing Email', provider: 'custom', host: 'smtp.io' });
-      expect(r.status).toBe(400);
-    });
-
-    it('400 — name is required', async () => {
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`)
-        .send({ fromEmail: 'a@b.io', provider: 'custom' });
-      expect(r.status).toBe(400);
-    });
-
-    it('400 — provider must be valid enum (custom|ses|sendgrid|mailgun)', async () => {
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`)
-        .send({ name: 'Test', provider: 'postmark', fromEmail: 'a@b.io' });
-      expect(r.status).toBe(400);
-    });
-
-    it('ignores server-controlled fields (id, createdAt) and unknown keys', async () => {
-      smtpRepo.create.mockClear();
-      smtpRepo.save.mockImplementation((s: any) => Promise.resolve({ id: 'smtp-new', ...s }));
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`)
-        .send({
-          id: SMTP_ID, createdAt: '2001-01-01T00:00:00Z', updatedAt: '2001-01-01T00:00:00Z', extra: 'x',
-          name: 'Primary', provider: 'custom', host: 'smtp.example.com', port: 465,
-          password: 'real-password-123', fromEmail: 'noreply@platform.io',
-        });
-      expect(r.status).toBe(201);
-      const created = smtpRepo.create.mock.calls[0][0];
-      expect(created).not.toHaveProperty('id');
-      expect(created).not.toHaveProperty('createdAt');
-      expect(created).not.toHaveProperty('updatedAt');
-      expect(created).not.toHaveProperty('extra');
-      expect(created).toMatchObject({ host: 'smtp.example.com', port: 465, secure: true, isDefault: false });
-      expect(r.body.password).toBe('***');
-      expect(JSON.stringify(r.body)).not.toContain('real-password-123');
-    });
-
-    it.each([
-      [{ port: 70000 }, /port/],
-      [{ port: 'abc' }, /port/],
-      [{ host: 'bad host!' }, /host/],
-      [{ host: '' }, /host/],
-      [{ secure: 'yes' }, /secure/],
-      [{ fromEmail: 'not-an-email' }, /fromEmail/],
-      [{ fromEmail: 'a@b.io\r\nBcc: x@y.io' }, /fromEmail/],
-      [{ fromName: 'X"\r\nBcc: y' }, /fromName/],
-    ])('400 — invalid field %j', async (patch, msg) => {
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.devops}`)
-        .send({ name: 'Primary', provider: 'custom', host: 'smtp.example.com', port: 587, fromEmail: 'noreply@platform.io', ...patch });
-      expect(r.status).toBe(400);
-      expect(r.body.error).toMatch(msg);
-    });
-
-    it('403 — developer cannot create SMTP config', async () => {
-      const r = await request(app)
-        .post('/api/settings/smtp')
-        .set('Authorization', `Bearer ${T.developer}`)
-        .send({ name: 'Hack', provider: 'custom', fromEmail: 'h@hack.io' });
-      expect(r.status).toBe(403);
-    });
-  });
-
-  describe('DELETE /api/settings/smtp/:id', () => {
-    it('200 — devops can delete SMTP config', async () => {
-      smtpRepo.findOne.mockResolvedValue(seedSmtp);
-      const r = await request(app)
-        .delete(`/api/settings/smtp/${SMTP_ID}`)
-        .set('Authorization', `Bearer ${T.devops}`);
-      expect([200, 204]).toContain(r.status);
-    });
-
-    it('403 — developer cannot delete SMTP', async () => {
-      const r = await request(app)
-        .delete(`/api/settings/smtp/${SMTP_ID}`)
-        .set('Authorization', `Bearer ${T.developer}`);
-      expect(r.status).toBe(403);
-    });
+describe('Settings — SMTP (legacy endpoints removed)', () => {
+  // Replaced by /api/settings/email (admin + MFA step-up, audited); see email-settings.test.ts.
+  it.each([
+    ['get', '/api/settings/smtp'],
+    ['post', '/api/settings/smtp'],
+    ['post', `/api/settings/smtp/${SMTP_ID}/test`],
+    ['delete', `/api/settings/smtp/${SMTP_ID}`],
+  ])('%s %s is gone (404), even for devops', async (method, path) => {
+    const r = await (request(app) as any)[method](path)
+      .set('Authorization', `Bearer ${T.devops}`)
+      .send({ name: 'x', provider: 'custom', host: 'smtp.example.com', fromEmail: 'a@b.io', isDefault: true });
+    expect(r.status).toBe(404);
+    expect(smtpRepo.save).not.toHaveBeenCalledWith(expect.objectContaining({ host: 'smtp.example.com' }));
   });
 });
 

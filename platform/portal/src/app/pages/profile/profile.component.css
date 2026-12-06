@@ -86,3 +86,8 @@
   border-top: 1px solid rgb(var(--line));
   background: rgb(var(--raised) / 0.35);
 }
+
+/* Email me when (notification-prefs.component.ts) */
+.pf-pref { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; font-size: 0.875rem; cursor: pointer; }
+.pf-pref input { margin-top: 3px; }
+.pf-pref-label { color: rgb(var(--fg)); }

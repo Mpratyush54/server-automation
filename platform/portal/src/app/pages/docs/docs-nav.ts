@@ -75,6 +75,7 @@ export const DOC_GROUPS: DocGroup[] = [
         children: [
           p('Logs, traces and metrics', 'guides/observability'),
           p('Get alerts', 'operations/alerting'),
+          p('Email', 'operations/email'),
           p('Track and fix errors', 'observability/error-tracking'),
           p('Uptime checks', 'operations/synthetics'),
           p('Status pages', 'guides/status-pages'),

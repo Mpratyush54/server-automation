@@ -51,6 +51,7 @@ import { McpToken } from '../entities/McpToken';
 import { UsageDailyRollup } from '../entities/UsageDailyRollup';
 import { UsageQuota } from '../entities/UsageQuota';
 import { UsageSettings } from '../entities/UsageSettings';
+import { UserNotificationPrefs } from '../entities/UserNotificationPrefs';
 
 export const MIGRATIONS_TABLE = 'migrations';
 
@@ -67,7 +68,7 @@ export const AppDataSource = new DataSource({
   username: process.env.POSTGRES_USER || 'plat',
   password: process.env.POSTGRES_PASSWORD || 'plat',
   database: process.env.POSTGRES_DB || 'plat_platform',
-  entities: [Build, ErrorIssue, Project, Environment, Deployment, ServiceRegistration, ProjectConfig, File, Alert, DbConnection, User, Role, AuditLog, ClickupTaskLink, SdkCredential, DbBackup, SmtpConfig, StorageProvider, Secret, SecretVersion, ProjectMember, AgentToken, AgentCommandApproval, IntegrationSettings, Notification, BackgroundJob,
+  entities: [Build, ErrorIssue, Project, Environment, Deployment, ServiceRegistration, ProjectConfig, File, Alert, DbConnection, User, Role, AuditLog, ClickupTaskLink, SdkCredential, DbBackup, SmtpConfig, StorageProvider, Secret, SecretVersion, ProjectMember, AgentToken, AgentCommandApproval, IntegrationSettings, Notification, BackgroundJob, UserNotificationPrefs,
     // Coordination (#23): operations step log, outbox, webhook dedupe, idempotency.
     Operation, OperationStep, OutboxMessage, WebhookDelivery, IdempotencyKey,
     // MFA (#24): TOTP factor + single-use recovery codes.

@@ -914,6 +914,101 @@ paths:
           description: Saved
         '401':
           $ref: '#/components/responses/StepUpRequired'
+  /settings/email:
+    get:
+      tags: [Settings]
+      summary: Email settings (admin). Never returns the password; includes source (env, database, none), last send status, presets and DNS records
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: configured, source, editable, envMode, envVars, config (hasPassword), status, presets, dnsRecords
+        '403':
+          description: Not an admin
+    put:
+      tags: [Settings]
+      summary: Save the SMTP server (admin, human session, recent second factor; audited without the password)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromEmail]
+              properties:
+                host: { type: string, description: Required unless region is given }
+                region: { type: string, description: AWS region; sets host to email-smtp.<region>.amazonaws.com }
+                port: { type: integer, minimum: 1, maximum: 65535 }
+                tlsMode: { type: string, enum: [starttls, tls, none], default: starttls }
+                username: { type: string }
+                password: { type: string, description: Blank or omitted keeps the stored password }
+                clearPassword: { type: boolean }
+                fromEmail: { type: string, format: email }
+                fromName: { type: string }
+                replyTo: { type: string, format: email }
+      responses:
+        '200':
+          description: Saved settings (no password) and DNS records
+        '400':
+          description: Invalid input
+        '401':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          description: Set by SMTP_* environment variables (SMTP_CONFIG_MODE=override)
+    delete:
+      tags: [Settings]
+      summary: Turn email off (admin, human session, recent second factor; audited)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: removed true/false
+        '401':
+          $ref: '#/components/responses/StepUpRequired'
+  /settings/email/test:
+    post:
+      tags: [Settings]
+      summary: Send a test email to the signed-in admin's own address (audited)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: ok, to, attempts, error (never contains credentials)
+        '400':
+          description: Email is not set up
+  /users/me/notification-prefs:
+    get:
+      tags: [Settings]
+      summary: Your own email notification choices
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: prefs (deployFailedMine, deployFailedProjects, deploySucceeded, alerts), emailConfigured
+    put:
+      tags: [Settings]
+      summary: Change your own email notification choices (partial update, booleans only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                deployFailedMine: { type: boolean }
+                deployFailedProjects: { type: boolean }
+                deploySucceeded: { type: boolean }
+                alerts: { type: boolean }
+      responses:
+        '200':
+          description: Saved prefs
+        '400':
+          description: Unknown key or non-boolean value
   /projects/{projectId}/secrets/reveal:
     post:
       tags: [Projects]
