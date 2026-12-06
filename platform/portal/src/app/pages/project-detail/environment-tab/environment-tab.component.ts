@@ -64,6 +64,101 @@ export function parseDotEnv(text: string): BulkLine[] {
   return out;
 }
 
+/** One finding from env-status `overrides` (lib/variable-overrides.ts on the API). */
+export interface OverrideFinding {
+  workload: { kind: string; name: string };
+  container: string;
+  via: 'env' | 'envFrom';
+  from: 'value' | 'secret' | 'configMap' | 'field' | 'resource';
+  ref?: string;
+  refKey?: string;
+  certain: boolean;
+  valueInUse?: string;
+  same: boolean | null;
+}
+
+export interface EnvOverride {
+  key: string;
+  cairnType: 'plain' | 'secret';
+  overridden: boolean;
+  findings: OverrideFinding[];
+  summary: string;
+  fix: string;
+}
+
+/** How a row shows an override: a badge, one line on what the container uses, and the fix. */
+export interface OverrideView {
+  state: 'overridden' | 'same';
+  badge: string;
+  title: string;
+  summary: string;
+  inUse: string | null;
+  fix: string | null;
+}
+
+/**
+ * Row state for one Cairn variable. `possible`-only findings (a Secret Cairn can't read) get no
+ * badge: they are listed once above the table instead (see uncheckedSources).
+ */
+export function overrideView(o: EnvOverride | undefined): OverrideView | null {
+  if (!o) return null;
+  const certain = o.findings.filter((f) => f.certain);
+  if (!certain.length) return null;
+  if (!o.overridden) {
+    return { state: 'same', badge: 'Also in container', title: 'The container sets this name too, with the same value', summary: o.summary, inUse: null, fix: null };
+  }
+  const f = certain.find((x) => x.same !== true) || certain[0];
+  let inUse: string | null = null;
+  if (f.valueInUse !== undefined) inUse = `The container uses: ${f.valueInUse === '' ? '(empty)' : f.valueInUse}`;
+  else if (f.same === false) inUse = "The container's value is different from Cairn's.";
+  else if (o.cairnType === 'secret' || f.from === 'secret') inUse = "Cairn can't compare the container's value with this one.";
+  return { state: 'overridden', badge: 'Overridden', title: 'The container sets this name itself', summary: o.summary, inUse, fix: o.fix };
+}
+
+/** Secrets and ConfigMaps loaded with envFrom that Cairn could not read, once per workload. */
+export function uncheckedSources(overrides: EnvOverride[]): string[] {
+  const out = new Set<string>();
+  for (const o of overrides) {
+    for (const f of o.findings) {
+      if (!f.certain && f.ref) out.add(`${f.from === 'secret' ? 'Secret' : 'ConfigMap'} ${f.ref} (${f.workload.kind} ${f.workload.name})`);
+    }
+  }
+  return [...out].sort();
+}
+
+/** env-status `cairnEnv`: the cairn-env Secret (key names only) and the workloads that load it. */
+export interface CairnEnvStatus {
+  exists: boolean;
+  checksum: string;
+  updatedAt: string | null;
+  keys: string[];
+  skipped: string[];
+  workloads: { kind: string; name: string; generated: boolean; restartNeeded: boolean }[];
+}
+
+/** What the Variables tab says about cairn-env for one environment. */
+export interface CairnEnvView {
+  skipped: string[];
+  /** Your own workloads with pods older than the last change: Kubernetes reads envFrom at start. */
+  restart: { label: string; command: string }[];
+  /** Cairn-generated workloads still rolling to the new values. */
+  rolling: string[];
+  /** cairn-env exists but no workload loads it. */
+  unused: boolean;
+}
+
+export function cairnEnvView(state: CairnEnvStatus | null | undefined, namespace: string): CairnEnvView | null {
+  if (!state) return null;
+  const kind = (k: string) => k.toLowerCase();
+  return {
+    skipped: state.skipped || [],
+    restart: (state.workloads || []).filter((w) => w.restartNeeded && !w.generated)
+      .map((w) => ({ label: `${w.kind} ${w.name}`, command: `kubectl rollout restart ${kind(w.kind)}/${w.name} -n ${namespace}` })),
+    rolling: (state.workloads || []).filter((w) => w.restartNeeded && w.generated).map((w) => `${w.kind} ${w.name}`),
+    unused: state.exists && !(state.workloads || []).length,
+  };
+}
+
 @Component({
   selector: 'app-environment-tab',
   standalone: true,
@@ -196,6 +291,42 @@ export function parseDotEnv(text: string): BulkLine[] {
       <p class="env-note env-muted">You can see keys and types only.</p>
     }
     @if (error) { <p class="env-note env-error">{{ error }}</p> }
+    @if (overrideCount > 0) {
+      <p class="env-note env-warn" role="status">
+        {{ overrideCount }} {{ overrideCount === 1 ? 'variable is' : 'variables are' }} also set in the running container with another value. Code that reads them from the environment does not get Cairn's value.
+        <a href="/docs/guides/secrets-management#which-value-your-app-gets" target="_blank" rel="noopener">Which value wins</a>
+      </p>
+    }
+    @if (unchecked.length) {
+      <p class="env-note env-muted">
+        The app also loads {{ unchecked.join(', ') }} with envFrom. Cairn can't read it, so it can't tell which of these names it sets.
+      </p>
+    }
+    @if (overrideError) { <p class="env-note env-muted">{{ overrideError }}</p> }
+    @if (envView; as ev) {
+      @if (ev.restart.length) {
+        <div class="env-note env-warn" role="status">
+          <p>Restart needed to apply the latest variables: {{ joinLabels(ev.restart) }}. Kubernetes reads them only when a container starts.</p>
+          @for (r of ev.restart; track r.command) {
+            <p class="env-cmd"><code class="env-mono">{{ r.command }}</code> <button type="button" class="btn btn-sm btn-ghost" (click)="copy(r.command)">Copy</button></p>
+          }
+        </div>
+      }
+      @if (ev.rolling.length) {
+        <p class="env-note env-muted">{{ ev.rolling.join(', ') }} {{ ev.rolling.length === 1 ? 'is' : 'are' }} restarting with the latest variables.</p>
+      }
+      @if (ev.skipped.length) {
+        <p class="env-note env-muted">
+          Not in the container environment, because these are not valid environment variable names: <span class="env-mono">{{ ev.skipped.join(', ') }}</span>. Read them with <span class="env-mono">platform.config()</span>, or rename them.
+        </p>
+      }
+      @if (ev.unused) {
+        <p class="env-note env-muted">
+          No workload here loads <span class="env-mono">cairn-env</span>. To read these variables from the environment, add it with envFrom.
+          <a href="/docs/guides/secrets-management#load-variables-into-the-container-environment" target="_blank" rel="noopener">How</a>
+        </p>
+      }
+    }
     <div class="env-scroll">
       <table class="env-table">
         <thead>
@@ -203,10 +334,12 @@ export function parseDotEnv(text: string): BulkLine[] {
         </thead>
         <tbody>
           @for (row of filtered(); track rowId(row)) {
-            <tr [class.env-conflict-row]="row.conflict">
+            @let ov = overrideFor(row.key);
+            <tr [class.env-conflict-row]="row.conflict" [class.env-override-row]="ov?.state === 'overridden'">
               <td class="env-mono env-key">
                 {{ row.key }}
                 @if (row.conflict) { <span class="badge badge-failed" title="Stored as both plain and secret">conflict</span> }
+                @if (ov) { <span class="badge" [class.badge-pending]="ov.state === 'overridden'" [title]="ov.title">{{ ov.badge }}</span> }
               </td>
               <td>
                 <span class="badge" [class.env-badge-secret]="row.type === 'secret'">{{ row.type === 'secret' ? 'Secret' : 'Plain' }}</span>
@@ -258,6 +391,15 @@ export function parseDotEnv(text: string): BulkLine[] {
                 </div>
               </td>
             </tr>
+            @if (ov?.state === 'overridden') {
+              <tr class="env-override-detail">
+                <td colspan="6">
+                  <p>{{ ov!.summary }}</p>
+                  @if (ov!.inUse) { <p class="env-mono">{{ ov!.inUse }}</p> }
+                  @if (ov!.fix) { <p class="env-override-fix">Fix: {{ ov!.fix }}</p> }
+                </td>
+              </tr>
+            }
           }
           @if (!loading && filtered().length === 0) {
             <tr><td colspan="6" class="env-empty">
@@ -337,6 +479,13 @@ export function parseDotEnv(text: string): BulkLine[] {
 .env-empty { text-align: center; color: rgb(var(--fg-3)); }
 .env-scroll { overflow-x: auto; }
 .env-conflict-row td { background: rgb(var(--down) / 0.06); }
+.env-override-row td { border-bottom: 0; }
+.env-override-detail td { padding-top: 0; font-size: 0.8125rem; color: rgb(var(--fg-2)); }
+.env-override-detail p { margin: 0 0 4px; }
+.env-override-fix { color: rgb(var(--fg)); }
+.env-note p { margin: 0 0 4px; }
+.env-cmd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.env-cmd code { word-break: break-all; }
 .env-badge-secret { background: rgb(var(--accent) / 0.12); color: rgb(var(--accent-text)); border-color: rgb(var(--accent) / 0.35); }
 .env-drawer-backdrop { position: fixed; inset: 0; background: rgb(var(--canvas) / 0.75); z-index: 998; }
 .env-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); z-index: 999; overflow-y: auto;
@@ -357,6 +506,12 @@ export class EnvironmentTabComponent implements OnChanges {
 
   rows: EnvVarRow[] = [];
   caps: EnvCapabilities = { ...NO_CAPS };
+  /** env-status overrides of the selected environment, by key; empty for All and Shared. */
+  overrides: Record<string, EnvOverride> = {};
+  overrideCount = 0;
+  unchecked: string[] = [];
+  overrideError = '';
+  envView: CairnEnvView | null = null;
   conflicts = 0;
   selectedEnv = '__all';
   search = '';
@@ -394,12 +549,41 @@ export class EnvironmentTabComponent implements OnChanges {
       this.rows = (res?.variables || []) as EnvVarRow[];
       this.caps = { ...NO_CAPS, ...(res?.capabilities || {}) };
       this.conflicts = res?.conflicts || 0;
+      void this.loadOverrides();
     } catch (err: any) {
       this.rows = [];
       this.error = 'Failed to load variables: ' + (err?.error?.error || err?.message || 'unknown error');
     } finally {
       this.loading = false;
     }
+  }
+
+  /** What the running workloads of the selected environment set themselves (env-status). */
+  async loadOverrides() {
+    const envId = this.selectedEnvId;
+    this.overrides = {};
+    this.overrideCount = 0;
+    this.unchecked = [];
+    this.overrideError = '';
+    this.envView = null;
+    if (!envId) return;
+    try {
+      const res: any = await firstValueFrom(this.api.getEnvironmentVariableStatus(this.projectId, envId));
+      if (this.selectedEnvId !== envId) return;
+      const list: EnvOverride[] = Array.isArray(res?.overrides) ? res.overrides : [];
+      this.overrides = Object.fromEntries(list.map((o) => [o.key, o]));
+      this.overrideCount = list.filter((o) => overrideView(o)?.state === 'overridden').length;
+      this.unchecked = uncheckedSources(list);
+      this.envView = cairnEnvView(res?.cairnEnv, res?.namespace || '');
+    } catch {
+      if (this.selectedEnvId === envId) this.overrideError = "Couldn't check what the running app uses for these variables.";
+    }
+  }
+
+  joinLabels(list: { label: string }[]): string { return list.map((r) => r.label).join(', '); }
+
+  overrideFor(key: string): OverrideView | null {
+    return overrideView(this.overrides[key]);
   }
 
   filtered(): EnvVarRow[] {
