@@ -120,7 +120,7 @@ Channel secrets are encrypted with `SECRETS_ENCRYPTION_KEY` and never returned; 
 
 **Webhook signature**: header `X-Platform-Signature: t=<unix seconds>,v1=<hex>` where `hex = HMAC-SHA256(signingSecret, "<t>.<raw body>")`. Verify with a constant-time compare and reject timestamps older than 5 minutes. `X-Platform-Event` is `incident.firing`, `incident.resolved`, `incident.acknowledged`, `incident.escalation` or `incident.test`.
 
-**SMTP configuration**: the password or API key is encrypted with `SECRETS_ENCRYPTION_KEY` and never returned (`GET` shows `***`). Configurations saved by older versions in plain text stay readable and are encrypted at the next API start. Only these fields are accepted: `name`, `provider`, `host`, `port`, `secure`, `username`, `password`, `apiKey`, `fromEmail`, `fromName`, `isDefault`; `host`, `port`, `secure` and `fromEmail` are validated. There is no update endpoint: delete and re-create a configuration to change it, or use **Settings > Email** (`PUT /api/settings/email`), which edits the default one. Other email (deploy and invite emails) goes through the mail queue described in [Email](email.md).
+**SMTP configuration**: the password or API key is encrypted with `SECRETS_ENCRYPTION_KEY` and never returned (the API only says whether it is set). Configurations saved by older versions in plain text stay readable and are encrypted at the next API start. Change it in **Settings > Email** (`PUT /api/settings/email`, admin with a recent two-factor confirmation); the older `/api/settings/smtp` endpoints were removed. Other email (deploy and invite emails) goes through the mail queue described in [Email](email.md).
 
 ### Evaluation modes
 

@@ -220,12 +220,6 @@ export class ApiService {
   triggerBackup(projectId: string, dbName: string): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/databases/backup`, { dbName }); }
   restoreBackup(projectId: string, _dbId: string, backupId: string): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/databases/backups/${backupId}/restore`, {}); }
 
-  // SMTP Settings
-  getSmtpConfigs(): Observable<any> { return this.http.get(`${this.base}/settings/smtp`); }
-  createSmtpConfig(data: any): Observable<any> { return this.http.post(`${this.base}/settings/smtp`, data); }
-  testSmtpConfig(id: string, testTo: string): Observable<any> { return this.http.post(`${this.base}/settings/smtp/${id}/test`, { testTo }); }
-  deleteSmtpConfig(id: string): Observable<any> { return this.http.delete(`${this.base}/settings/smtp/${id}`); }
-
   // Settings -> Email (admin) and own notification preferences
   getEmailSettings(): Observable<any> { return this.http.get(`${this.base}/settings/email`); }
   saveEmailSettings(data: any): Observable<any> { return this.http.put(`${this.base}/settings/email`, data); }

@@ -128,7 +128,7 @@ Every email has a plain-text part and a simple HTML part.
 | `POST /api/settings/email/test` | Admin | Send a test to your own address |
 | `GET`, `PUT /api/users/me/notification-prefs` | Anyone signed in | Your own email choices |
 
-The older `GET`/`POST`/`DELETE /api/settings/smtp` endpoints still work for scripts. The default server they create is the one **Settings > Email** shows.
+The older `/api/settings/smtp` endpoints were removed: they let DevOps users change the mail server without an admin role or a two-factor confirmation. Use `/api/settings/email`. Servers saved through the old endpoints keep working: the default one is what **Settings > Email** shows.
 
 ## Troubleshooting
 

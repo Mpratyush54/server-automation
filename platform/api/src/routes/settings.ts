@@ -4,8 +4,6 @@ import { ProjectAccessRole } from '../entities/ProjectMember';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { SmtpConfig } from '../entities/SmtpConfig';
-import { publicSmtpConfig } from '../lib/smtp-secrets';
-import { parseSmtpConfigInput, SmtpInputError } from '../lib/smtp-input';
 import { StorageProvider } from '../entities/StorageProvider';
 import { Project } from '../entities/Project';
 import { User, UserRole } from '../entities/User';
@@ -32,48 +30,8 @@ function apiPublicBase(req: Request): string {
 
 const router = Router();
 
-router.get('/settings/smtp', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  try {
-    const ds = await getDb();
-    const configs = await ds.getRepository(SmtpConfig).find();
-    return res.json(configs.map(publicSmtpConfig));
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
-
-router.post('/settings/smtp', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  let input;
-  try {
-    input = parseSmtpConfigInput(req.body);
-  } catch (err: any) {
-    return res.status(400).json({ error: err instanceof SmtpInputError ? err.message : 'invalid SMTP configuration' });
-  }
-  try {
-    const ds = await getDb();
-    const repo = ds.getRepository(SmtpConfig);
-    if (input.isDefault) await repo.update({ isDefault: true }, { isDefault: false });
-    const saved = await repo.save(repo.create(input as Partial<SmtpConfig>));
-    return res.status(201).json(publicSmtpConfig(saved));
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
-
-router.post('/settings/smtp/:id/test', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  try {
-    const ds = await getDb();
-    const config = await ds.getRepository(SmtpConfig).findOne({ where: { id: req.params.id } });
-    if (!config) return res.status(404).json({ error: 'SMTP config not found' });
-    const { testSmtpConnection } = await import('../lib/smtp-service');
-    const result = await testSmtpConnection(config as any, req.body.testTo || config.fromEmail);
-    return res.json(result);
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
-
-router.delete('/settings/smtp/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  try {
-    const ds = await getDb();
-    await ds.getRepository(SmtpConfig).delete(req.params.id);
-    return res.json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
+// The SMTP server is managed by routes/email-settings.ts (admin, MFA step-up, audited).
+// The old /settings/smtp endpoints were removed: they let DevOps bypass those checks.
 
 router.use(storageSettingsRouter);
 
