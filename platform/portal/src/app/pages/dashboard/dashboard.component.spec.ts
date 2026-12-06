@@ -17,7 +17,7 @@ describe('DashboardComponent', () => {
 
   beforeEach(async () => {
     role = { devops: true, admin: false, users: false };
-    api = jasmine.createSpyObj('ApiService', ['getProjects', 'getBootstrapStatus', 'getPlatformVersion', 'getNodes', 'getBackupStatus', 'getMe', 'getUsers', 'getMyAgentTokens']);
+    api = jasmine.createSpyObj('ApiService', ['getProjects', 'getBootstrapStatus', 'getPlatformVersion', 'getNodes', 'getBackupStatus', 'getMe', 'getUsers', 'getMyAgentTokens', 'getClusterCapacity', 'getArgoCDStatus']);
     alerting = jasmine.createSpyObj('AlertingApiService', ['allIncidents']);
     await TestBed.configureTestingModule({
       imports: [DashboardComponent],
@@ -46,6 +46,8 @@ describe('DashboardComponent', () => {
     api.getMe.and.returnValue(of({}));
     api.getUsers.and.returnValue(of([]));
     api.getMyAgentTokens.and.returnValue(of({ tokens: [] }));
+    api.getClusterCapacity.and.returnValue(of({ detail: false, level: 'ok', percent: { cpu: 20, memory: 30, cpuLimits: 50, memoryLimits: 40 }, nodes: 1, pendingCount: 0 }));
+    api.getArgoCDStatus.and.returnValue(of({ connected: true, healthStatus: 'Degraded', syncStatus: 'Synced' }));
     alerting.allIncidents.and.returnValue(of([]));
     try { localStorage.removeItem('platform.dashboard.agentCardHidden'); } catch { /* storage unavailable */ }
   });
@@ -104,6 +106,18 @@ describe('DashboardComponent', () => {
     f.destroy();
   });
 
+  it('drops a stale failed-deploy warning when the environment is healthy now', async () => {
+    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'billing', environments: [{ id: 'e1', name: 'development' }],
+      deployments: [{ id: 'd1', status: 'failed', environmentId: 'e1', createdAt: recent(50) }] }]));
+    api.getArgoCDStatus.and.returnValue(of({ connected: true, healthStatus: 'Healthy', syncStatus: 'Synced' }));
+    const f = await render();
+    expect(api.getArgoCDStatus).toHaveBeenCalledWith('p1', 'development');
+    expect(f.nativeElement.querySelectorAll('.db-attention li').length).toBe(0);
+    expect(f.nativeElement.textContent).not.toContain('the last development deployment failed');
+    expect(f.componentInstance.apps[0].status).toBe('The last deploy failed, but the app is healthy now');
+    f.destroy();
+  });
+
   it('shows the platform name when the install has one', async () => {
     api.getBootstrapStatus.and.returnValue(of({ platformName: 'install.example.test', services: {} }));
     const f = await render();
@@ -125,6 +139,20 @@ describe('DashboardComponent', () => {
     expect(api.getNodes).not.toHaveBeenCalled();
     expect(api.getBackupStatus).not.toHaveBeenCalled();
     expect(f.nativeElement.querySelector('#db-platform')).toBeNull();
+    f.destroy();
+  });
+
+  it('shows the capacity bar, and warns when pods wait for room', async () => {
+    let f = await render();
+    expect(f.nativeElement.querySelector('[data-testid="dashboard-capacity"]')).not.toBeNull();
+    expect(f.nativeElement.textContent).toContain('20% reserved');
+    expect(f.nativeElement.textContent).toContain('Everything is running');
+    f.destroy();
+    api.getClusterCapacity.and.returnValue(of({ detail: false, level: 'full', percent: { cpu: 77, memory: 40, cpuLimits: 408, memoryLimits: 60 }, nodes: 1, pendingCount: 2 }));
+    f = await render();
+    const items = Array.from(f.nativeElement.querySelectorAll('.db-attention li')).map((li: any) => li.textContent);
+    expect(items.some((t: string) => t.includes('2 pods are waiting for room on the server'))).toBeTrue();
+    expect(f.nativeElement.textContent).toContain('limits add up to 408%');
     f.destroy();
   });
 

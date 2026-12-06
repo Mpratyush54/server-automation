@@ -14,7 +14,10 @@
  *    ensureProjectEnvironmentBaselines / applyEnvironmentBaseline (best effort, in the background);
  *  - the `namespace-baseline-reconcile` leader job fixes existing installs and anything that failed:
  *    every 30 minutes it applies the baseline to each active environment whose baseline is not
- *    fully applied, then writes its environment Secrets.
+ *    fully applied, then writes its environment Secrets. Where the baseline is fine it still
+ *    re-syncs cairn-env, cairn-sdk and cairn-registry when one is missing or out of date (a
+ *    debounced cairn-env sync after a variable change failed, a Secret was deleted by hand), and
+ *    rolls Cairn-generated workloads when cairn-env changed.
  *
  * Settings come from the operator file (NAMESPACE_BASELINE_SETTINGS_FILE) plus the project's
  * ResourceQuota overrides (usage quotas), the same as applyProjectResourceQuota.
@@ -23,7 +26,7 @@ import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { Project } from '../entities/Project';
 import { UsageQuota } from '../entities/UsageQuota';
-import { ensureEnvironmentSecrets, describeError, type EnvironmentSecretsReport } from './env-secrets';
+import { ensureEnvironmentSecrets, environmentSecretsDrift, rollGeneratedWorkloads, describeError, type EnvironmentSecretsReport } from './env-secrets';
 import { registerLeaderJob } from './scheduler';
 import type { BaselineSettings } from './namespace-baseline';
 
@@ -56,6 +59,10 @@ export interface BaselineDeps {
   settings(projectId: string, envName: string): Promise<BaselineSettings>;
   isReserved(namespace: string): Promise<boolean>;
   ensureSecrets(projectId: string, env: { id: string; name: string; namespace: string; projectName: string }): Promise<EnvironmentSecretsReport>;
+  /** Names of the environment Secrets that are missing or out of date (reads only). */
+  secretsDrift(projectId: string, env: { id: string; name: string; namespace: string; projectName: string }): Promise<string[]>;
+  /** Roll Cairn-generated Deployments whose cairn-env checksum differs; returns their names. */
+  rollWorkloads(namespace: string, checksum: string): Promise<string[]>;
 }
 
 /** namespace-baseline loads the ESM-only Kubernetes client: import it only when used. */
@@ -78,6 +85,12 @@ export const defaultBaselineDeps: BaselineDeps = {
   },
   ensureSecrets(projectId, env) {
     return ensureEnvironmentSecrets(projectId, env);
+  },
+  secretsDrift(projectId, env) {
+    return environmentSecretsDrift(projectId, env);
+  },
+  rollWorkloads(namespace, checksum) {
+    return rollGeneratedWorkloads(namespace, checksum);
   },
 };
 
@@ -168,17 +181,29 @@ export function requestProjectEnvironmentBaselines(projectId: string, onlyEnviro
   void ensureProjectEnvironmentBaselines(projectId, defaultBaselineDeps, onlyEnvironments).catch(() => {});
 }
 
-export interface ReconcileSummary { checked: number; applied: number; failed: number; skipped: number }
+export interface ReconcileSummary { checked: number; applied: number; resynced: number; failed: number; skipped: number }
+
+/** After cairn-env was (re)written, roll the Cairn-generated workloads that load an older copy. Never throws. */
+async function rollAfterEnvChange(namespace: string, secrets: EnvironmentSecretsReport | undefined, deps: BaselineDeps): Promise<void> {
+  if (!secrets?.envChecksum || (secrets.env !== 'created' && secrets.env !== 'updated')) return;
+  try {
+    const rolled = await deps.rollWorkloads(namespace, secrets.envChecksum);
+    if (rolled.length) console.log(`[namespace-baseline] ${namespace}: restarted ${rolled.join(', ')} for the new cairn-env`);
+  } catch (err) {
+    console.warn(`[namespace-baseline] ${namespace}: workloads not rolled after the cairn-env update: ${describeError(err)}`);
+  }
+}
 
 /**
  * Apply the baseline (and environment Secrets) to every active environment of every active project
  * whose baseline is not fully applied: missing namespace, missing or changed policies, quota or
- * limits, or status unreadable because the RoleBinding is missing.
+ * limits, or status unreadable because the RoleBinding is missing. Where the baseline is complete,
+ * re-sync the environment Secrets when one is missing or out of date (`resynced`).
  */
 export async function reconcileEnvironmentBaselines(deps: BaselineDeps = defaultBaselineDeps): Promise<ReconcileSummary> {
   const ds = await getDb();
   const projects = await ds.getRepository(Project).find({ where: { isActive: true } });
-  const summary: ReconcileSummary = { checked: 0, applied: 0, failed: 0, skipped: 0 };
+  const summary: ReconcileSummary = { checked: 0, applied: 0, resynced: 0, failed: 0, skipped: 0 };
   for (const project of projects) {
     if (project.deletedAt) continue;
     const envs = await ds.getRepository(Environment).find({ where: { projectId: project.id, isActive: true } });
@@ -189,8 +214,31 @@ export async function reconcileEnvironmentBaselines(deps: BaselineDeps = default
       try {
         status = await deps.status(project.id, { name: String(env.name), namespace: env.namespace }, await deps.settings(project.id, String(env.name)));
       } catch { /* treated as not applied */ }
-      if (baselineComplete(status)) continue;
+      if (baselineComplete(status)) {
+        const ref = { id: env.id, name: String(env.name), namespace: env.namespace, projectName: project.name };
+        let stale: string[];
+        try {
+          stale = await deps.secretsDrift(project.id, ref);
+        } catch (err) {
+          summary.failed++;
+          console.warn(`[namespace-baseline] ${env.namespace}: environment Secrets not checked (${describeError(err)})`);
+          if (clusterUnreachable(err)) return summary;
+          continue;
+        }
+        if (!stale.length) continue;
+        let secrets: EnvironmentSecretsReport;
+        try {
+          secrets = await deps.ensureSecrets(project.id, ref);
+        } catch (err) {
+          secrets = { warnings: [describeError(err)] };
+        }
+        await rollAfterEnvChange(env.namespace, secrets, deps);
+        summary.resynced++;
+        console.log(`[namespace-baseline] ${env.namespace}: re-synced ${stale.join(', ')} (missing or out of date)${secrets.warnings.length ? `; ${secrets.warnings.length} warning(s)` : ''}`);
+        continue;
+      }
       const r = await applyEnvironmentBaseline(project, env, deps);
+      await rollAfterEnvChange(env.namespace, r.secrets, deps);
       if (r.baseline === 'applied') {
         summary.applied++;
         console.log(`[namespace-baseline] ${env.namespace}: baseline applied by reconcile${status?.error ? ` (was: ${status.error})` : ''}`);

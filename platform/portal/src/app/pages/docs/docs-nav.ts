@@ -42,6 +42,7 @@ export const DOC_GROUPS: DocGroup[] = [
         children: [
           p('What the installer does', 'deployment/bootstrap'),
           p('Domains and HTTPS', 'deployment/ssl-certificates'),
+          p('Domains and DNS records', 'guides/domains-and-dns'),
         ],
       }),
       p('Your first project', 'getting-started/first-project'),
@@ -62,6 +63,7 @@ export const DOC_GROUPS: DocGroup[] = [
     pages: [
       p('Build from Git', 'guides/builds'),
       p('Container resources and app status', 'guides/app-resources-and-status'),
+      p('Server capacity', 'guides/capacity'),
       p('Databases', 'guides/databases', {
         children: [
           p('Slow queries and database health', 'operations/database-monitoring'),
@@ -75,6 +77,7 @@ export const DOC_GROUPS: DocGroup[] = [
         children: [
           p('Logs, traces and metrics', 'guides/observability'),
           p('Get alerts', 'operations/alerting'),
+          p('Email', 'operations/email'),
           p('Track and fix errors', 'observability/error-tracking'),
           p('Uptime checks', 'operations/synthetics'),
           p('Status pages', 'guides/status-pages'),
@@ -96,6 +99,7 @@ export const DOC_GROUPS: DocGroup[] = [
           p('Two-factor sign-in', 'guides/mfa'),
           p('App secrets and settings', 'guides/secrets-management'),
           p('Environment secrets and private images', 'guides/environment-secrets'),
+          p('Moving to Cairn-managed secrets', 'guides/migrate-to-managed-secrets'),
           p('Rotate passwords', 'deployment/update-secrets'),
           p('Secure the server', 'guides/host-hardening'),
           p('Project isolation', 'guides/namespace-isolation'),

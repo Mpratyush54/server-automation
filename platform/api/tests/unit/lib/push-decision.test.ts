@@ -5,7 +5,7 @@ jest.mock('../../../src/config/database', () => ({
 }));
 
 import { DeploymentStatus } from '../../../src/entities/Deployment';
-import { deploymentNeverRan, ignoredPushReason, skipStaleWebhookDeployments, STALE_WEBHOOK_DEPLOYMENT_MS } from '../../../src/lib/push-decision';
+import { deploymentNeverRan, deployTrigger, ignoredPushReason, skipStaleWebhookDeployments, STALE_WEBHOOK_DEPLOYMENT_MS, visibleDeployments } from '../../../src/lib/push-decision';
 
 describe('ignoredPushReason', () => {
   const env = (o: any = {}) => ({ isActive: true, buildOnPush: true, buildBranch: 'main', ...o });
@@ -50,5 +50,34 @@ describe('skipStaleWebhookDeployments', () => {
     expect(await skipStaleWebhookDeployments(now)).toBe(1);
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(mockSave.mock.calls[0][0]).toMatchObject({ id: 'legacy', status: DeploymentStatus.TERMINATED, metadata: { neverRan: true, skipped: true } });
+  });
+});
+
+describe('visibleDeployments', () => {
+  const ran = { id: 'a', status: DeploymentStatus.DEPLOYED, environmentId: 'env', metadata: {}, deployedAt: new Date() } as any;
+  const skipped = { id: 'b', status: DeploymentStatus.TERMINATED, environmentId: null, metadata: { neverRan: true, skipped: true }, deployedAt: null } as any;
+  const legacy = { id: 'c', status: DeploymentStatus.PENDING, environmentId: null, metadata: null, deployedAt: null } as any;
+  it('hides pushes that started nothing by default, including legacy rows', () => {
+    expect(visibleDeployments([ran, skipped, legacy]).map((d) => d.id)).toEqual(['a']);
+  });
+  it('shows them when asked for', () => {
+    expect(visibleDeployments([ran, skipped, legacy], true).map((d) => d.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('deployTrigger', () => {
+  it('labels agent and SDK token deploys as CI and assistant grants as assistant', () => {
+    expect(deployTrigger({ agentToken: { kind: 'agent_token', name: 'github-actions' } })).toEqual({ trigger: 'ci', via: 'github-actions' });
+    expect(deployTrigger({ sdkToken: true })).toEqual({ trigger: 'ci', via: 'SDK token' });
+    expect(deployTrigger({ agentToken: { kind: 'mcp_grant', name: 'Claude' } })).toEqual({ trigger: 'assistant', via: 'Claude' });
+  });
+  it('treats people as the portal unless the body says CI', () => {
+    expect(deployTrigger({ humanJwt: true })).toEqual({ trigger: 'portal' });
+    expect(deployTrigger({ humanJwt: true }, { source: 'ci' })).toEqual({ trigger: 'ci' });
+  });
+  it('labels an approved agent action by the agent that asked for it', () => {
+    expect(deployTrigger({ humanJwt: true }, {}, { kind: 'agent_token', name: 'github-actions' })).toEqual({ trigger: 'ci', via: 'github-actions' });
+    expect(deployTrigger({ humanJwt: true }, {}, { kind: 'mcp_grant', name: 'Claude' })).toEqual({ trigger: 'assistant', via: 'Claude' });
+    expect(deployTrigger({ humanJwt: true }, {}, null)).toEqual({ trigger: 'portal' });
   });
 });

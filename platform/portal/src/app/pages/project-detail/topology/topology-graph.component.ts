@@ -5,6 +5,7 @@ import {
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { DEFAULT_LAYOUT, LayoutResult, layoutGraph } from './topology-layout';
+import { errorText } from '../../../shared/feedback/feedback.service';
 
 export interface TopologyNode {
   id: string;
@@ -164,7 +165,7 @@ export class TopologyGraphComponent implements OnInit, OnChanges, OnDestroy {
       this.lastUpdated = new Date();
     } catch (err: any) {
       if (envId !== this.envId || this.destroyed) return;
-      this.error = err?.error?.error || err?.message || 'Failed to load topology';
+      this.error = errorText(err, 'Failed to load topology');
     } finally {
       this.inFlight = false;
       this.loading = false;

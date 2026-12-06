@@ -276,6 +276,28 @@ paths:
                 replayAllowed: { type: boolean }
       responses:
         '200': { description: Stored decision }
+  /sdk/replay/status:
+    post:
+      tags: [Replay]
+      summary: Browser SDK status ping - configured replay sample rates, once per session (shown in the portal)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replay]
+              properties:
+                replay:
+                  type: object
+                  required: [sampleRate]
+                  properties:
+                    sampleRate: { type: number, minimum: 0, maximum: 1 }
+                    onErrorSampleRate: { type: number, minimum: 0, maximum: 1 }
+      responses:
+        '202': { description: Recorded }
+        '400': { description: Invalid body }
   /projects/{projectId}/replays:
     get:
       tags: [Replay]
@@ -914,6 +936,101 @@ paths:
           description: Saved
         '401':
           $ref: '#/components/responses/StepUpRequired'
+  /settings/email:
+    get:
+      tags: [Settings]
+      summary: Email settings (admin). Never returns the password; includes source (env, database, none), last send status, presets and DNS records
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: configured, source, editable, envMode, envVars, config (hasPassword), status, presets, dnsRecords
+        '403':
+          description: Not an admin
+    put:
+      tags: [Settings]
+      summary: Save the SMTP server (admin, human session, recent second factor; audited without the password)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromEmail]
+              properties:
+                host: { type: string, description: Required unless region is given }
+                region: { type: string, description: AWS region; sets host to email-smtp.<region>.amazonaws.com }
+                port: { type: integer, minimum: 1, maximum: 65535 }
+                tlsMode: { type: string, enum: [starttls, tls, none], default: starttls }
+                username: { type: string }
+                password: { type: string, description: Blank or omitted keeps the stored password }
+                clearPassword: { type: boolean }
+                fromEmail: { type: string, format: email }
+                fromName: { type: string }
+                replyTo: { type: string, format: email }
+      responses:
+        '200':
+          description: Saved settings (no password) and DNS records
+        '400':
+          description: Invalid input
+        '401':
+          $ref: '#/components/responses/StepUpRequired'
+        '409':
+          description: Set by SMTP_* environment variables (SMTP_CONFIG_MODE=override)
+    delete:
+      tags: [Settings]
+      summary: Turn email off (admin, human session, recent second factor; audited)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: removed true/false
+        '401':
+          $ref: '#/components/responses/StepUpRequired'
+  /settings/email/test:
+    post:
+      tags: [Settings]
+      summary: Send a test email to the signed-in admin's own address (audited)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: ok, to, attempts, error (never contains credentials)
+        '400':
+          description: Email is not set up
+  /users/me/notification-prefs:
+    get:
+      tags: [Settings]
+      summary: Your own email notification choices
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: prefs (deployFailedMine, deployFailedProjects, deploySucceeded, alerts), emailConfigured
+    put:
+      tags: [Settings]
+      summary: Change your own email notification choices (partial update, booleans only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                deployFailedMine: { type: boolean }
+                deployFailedProjects: { type: boolean }
+                deploySucceeded: { type: boolean }
+                alerts: { type: boolean }
+      responses:
+        '200':
+          description: Saved prefs
+        '400':
+          description: Unknown key or non-boolean value
   /projects/{projectId}/secrets/reveal:
     post:
       tags: [Projects]
@@ -1062,6 +1179,53 @@ paths:
           description: '`{ secretName, environmentId, tokenId, secret: created|updated|unchanged|error, warning?, note }`'
         '404':
           description: Unknown environment
+  /projects/{projectId}/environments/{environmentId}/secret-migration:
+    get:
+      tags: [Projects]
+      summary: Hand-made Secrets that duplicate cairn-registry / cairn-sdk, found from the workloads only
+      description: >-
+        Reads Deployments and StatefulSets (never Secrets): pull secrets named in imagePullSecrets whose
+        images are on the stored registry host, and Secrets read with secretKeyRef for PLATFORM_SDK_TOKEN or
+        PLATFORM_URL. Secrets loaded with envFrom are listed as unverified. Replacing or deleting old Secrets
+        is done on the server with `platformctl secrets migrate`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, description: Environment id or name, schema: { type: string } }
+      responses:
+        '200':
+          description: '`{ environmentId, environment, namespace, deployed, registryHost, items: [{ kind: registry|sdk, secret, workloads, hosts?, keys?, status?, manifest?, replacement }], unverified: [{ secret, workloads }], command }`'
+        '404':
+          description: Unknown environment
+  /projects/{projectId}/secret-migration/adopt-aliases:
+    post:
+      tags: [Projects]
+      summary: Add hand-made pull secret names to the registry credential's extra names and write the aliases
+      description: >-
+        Needs the DevOps or Tech Lead role and a stored registry credential. `dryRun: true` only reports the
+        change. A user's own Secret of that name is never replaced from the API; it is reported in `pending`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names]
+              properties:
+                names: { type: array, items: { type: string } }
+                dryRun: { type: boolean }
+      responses:
+        '200':
+          description: '`{ dryRun, added, extraSecretNames, environments?, pending?: [{ environment, secret }], next? }`'
+        '400':
+          description: Invalid or too many names
+        '409':
+          description: No registry credential stored
   /projects/{projectId}/environment/{key}:
     put:
       tags: [Projects]
@@ -2432,6 +2596,46 @@ paths:
         - { name: viewport, in: query, schema: { type: string, enum: [all, mobile, tablet, desktop] } }
       responses:
         '200': { description: '{ from, to, viewport, pages: [{ page, clicks, views }] }' }
+  /sdk/heatmap/status:
+    post:
+      tags: [Heatmaps]
+      summary: Browser SDK status ping - heatmaps configured and the visitor's consent state (no visitor data)
+      description: >
+        Sent by the browser SDKs once per session and state. Feeds the empty Heatmaps panel
+        diagnosis. Same credentials and rate limits as /sdk/heatmap/events.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [heatmaps]
+              properties:
+                heatmaps:
+                  type: object
+                  required: [enabled, consent]
+                  properties:
+                    enabled: { type: boolean, enum: [true] }
+                    consent: { type: string, enum: [granted, pending, denied] }
+      responses:
+        '202': { description: Recorded }
+        '400': { description: Invalid body }
+        '401': { description: Missing or invalid token }
+  /projects/{projectId}/browser-sdk/status:
+    get:
+      tags: [Heatmaps]
+      summary: What the browser SDKs last reported (heatmaps, consent, replay sample rates) and why the Heatmaps panel would be empty
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: >
+            { heatmaps: { diagnosis: sdk-not-reporting|privacy-blocked|consent-missing|waiting-for-data,
+            reportedAt, consentGrantedAt, consentPendingAt }, replay: { sampleRate, onErrorSampleRate, reportedAt } | null,
+            privacy: { analyticsDefault, replayDefault } }
+        '403': { description: Not a project member }
   /deploy:
     post:
       tags: [Deployments]
@@ -2466,7 +2670,7 @@ paths:
   /projects/{projectId}/deploy/validate:
     post:
       tags: [Deployments]
-      summary: Deploy form pre-check (deploy folder and hosts other environments own); changes nothing
+      summary: Deploy form pre-check (deploy folder, hosts other environments own, cluster capacity); changes nothing
       security:
         - bearerAuth: []
       parameters:
@@ -2483,7 +2687,7 @@ paths:
                 gitPath: { type: string }
       responses:
         '200':
-          description: "{ ok, deployFolder, savedDeployFolder, folderError, host, conflicts[] }"
+          description: "{ ok, deployFolder, savedDeployFolder, folderError, host, conflicts[], capacity }. capacity ({ fits, needs, free, pods, message, display } or null) is a warning: whether the rollout (replicas plus surge) fits the cluster's free CPU/memory; it never makes ok false."
         '404':
           description: Environment not found
   /projects/{projectId}/environments/{environmentId}/deploy-folder:
@@ -2510,6 +2714,152 @@ paths:
           description: Invalid folder (code invalid_deploy_folder)
         '404':
           description: Environment not found
+  /projects/{projectId}/environments/{environmentId}/resources/validate:
+    post:
+      tags: [Deployments]
+      summary: Check container CPU/memory without saving (ResourceQuota/LimitRange and cluster fit)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requests: { type: object, properties: { cpu: { type: string }, memory: { type: string } } }
+                limits: { type: object, properties: { cpu: { type: string }, memory: { type: string } } }
+      responses:
+        '200':
+          description: "{ ok, quotaError, capacity }. ok is false only when the namespace quota would refuse the values; capacity is a warning (null when the cluster cannot be read)."
+        '400':
+          description: Invalid values
+        '404':
+          description: Environment not found
+  /projects/{projectId}/environments/{environmentId}/autoscaling/validate:
+    post:
+      tags: [Deployments]
+      summary: Check autoscaling settings without saving (ResourceQuota and whether the maximum fits the cluster)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, minReplicas, maxReplicas]
+              properties:
+                enabled: { type: boolean }
+                minReplicas: { type: integer }
+                maxReplicas: { type: integer }
+                targetCpuPercent: { type: integer }
+                targetMemoryPercent: { type: integer }
+                targetRps: { type: number }
+      responses:
+        '200':
+          description: "{ ok, quotaError, capacity }"
+        '400':
+          description: Invalid settings
+        '404':
+          description: Environment not found
+  /cluster/capacity:
+    get:
+      tags: [Infrastructure]
+      summary: CPU and memory allocatable vs requested vs limits, and pods waiting for room
+      description: Administrators and DevOps get every node and the waiting pods (detail true); others get level, percent, node count and pendingCount.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: "{ detail, level: ok | high | full, percent: { cpu, memory, cpuLimits, memoryLimits }, nodes, pendingCount, total?, pending? }"
+        '503':
+          description: The cluster could not be read
+  /projects/{projectId}/environments/{environmentId}/domain:
+    put:
+      tags: [Deployments]
+      summary: Set or clear the environment's custom domain (Ingress, TLS certificate, host checks), with a DNS pre-check
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customDomain: { type: string, nullable: true, description: "Host such as app.example.com; null or empty uses <namespace>.<project domain>" }
+                confirmDns: { type: boolean, description: "Save even when DNS does not point to the cluster yet" }
+      responses:
+        '200':
+          description: "{ id, customDomain, domain, ingress: updated | next-deploy | error | unchanged, dns? }"
+        '400':
+          description: Invalid domain (code invalid_custom_domain) or preview environment
+        '404':
+          description: Environment not found
+        '409':
+          description: "Host used by another environment (code host_conflict), or DNS not ready (code dns_not_ready, with dns: { checked, ok, rows[] })"
+  /projects/{projectId}/environments/{environmentId}/certificates:
+    get:
+      tags: [Deployments]
+      summary: TLS certificate status per host (cert-manager Ready/pending with the challenge reason) and DNS for hosts not ready
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: "{ host, customDomain, certificates: [{ host, state: ready | pending | failed | none, reason, message, challenge, notAfter, dns }], dnsNote?, readError? }"
+        '404':
+          description: Environment not found
+  /projects/{projectId}/domain/check:
+    post:
+      tags: [Projects]
+      summary: DNS pre-check for a project domain change (each environment host it would produce)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string }
+      responses:
+        '200':
+          description: "{ domain, dns: { checked, skippedReason?, ok, checkedAt, expected: { ips, hostnames }, rows: [{ host, label, expected, found, status }] } }"
+  /dns/records:
+    get:
+      tags: [Settings]
+      summary: Records to add - every DNS record this install needs, with the last live check (DevOps)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: "{ checkedAt, dnsChecked, note?, targets, sections: [{ id, label, records: [{ id, label, name, type, value, status, found, expected, note }] }] }"
+  /dns/records/check:
+    post:
+      tags: [Settings]
+      summary: Check the required DNS records again now (DevOps)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Same body as GET /dns/records
   /operations/{id}:
     get:
       tags: [Operations]

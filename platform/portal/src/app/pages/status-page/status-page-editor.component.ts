@@ -4,7 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { DialogService } from '../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../shared/feedback/feedback.service';
 
 export interface StatusPageSettings {
   /** null until the first save creates the page. */
@@ -156,7 +156,7 @@ export class StatusPageEditorComponent implements OnInit {
       this.useAllComponents = page.componentIds === null;
       this.selectedIds = new Set(page.componentIds || []);
     } catch (err: any) {
-      this.error = err?.error?.error || err?.message || 'Failed to load status page';
+      this.error = errorText(err, 'Failed to load status page');
     }
     this.cdr.markForCheck();
   }
@@ -195,7 +195,7 @@ export class StatusPageEditorComponent implements OnInit {
         ? `Published at ${this.page.publicPath}`
         : 'Saved (not published)';
     } catch (err: any) {
-      this.error = err?.error?.error || err?.message || 'Save failed';
+      this.error = errorText(err, 'Save failed');
     } finally {
       this.busy = false;
       this.cdr.markForCheck();
@@ -233,7 +233,7 @@ export class StatusPageEditorComponent implements OnInit {
       await this.reload();
       this.notice = 'Incident created';
     } catch (err: any) {
-      this.error = err?.error?.error || err?.message || 'Failed to create incident';
+      this.error = errorText(err, 'Failed to create incident');
     } finally {
       this.busy = false;
       this.cdr.markForCheck();
@@ -252,7 +252,7 @@ export class StatusPageEditorComponent implements OnInit {
       );
       await this.reload();
     } catch (err: any) {
-      this.error = err?.error?.error || err?.message || 'Failed to resolve';
+      this.error = errorText(err, 'Failed to resolve');
     } finally {
       this.busy = false;
       this.cdr.markForCheck();
@@ -275,7 +275,7 @@ export class StatusPageEditorComponent implements OnInit {
       await this.reload();
       this.notice = 'Update posted';
     } catch (err: any) {
-      this.error = err?.error?.error || err?.message || 'Failed to post update';
+      this.error = errorText(err, 'Failed to post update');
     } finally {
       this.busy = false;
       this.cdr.markForCheck();
@@ -297,7 +297,7 @@ export class StatusPageEditorComponent implements OnInit {
       );
       await this.reload();
     } catch (err: any) {
-      this.error = err?.error?.error || err?.message || 'Failed to delete';
+      this.error = errorText(err, 'Failed to delete');
     } finally {
       this.busy = false;
       this.cdr.markForCheck();

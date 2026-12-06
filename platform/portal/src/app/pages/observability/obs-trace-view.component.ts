@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { buildWaterfall, fmtMs, projectBase, Span, WaterfallRow } from './observability-api';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 /** Trace waterfall (#48): spans of this project only; others are counted as hidden. */
 @Component({
@@ -105,7 +106,7 @@ export class ObsTraceViewComponent implements OnChanges {
       this.truncated = !!res.truncated;
       this.selected = this.rows[0]?.span || null;
     } catch (e: any) {
-      this.error = e?.status === 404 ? 'Trace not found in this project (it may have expired).' : e?.error?.error || 'Could not load the trace.';
+      this.error = e?.status === 404 ? 'Trace not found in this project (it may have expired).' : errorText(e, 'Could not load the trace.');
     } finally {
       this.loading = false;
     }

@@ -42,6 +42,8 @@ function fakeDeps(overrides: Partial<BaselineDeps> = {}) {
     settings: jest.fn(async () => ({ quota: { pods: '30' } })),
     isReserved: jest.fn(async (n: string) => n === 'preview'),
     ensureSecrets: jest.fn(async (_p: string, env: { namespace: string }) => { secrets.push(env.namespace); return { sdk: 'created', registry: 'created', serviceAccount: 'added', warnings: [] } as any; }),
+    secretsDrift: jest.fn(async () => []),
+    rollWorkloads: jest.fn(async () => []),
     ...overrides,
   };
   return deps;
@@ -120,7 +122,7 @@ describe('reconcileEnvironmentBaselines (existing installs)', () => {
     });
     const deps = fakeDeps({ status });
     const summary = await reconcileEnvironmentBaselines(deps);
-    expect(summary).toEqual({ checked: 3, applied: 2, failed: 0, skipped: 0 });
+    expect(summary).toEqual({ checked: 3, applied: 2, resynced: 0, failed: 0, skipped: 0 });
     expect(deps.applied.sort()).toEqual([ns('development'), ns('staging')].sort());
     expect(deps.secrets.sort()).toEqual(deps.applied.sort());
     // Status is compared with the settings the baseline is applied with (quota overrides).
@@ -135,8 +137,42 @@ describe('reconcileEnvironmentBaselines (existing installs)', () => {
     expect(await reconcileEnvironmentBaselines(deps)).toMatchObject({ checked: 3, applied: 3 });
 
     const down = fakeDeps({ ensureNamespace: jest.fn(async () => { throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6443'), { code: 'ECONNREFUSED' }); }) });
-    expect(await reconcileEnvironmentBaselines(down)).toEqual({ checked: 1, applied: 0, failed: 1, skipped: 0 });
+    expect(await reconcileEnvironmentBaselines(down)).toEqual({ checked: 1, applied: 0, resynced: 0, failed: 1, skipped: 0 });
     expect(down.ensureNamespace).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-syncs missing or stale environment Secrets where the baseline is complete, and rolls generated workloads after a cairn-env change', async () => {
+    seed();
+    // A variable changed but the debounced cairn-env sync failed (production), and cairn-sdk was
+    // deleted by hand (staging); development is up to date.
+    const drift: Record<string, string[]> = { production: ['cairn-env'], staging: ['cairn-sdk'], development: [] };
+    const deps = fakeDeps({
+      status: jest.fn(async () => COMPLETE),
+      secretsDrift: jest.fn(async (_p: string, env: { name: string }) => drift[env.name]),
+      ensureSecrets: jest.fn(async (_p: string, env: { name: string }) => (env.name === 'production'
+        ? { sdk: 'unchanged', env: 'updated', envChecksum: 'abc123', registry: 'absent', warnings: [] }
+        : { sdk: 'created', env: 'unchanged', envChecksum: 'def456', registry: 'absent', warnings: [] }) as any),
+      rollWorkloads: jest.fn(async () => ['web']),
+    });
+    expect(await reconcileEnvironmentBaselines(deps)).toEqual({ checked: 3, applied: 0, resynced: 2, failed: 0, skipped: 0 });
+    expect(deps.ensureNamespace).not.toHaveBeenCalled();
+    expect(deps.secretsDrift).toHaveBeenCalledWith(PROJECT.id, { id: 'env-production', name: 'production', namespace: ns('production'), projectName: 'shop' });
+    expect((deps.ensureSecrets as jest.Mock).mock.calls.map((c) => c[1].name).sort()).toEqual(['production', 'staging']);
+    // Only the environment whose cairn-env content changed rolls its generated workloads.
+    expect(deps.rollWorkloads).toHaveBeenCalledTimes(1);
+    expect(deps.rollWorkloads).toHaveBeenCalledWith(ns('production'), 'abc123');
+    expect(logSpy.mock.calls.flat().join('\n')).toContain(`${ns('production')}: re-synced cairn-env (missing or out of date)`);
+  });
+
+  it('leaves up-to-date Secrets alone and counts a failed drift check without stopping', async () => {
+    seed(['staging', 'production']);
+    const deps = fakeDeps({
+      status: jest.fn(async () => COMPLETE),
+      secretsDrift: jest.fn(async (_p: string, env: { name: string }) => { if (env.name === 'staging') throw Object.assign(new Error('forbidden'), { code: 403 }); return []; }),
+    });
+    expect(await reconcileEnvironmentBaselines(deps)).toEqual({ checked: 2, applied: 0, resynced: 0, failed: 1, skipped: 0 });
+    expect(deps.ensureSecrets).not.toHaveBeenCalled();
+    expect(deps.rollWorkloads).not.toHaveBeenCalled();
   });
 });
 

@@ -13,8 +13,11 @@ import envSecretRoutes from './env-secrets';
 import deploymentRoutes from './deployments';
 import autoscalingRoutes from './autoscaling';
 import environmentDeployRoutes from './environment-deploy';
+import domainRoutes from './domains';
+import dnsRecordRoutes from './dns-records';
 import appResourceRoutes from './app-resources';
 import appStatusRoutes from './app-status';
+import capacityRoutes from './capacity';
 import configRoutes from './config';
 import secretRoutes from './secrets';
 import environmentRoutes from './environment';
@@ -28,6 +31,7 @@ import cicdRoutes from './cicd';
 import sdkRoutes from './sdk';
 import metricRoutes from './metrics';
 import settingRoutes from './settings';
+import emailSettingsRoutes from './email-settings';
 import auditLogRoutes from './audit-logs';
 import bugReportRoutes from './bug-reports';
 import dbProvisionRoutes from './db-provision';
@@ -73,8 +77,11 @@ router.use('/', projectArgoRoutes);
 router.use('/', deploymentRoutes);
 router.use('/', autoscalingRoutes);
 router.use('/', environmentDeployRoutes); // deploy folder + deploy form validation
+router.use('/', domainRoutes); // custom domain per environment, DNS pre-checks, certificate status
+router.use('/', dnsRecordRoutes); // "Records to add" checklist
 router.use('/', appResourceRoutes); // container CPU/memory per environment
 router.use('/', appStatusRoutes); // pods, events, container logs, env var status per environment
+router.use('/', capacityRoutes); // cluster CPU/memory allocatable vs requested, pods waiting for room
 router.use('/', buildRoutes);
 router.use('/', appCommandRoutes); // Run command: one-off Jobs from the app's image, with history
 router.use('/', releaseRoutes);
@@ -91,6 +98,7 @@ router.use('/', webhookRoutes);
 router.use('/', cicdRoutes);
 router.use('/', sdkRoutes);
 router.use('/', metricRoutes);
+router.use('/', emailSettingsRoutes); // Settings -> Email (admin) + own notification preferences
 router.use('/', settingRoutes);
 router.use('/', gitAppRoutes); // GitHub App manifest flow + GitLab OAuth app automation (#35)
 router.use('/', auditLogRoutes);

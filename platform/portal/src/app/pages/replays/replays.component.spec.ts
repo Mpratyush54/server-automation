@@ -88,6 +88,15 @@ describe('ReplaysComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-test="empty"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-test="disabled"]')).toBeTruthy();
+    // Empty list: show the share of sessions the SDK records (default sampleRate 0.1).
+    http.expectOne(`/api/projects/${P}/browser-sdk/status`).flush({
+      heatmaps: { diagnosis: 'sdk-not-reporting', reportedAt: null, consentGrantedAt: null, consentPendingAt: null },
+      replay: { sampleRate: 0.1, onErrorSampleRate: 0, reportedAt: '2026-12-06T10:00:00Z' },
+      privacy: { analyticsDefault: true, replayDefault: false },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-test="sampling"]').textContent).toContain('Recording 10% of sessions (sampleRate 0.1)');
     http.verify();
   });
 });

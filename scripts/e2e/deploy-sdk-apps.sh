@@ -21,7 +21,33 @@ curl_ca=()
 if [[ "$tls_mode" == platform-ca ]]; then curl_ca=(--cacert "$E2E_PLATFORM_CA"); fi
 c() { curl -fsS --max-time 30 "${curl_ca[@]}" "$@"; }
 
-step() { echo "  -- $*"; }
+CURRENT_STEP="start"
+step() { CURRENT_STEP="$*"; echo "  -- $*"; }
+
+# On any failure (die, a failing command under set -e, or the 15-minute cap in
+# run-checks.sh sending TERM) say which step failed and dump the namespace state,
+# so a red run explains itself without re-running.
+diagnose() {
+  local rc=$?
+  trap - EXIT
+  [[ $rc -eq 0 ]] && return 0
+  echo "  !! sdk-apps-deploy failed during step: ${CURRENT_STEP} (exit $rc)"
+  if command -v kubectl >/dev/null 2>&1 && [[ -n "${KUBECONFIG:-}" ]]; then
+    echo "  !! deployments:"; kubectl -n "$NS" get deploy -o wide 2>&1 | sed 's/^/       /' || true
+    echo "  !! pods:"; kubectl -n "$NS" get pods -o wide 2>&1 | sed 's/^/       /' || true
+    echo "  !! not-ready pods (describe, last lines):"
+    for pod in $(kubectl -n "$NS" get pods --no-headers 2>/dev/null | awk '{split($2, r, "/"); if (r[1] != r[2] || $3 != "Running") print $1}'); do
+      echo "     -- $pod"; kubectl -n "$NS" describe pod "$pod" 2>&1 | tail -n 25 | sed 's/^/       /' || true
+    done
+    echo "  !! certificates / ingresses:"
+    kubectl -n "$NS" get certificate,ingress 2>&1 | sed 's/^/       /' || true
+    echo "  !! recent events:"
+    kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -n 30 | sed 's/^/       /' || true
+  fi
+  exit "$rc"
+}
+trap diagnose EXIT
+trap 'exit 143' TERM
 
 step "login and project"
 # Admins sign in with a second factor (#24): the helper completes the MFA challenge
@@ -101,9 +127,9 @@ step "restart deployments on the new images"
 kubectl -n "$NS" rollout restart deploy/sdk-node-api deploy/sdk-react-web deploy/sdk-angular-web >/dev/null
 
 step "wait for rollouts"
-kubectl -n "$NS" rollout status deploy/sdk-node-api --timeout=300s >/dev/null
-kubectl -n "$NS" rollout status deploy/sdk-react-web --timeout=180s >/dev/null
-kubectl -n "$NS" rollout status deploy/sdk-angular-web --timeout=180s >/dev/null
+kubectl -n "$NS" rollout status deploy/sdk-node-api --timeout=300s >/dev/null || die "sdk-node-api did not roll out within 300s"
+kubectl -n "$NS" rollout status deploy/sdk-react-web --timeout=180s >/dev/null || die "sdk-react-web did not roll out within 180s"
+kubectl -n "$NS" rollout status deploy/sdk-angular-web --timeout=180s >/dev/null || die "sdk-angular-web did not roll out within 180s"
 
 step "TLS certificates"
 # Until cert-manager issues them, ingress serves its self-signed default

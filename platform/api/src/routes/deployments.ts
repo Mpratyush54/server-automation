@@ -18,7 +18,8 @@ import { acquireLock, getLockHolder, LockBusyError, LockHandle, lockBusyBody, pr
 import { createOperation, newOperationId, runOperation } from '../lib/operations';
 import { DEPLOY_OPERATION } from '../lib/deploy-op';
 import { idempotency } from '../middleware/idempotency';
-import { deploymentNeverRan } from '../lib/push-decision';
+import { deploymentNeverRan, deployTrigger, visibleDeployments } from '../lib/push-decision';
+import { currentAuditAgent } from '../lib/audit-context';
 import { DeployFolderError, normalizeDeployFolder } from '../lib/deploy-folder';
 import { assertHostsFree, environmentHost, HostConflictError } from '../lib/host-conflicts';
 
@@ -53,6 +54,7 @@ export function rollbackMetadata(metadata: Record<string, unknown> | null | unde
     source: _source, argoSyncKey: _key, argo: _argo, argoApp: _app, argoMessage: _message, automated: _automated,
     initiatedBy: _initiatedBy, syncStartedAt: _started, syncPhase: _phase,
     error: _error, failureReasons: _reasons, failureSummary: _summary,
+    trigger: _trigger, triggeredVia: _via, imageChanged: _imageChanged,
     ...rest
   } = metadata || {};
   return rest;
@@ -69,7 +71,9 @@ router.get('/deployments/:projectId', expressAuthenticate, async (req: Request, 
       where: { projectId: req.params.projectId },
       order: { createdAt: 'DESC' },
     });
-    return res.json(deployments);
+    // Pushes that started nothing are hidden unless asked for (?includeSkipped=true).
+    const includeSkipped = ['true', '1'].includes(String(req.query.includeSkipped || '').toLowerCase());
+    return res.json(visibleDeployments(deployments, includeSkipped));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -155,6 +159,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
           ip: req.ip,
         });
       }
+      const trigger = deployTrigger(req as AuthenticatedRequest, body, currentAuditAgent()?.agent);
       const deployment = ds.getRepository(Deployment).create({
         projectId: body.projectId,
         environmentId: env.id,
@@ -172,6 +177,8 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
           gitPath: deployFolder || env.deployFolder || undefined,
           pullFromGit: body.pullFromGit !== false,
           domain: project.domain || undefined,
+          // "Deployed by CI" in the history for deploys from agent/SDK tokens.
+          ...(trigger.trigger === 'portal' ? {} : { trigger: trigger.trigger, ...(trigger.via ? { triggeredVia: String(trigger.via).slice(0, 100) } : {}) }),
         },
       });
       const saved = await ds.getRepository(Deployment).save(deployment);

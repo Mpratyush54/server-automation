@@ -2,7 +2,8 @@ import { Component, Input, OnChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
-import { ToastService } from '../../shared/feedback/feedback.service';
+import { fitWarning } from '../../shared/capacity/capacity-view';
+import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 
 @Component({
   selector: 'app-autoscaling',
@@ -23,6 +24,11 @@ export class AutoscalingComponent implements OnChanges {
   loading = true;
   saving = false;
   error = '';
+  /** "Won't fit: needs X, Y free" at the maximum replicas (a warning; saving still works). */
+  fitWarning = '';
+  /** The namespace quota would refuse this maximum (saving fails with this). */
+  quotaWarning = '';
+  private checkTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private api: ApiService, private toast: ToastService) {}
 
@@ -32,7 +38,7 @@ export class AutoscalingComponent implements OnChanges {
     this.loading = true;
     this.error = '';
     try { this.accept(await firstValueFrom(this.api.getEnvironmentAutoscaling(this.projectId, this.environmentId))); }
-    catch (e: any) { this.error = e.error?.error || 'Autoscaling status is unavailable. Try refreshing.'; }
+    catch (e: any) { this.error = errorText(e, 'Autoscaling status is unavailable. Try refreshing.'); }
     finally { this.loading = false; }
   }
 
@@ -41,6 +47,31 @@ export class AutoscalingComponent implements OnChanges {
     this.capabilities = result.capabilities;
     this.workloads = result.workloads;
     this.namespace = result.namespace || '';
+  }
+
+  private body() {
+    const settings = { ...this.settings };
+    for (const key of ['targetCpuPercent', 'targetMemoryPercent', 'targetRps']) if (settings[key] === '' || settings[key] == null) delete settings[key];
+    return settings;
+  }
+
+  /** Re-check the fit shortly after the settings change. */
+  scheduleCheck() {
+    if (!this.canEdit) return;
+    if (this.checkTimer) clearTimeout(this.checkTimer);
+    this.checkTimer = setTimeout(() => void this.check(), 500);
+  }
+
+  async check() {
+    if (!this.settings.enabled) { this.fitWarning = ''; this.quotaWarning = ''; return; }
+    try {
+      const result = await firstValueFrom(this.api.validateEnvironmentAutoscaling(this.projectId, this.environmentId, this.body()));
+      this.fitWarning = fitWarning(result) || '';
+      this.quotaWarning = result?.quotaError || '';
+    } catch {
+      this.fitWarning = '';
+      this.quotaWarning = '';
+    }
   }
 
   status(workload: any): string {
@@ -53,13 +84,12 @@ export class AutoscalingComponent implements OnChanges {
     if (!this.canEdit || this.loading || this.saving) return;
     this.saving = true;
     this.error = '';
-    const settings = { ...this.settings };
-    for (const key of ['targetCpuPercent', 'targetMemoryPercent', 'targetRps']) if (settings[key] === '' || settings[key] == null) delete settings[key];
+    const settings = this.body();
     try {
       this.accept(await firstValueFrom(this.api.putEnvironmentAutoscaling(this.projectId, this.environmentId, settings)));
       this.toast.ok('Autoscaling saved');
     } catch (e: any) {
-      this.error = e.error?.error || 'Autoscaling was not saved. Try again.';
+      this.error = errorText(e, 'Autoscaling was not saved. Try again.');
       this.toast.error(this.error);
     } finally { this.saving = false; }
   }

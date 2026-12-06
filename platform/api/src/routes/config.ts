@@ -12,6 +12,7 @@ import { resolveProjectRef } from '../lib/project-resolve';
 import { resolveEnvironmentScope, rowsInScope } from '../lib/env-scope';
 import { decryptValue } from '../lib/secrets-encryption';
 import { affectsTelemetryOrigins, requestTelemetryOriginsSync } from '../lib/telemetry-origins';
+import { requestEnvSecretSync } from '../lib/env-secrets';
 import { FeatureFlagModel } from '../schemas/FeatureFlag';
 
 const router = Router();
@@ -135,6 +136,7 @@ router.post('/config', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
       await repo.save(config);
     }
     if (affectsTelemetryOrigins(body.key)) requestTelemetryOriginsSync();
+    requestEnvSecretSync(body.projectId); // cairn-env
 
     return res.status(201).json(config);
   } catch (err: any) {
@@ -164,6 +166,7 @@ router.delete('/config', expressAuthenticate, expressRequireRole([UserRole.DEVOP
     }
     await repo.remove(config);
     if (affectsTelemetryOrigins(key)) requestTelemetryOriginsSync();
+    requestEnvSecretSync(projectId); // cairn-env
     return res.json({ success: true });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });

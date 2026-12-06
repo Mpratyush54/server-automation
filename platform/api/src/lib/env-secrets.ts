@@ -13,6 +13,11 @@
  *    a private registry such as ghcr.io. The namespace's `default` ServiceAccount lists it in
  *    imagePullSecrets, so pods from user manifests that set no imagePullSecrets of their own pull
  *    with it too.
+ *  - `cairn-env` (Opaque): the environment's Cairn variables, plain and secret, after the same
+ *    shared/environment precedence as GET /sdk/config, so apps can read them from the process
+ *    environment. Names that are not valid environment variable names are skipped and reported.
+ *    Written on each deploy and (debounced) after each variable change; Cairn-generated workloads
+ *    load it with envFrom before cairn-sdk and roll when its content checksum changes.
  *  - registry aliases: the same dockerconfigjson under the extra names the project lists
  *    (`extraSecretNames`, e.g. `ghcr-pull`), for manifests that name their own imagePullSecrets.
  *    A pod that sets imagePullSecrets does not get the ServiceAccount's, so without a Secret of that
@@ -24,23 +29,32 @@
  * platform-project-secrets / platform-project-serviceaccounts admission policies confine what
  * the API may write (see platform-api-rbac.yaml).
  */
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { SdkCredential } from '../entities/SdkCredential';
 import { ProjectRegistryCredential } from '../entities/ProjectRegistryCredential';
 import { loadKubeConfig } from './kube-config';
 import { decryptAppSecret, encryptAppSecret } from './git-app-store';
+import { ProjectConfig } from '../entities/ProjectConfig';
+import { Secret } from '../entities/Secret';
+import { decryptValue } from './secrets-encryption';
+import { rowsInScope } from './env-scope';
 
 export const SDK_SECRET_NAME = 'cairn-sdk';
 export const REGISTRY_SECRET_NAME = 'cairn-registry';
+export const ENV_SECRET_NAME = 'cairn-env';
+/** Pod-template annotation of Cairn-generated workloads: the cairn-env content they started with. */
+export const ENV_CHECKSUM_ANNOTATION = 'platform.io/cairn-env-sha256';
+/** Annotation on cairn-env: when its content last changed (the Secret is only rewritten then). */
+export const ENV_UPDATED_ANNOTATION = 'platform.io/cairn-env-updated-at';
 export const DEFAULT_SERVICE_ACCOUNT = 'default';
 /** Label that marks a Secret as a Cairn-written copy of the registry credential under another name. */
 export const REGISTRY_ALIAS_LABEL = 'platform.io/registry-alias';
 /** Most extra names a project may list. */
 export const MAX_REGISTRY_ALIASES = 5;
 /** Names the API writes for other purposes; never usable as an alias. */
-const RESERVED_SECRET_NAMES = new Set(['cairn-sdk', 'cairn-registry', 'source-registry']);
+const RESERVED_SECRET_NAMES = new Set(['cairn-sdk', 'cairn-registry', 'cairn-env', 'source-registry']);
 /** In-cluster API address; the namespace baseline allows egress to platform-api:3000. */
 export const DEFAULT_PLATFORM_SDK_URL = 'http://platform-api.platform.svc.cluster.local:3000';
 
@@ -227,13 +241,202 @@ export async function rotateEnvironmentSdkSecret(projectId: string, env: EnvRef,
   }
 }
 
-/** Revoke the environment's managed token and remove its Secret (environment removal). */
+/** Revoke the environment's managed token and remove its cairn-sdk and cairn-env Secrets (environment removal). */
 export async function revokeEnvironmentSdkSecret(projectId: string, env: Omit<EnvRef, 'projectName'>, namespace = env.namespace, client?: EnvSecretApi): Promise<{ revoked: number; secret: 'deleted' | 'absent' }> {
   const repo = await sdkRepo();
   const res = await repo.update({ projectId, environmentId: env.id, managed: true, status: 'active' } as any, { status: 'revoked' });
   const api = client ?? (await coreApi());
   const secret = await deleteSecretIfPresent(api, namespace, SDK_SECRET_NAME);
+  await deleteSecretIfPresent(api, namespace, ENV_SECRET_NAME);
   return { revoked: res?.affected ?? 0, secret };
+}
+
+// ── cairn-env ────────────────────────────────────────────────────────────────
+
+/** Names a process environment can carry everywhere (POSIX shells, every runtime). */
+export const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * True when a value is one of the platform's own secrets. project-db-ensure copies e.g. the
+ * shared REDIS_PASSWORD into project secrets, so these are filtered by value, not key.
+ */
+export function isPlatformSecretValue(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length < 4) return false;
+  const platformValues = [
+    process.env.POSTGRES_PASSWORD,
+    process.env.REDIS_PASSWORD,
+    process.env.MONGODB_URI,
+    process.env.MONGO_URI,
+    process.env.JWT_SECRET,
+    process.env.SECRETS_ENCRYPTION_KEY,
+  ].filter((v): v is string => !!v && v.length >= 4);
+  return platformValues.includes(value);
+}
+
+export interface EnvValues {
+  /** Name → value: what platform.config() serves for this environment. */
+  values: Record<string, string>;
+  /** Names left out because they are not valid environment variable names. */
+  skipped: string[];
+}
+
+/**
+ * The environment's Cairn variables with the precedence of GET /sdk/config: shared rows, then
+ * name-keyed, then id-keyed rows; secrets after plain values. Legacy masked plain rows (which the
+ * SDK serves as '***') and platform-owned values are left out.
+ */
+export async function environmentEnvValues(projectId: string, env: { id: string; name: string }): Promise<EnvValues> {
+  const ds = await getDb();
+  const scope = { keys: Array.from(new Set([env.name, env.id].filter(Boolean))), environmentId: env.id };
+  const merged: Record<string, string> = Object.create(null);
+  const configs = await ds.getRepository(ProjectConfig).find({ where: { projectId } });
+  for (const c of rowsInScope(configs || [], scope)) {
+    if (c.isSecret) { delete merged[c.key]; continue; }
+    if (typeof c.value === 'string') merged[c.key] = c.value;
+  }
+  const masterKey = process.env.SECRETS_ENCRYPTION_KEY;
+  if (masterKey) {
+    const secrets = await ds.getRepository(Secret).find({ where: { projectId, isActive: true } });
+    for (const s of rowsInScope(secrets || [], scope)) {
+      try {
+        const value = decryptValue(s.encryptedValue, masterKey);
+        if (!isPlatformSecretValue(value)) merged[s.key] = value;
+      } catch { /* undecryptable rows are not served by /sdk/config either */ }
+    }
+  }
+  const values: Record<string, string> = {};
+  const skipped: string[] = [];
+  for (const key of Object.keys(merged).sort()) {
+    if (ENV_VAR_NAME_RE.test(key)) values[key] = merged[key];
+    else skipped.push(key);
+  }
+  return { values, skipped };
+}
+
+/** sha256 of the Secret content (sorted name=value pairs): changes exactly when the content does. */
+export function envChecksum(values: Record<string, string>): string {
+  const h = createHash('sha256');
+  for (const key of Object.keys(values).sort()) h.update(`${key}=${values[key]}\0`);
+  return h.digest('hex');
+}
+
+export function buildEnvSecret(namespace: string, projectId: string, envName: string, values: Record<string, string>, updatedAt = new Date().toISOString()) {
+  const data: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) data[k] = b64(v);
+  return {
+    apiVersion: 'v1',
+    kind: 'Secret',
+    type: 'Opaque',
+    metadata: { name: ENV_SECRET_NAME, namespace, labels: labels(projectId, envName), annotations: { [ENV_CHECKSUM_ANNOTATION]: envChecksum(values), [ENV_UPDATED_ANNOTATION]: updatedAt } },
+    data,
+  };
+}
+
+export interface EnvSecretResult { outcome: SecretOutcome; checksum: string; skipped: string[]; keys: number }
+
+/** Write the environment's cairn-env Secret. Throws on Kubernetes errors; never logs values. */
+export async function ensureEnvironmentEnvSecret(projectId: string, env: { id: string; name: string }, namespace: string, client?: EnvSecretApi): Promise<EnvSecretResult> {
+  const api = client ?? (await coreApi());
+  const { values, skipped } = await environmentEnvValues(projectId, env);
+  const body = buildEnvSecret(namespace, projectId, env.name, values);
+  const outcome = await upsertSecret(api, body);
+  return { outcome, checksum: body.metadata.annotations[ENV_CHECKSUM_ANNOTATION], skipped, keys: Object.keys(values).length };
+}
+
+/** The checksum of the namespace's cairn-env Secret, or '' when there is none (yet). */
+export async function readEnvSecretState(namespace: string, client?: EnvSecretApi): Promise<{ exists: boolean; checksum: string; keys: string[] }> {
+  try {
+    const api = client ?? (await coreApi());
+    const s = unwrap(await api.readNamespacedSecret({ name: ENV_SECRET_NAME, namespace }));
+    // Key names only; values are dropped here.
+    return { exists: true, checksum: String(s?.metadata?.annotations?.[ENV_CHECKSUM_ANNOTATION] || ''), keys: Object.keys(s?.data || {}).sort() };
+  } catch {
+    return { exists: false, checksum: '', keys: [] };
+  }
+}
+
+export async function deleteEnvironmentEnvSecret(namespace: string, client?: EnvSecretApi): Promise<'deleted' | 'absent'> {
+  const api = client ?? (await coreApi());
+  return deleteSecretIfPresent(api, namespace, ENV_SECRET_NAME);
+}
+
+/** The Deployment calls rolling needs (AppsV1Api subset; tests pass a fake). */
+export interface WorkloadApi {
+  listNamespacedDeployment(p: { namespace: string }): Promise<any>;
+  replaceNamespacedDeployment(p: { name: string; namespace: string; body: any }): Promise<any>;
+}
+
+async function appsApi(): Promise<WorkloadApi> {
+  const k8s = await import('@kubernetes/client-node');
+  const kc = new k8s.KubeConfig();
+  loadKubeConfig(kc);
+  return kc.makeApiClient(k8s.AppsV1Api) as unknown as WorkloadApi;
+}
+
+/**
+ * Roll the Cairn-generated Deployments of a namespace (source builds, previews: they carry the
+ * checksum annotation on their pod template) whose checksum differs. Workloads from your own
+ * manifests have no annotation and are never touched: they need a restart to pick up changes.
+ */
+export async function rollGeneratedWorkloads(namespace: string, checksum: string, client?: WorkloadApi): Promise<string[]> {
+  const api = client ?? (await appsApi());
+  const items = unwrap(await api.listNamespacedDeployment({ namespace }))?.items || [];
+  const rolled: string[] = [];
+  for (const d of items) {
+    const annotations = d?.spec?.template?.metadata?.annotations;
+    if (!annotations || !(ENV_CHECKSUM_ANNOTATION in annotations) || annotations[ENV_CHECKSUM_ANNOTATION] === checksum) continue;
+    const body = JSON.parse(JSON.stringify(d));
+    body.spec.template.metadata.annotations[ENV_CHECKSUM_ANNOTATION] = checksum;
+    await api.replaceNamespacedDeployment({ name: d.metadata.name, namespace, body });
+    rolled.push(d.metadata.name);
+  }
+  return rolled;
+}
+
+/**
+ * After a variable change: rewrite cairn-env in every active environment namespace of the project
+ * and roll its Cairn-generated workloads when the content changed. Namespaces that cannot be
+ * written yet (403/404) are skipped; the next deploy writes them. Never throws, never logs values.
+ */
+export async function syncProjectEnvSecrets(projectId: string, client?: EnvSecretApi, workloads?: WorkloadApi): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const ds = await getDb();
+  const envs = await ds.getRepository(Environment).find({ where: { projectId, isActive: true } });
+  for (const env of envs) {
+    const name = String(env.name);
+    if (!env.namespace) { out[name] = 'skipped'; continue; }
+    try {
+      const r = await ensureEnvironmentEnvSecret(projectId, { id: env.id, name }, env.namespace, client);
+      out[name] = r.outcome;
+      if (r.outcome !== 'unchanged') {
+        try { await rollGeneratedWorkloads(env.namespace, r.checksum, workloads); }
+        catch (err) { console.warn(`[env-secrets] workloads in ${env.namespace} not rolled: ${describeError(err)}`); }
+      }
+    } catch (err) {
+      const code = statusCode(err);
+      out[name] = code === 404 || code === 403 ? 'not-deployed' : 'error';
+      if (out[name] === 'error') console.warn(`[env-secrets] ${ENV_SECRET_NAME} in ${env.namespace} not updated: ${describeError(err)}`);
+    }
+  }
+  return out;
+}
+
+/** Process-local debounce timers, one per project; the sync itself is idempotent. */
+const pendingEnvSync = new Map<string, ReturnType<typeof setTimeout>>();
+export const ENV_SYNC_DEBOUNCE_MS = 2000;
+
+/** Debounced syncProjectEnvSecrets after a variable write: several writes in a row sync once. */
+export function requestEnvSecretSync(projectId: string, delayMs = ENV_SYNC_DEBOUNCE_MS, sync: (projectId: string) => Promise<unknown> = syncProjectEnvSecrets): void {
+  // Off in unit tests (tests/setup-host-paths.ts), where no cluster exists.
+  if (!projectId || process.env.CAIRN_ENV_SECRET_SYNC === 'off') return;
+  const prev = pendingEnvSync.get(projectId);
+  if (prev) clearTimeout(prev);
+  const t = setTimeout(() => {
+    pendingEnvSync.delete(projectId);
+    sync(projectId).catch((err) => console.warn(`[env-secrets] ${ENV_SECRET_NAME} sync failed: ${describeError(err)}`));
+  }, delayMs);
+  (t as any).unref?.();
+  pendingEnvSync.set(projectId, t);
 }
 
 // ── cairn-registry ───────────────────────────────────────────────────────────
@@ -482,18 +685,64 @@ export async function syncProjectRegistrySecrets(projectId: string, client?: Env
   return out;
 }
 
+// ── drift check ──────────────────────────────────────────────────────────────
+
+/** True when the Secret is missing or its type, data or labels differ from what Cairn writes (upsertSecret's test). */
+function secretDiffers(current: any, body: any): boolean {
+  if (!current) return true;
+  const sameLabels = Object.entries(body.metadata.labels as Record<string, string>)
+    .every(([k, v]) => current?.metadata?.labels?.[k] === v);
+  return current.type !== body.type || !sameData(current.data, body.data) || !sameLabels;
+}
+
+/**
+ * Which of the environment's Secrets (cairn-sdk, cairn-env, cairn-registry) are missing or differ
+ * from what Cairn would write now: a variable change whose debounced cairn-env sync failed, a
+ * Secret deleted by hand, a registry credential saved while the namespace could not be written.
+ * Reads only those three named Secrets (the API's RBAC allows nothing else). Never writes, never
+ * mints a token (no managed token yet counts as cairn-sdk out of date), never returns values.
+ * Throws when a Secret cannot be read for another reason than 404.
+ */
+export async function environmentSecretsDrift(projectId: string, env: EnvRef, namespace = env.namespace, client?: EnvSecretApi): Promise<string[]> {
+  const api = client ?? (await coreApi());
+  const read = async (name: string) => {
+    try {
+      return unwrap(await api.readNamespacedSecret({ name, namespace }));
+    } catch (err) {
+      if (statusCode(err) === 404) return null;
+      throw err;
+    }
+  };
+  const stale: string[] = [];
+  const credential = await findManagedSdkToken(projectId, env.id);
+  const sdk = await read(SDK_SECRET_NAME);
+  if (!credential || secretDiffers(sdk, buildSdkSecret(namespace, projectId, env, credential.token))) stale.push(SDK_SECRET_NAME);
+  const { values } = await environmentEnvValues(projectId, env);
+  if (secretDiffers(await read(ENV_SECRET_NAME), buildEnvSecret(namespace, projectId, env.name, values))) stale.push(ENV_SECRET_NAME);
+  const cred = await loadRegistryCredential(projectId);
+  const registry = await read(REGISTRY_SECRET_NAME);
+  if (cred ? secretDiffers(registry, buildRegistrySecret(namespace, projectId, env.name, cred)) : !!registry) stale.push(REGISTRY_SECRET_NAME);
+  return stale;
+}
+
 // ── deploy hook ──────────────────────────────────────────────────────────────
 
 export interface EnvironmentSecretsReport {
   sdk?: SecretOutcome;
+  env?: SecretOutcome;
+  /** Checksum of the cairn-env content written (to roll Cairn-generated workloads after a change). */
+  envChecksum?: string;
+  /** Variable names left out of cairn-env (not valid environment variable names). */
+  envSkipped?: string[];
   registry?: RegistryOutcome;
   serviceAccount?: string;
   warnings: string[];
 }
 
 /**
- * Called by every deploy after the namespace baseline: write cairn-sdk and cairn-registry (or
- * remove a stale cairn-registry). Never throws; failures come back as warnings without values.
+ * Called by every deploy after the namespace baseline: write cairn-sdk, cairn-env and
+ * cairn-registry (or remove a stale cairn-registry). Never throws; failures come back as
+ * warnings without values.
  */
 export async function ensureEnvironmentSecrets(projectId: string, env: EnvRef, namespace = env.namespace, client?: EnvSecretApi): Promise<EnvironmentSecretsReport> {
   const report: EnvironmentSecretsReport = { warnings: [] };
@@ -508,6 +757,17 @@ export async function ensureEnvironmentSecrets(projectId: string, env: EnvRef, n
     report.sdk = (await ensureEnvironmentSdkSecret(projectId, env, namespace, api)).outcome;
   } catch (err) {
     report.warnings.push(`${SDK_SECRET_NAME} Secret not written: ${describeError(err)}`);
+  }
+  try {
+    const r = await ensureEnvironmentEnvSecret(projectId, env, namespace, api);
+    report.env = r.outcome;
+    report.envChecksum = r.checksum;
+    if (r.skipped.length) {
+      report.envSkipped = r.skipped;
+      report.warnings.push(`${r.skipped.length} variable name(s) are not valid environment variable names and were left out of ${ENV_SECRET_NAME}: ${r.skipped.join(', ')}`);
+    }
+  } catch (err) {
+    report.warnings.push(`${ENV_SECRET_NAME} Secret not written: ${describeError(err)}`);
   }
   try {
     const cred = await loadRegistryCredential(projectId);

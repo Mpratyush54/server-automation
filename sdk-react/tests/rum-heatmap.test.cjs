@@ -226,3 +226,105 @@ test('inlined helpers stay identical to rum.ts (page keys, DNT)', () => {
     assert.equal(hm.isDoNotTrack(nav, {}), sdk.isDoNotTrack(nav, {}));
   }
 });
+
+// ---------------------------------------------------------------- consent given or revoked later
+
+function memoryStorage() {
+  const m = {};
+  return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, data: m };
+}
+
+test('consent given after page load starts heatmaps; revoking stops and discards', async () => {
+  hm.resetHeatmapsForTests();
+  const b = fakeBrowser();
+  const local = memoryStorage();
+  const session = memoryStorage();
+  const telemetry = { heatmapsEndpoint: CONFIG.endpoint };
+  let cmp = false; // the app's consent banner: not answered yet
+  const plan = { browserToken: 'plat_ingest_web_x', options: { heatmaps: { consent: () => cmp, maxBatch: 100 } } };
+  const handle = { stop() {} };
+  assert.equal(await hm.startHeatmaps(plan, telemetry, { win: b.win, nav: {}, storage: session, local }, handle), null);
+  assert.equal(b.listeners['doc:click'], undefined, 'nothing installed before consent');
+  const ping = b.sent.find((s) => s.url.endsWith('/heatmap/status'));
+  assert.ok(ping, 'status ping tells the platform heatmaps are configured');
+  assert.deepEqual(ping.body, { heatmaps: { enabled: true, consent: 'pending' } });
+  assert.equal(ping.init.credentials, 'omit');
+
+  // Visitor accepts: setConsent({ heatmaps: true }) starts capture without a reload.
+  cmp = true;
+  await sdk.setConsent({ heatmaps: true });
+  const c = hm.getHeatmaps();
+  assert.ok(c, 'collector running after consent');
+  assert.equal(typeof b.listeners['doc:click'], 'function');
+  assert.equal(local.data['platform.consent.heatmaps'], '1', 'decision kept on this device');
+  assert.ok(b.sent.some((s) => s.url.endsWith('/heatmap/status') && s.body.heatmaps.consent === 'granted'));
+  b.click(element('button', { id: 'buy' }), 640, 1000);
+  assert.equal(c.pending().length, 1);
+
+  // Visitor revokes: capture stops at once and the unsent click is dropped.
+  const before = b.sent.filter((s) => s.url === CONFIG.endpoint).length;
+  await sdk.setConsent({ heatmaps: false });
+  assert.equal(c.stopped, true);
+  assert.equal(c.pending().length, 0, 'queued events discarded');
+  assert.equal(b.listeners['doc:click'], undefined, 'listeners removed');
+  assert.equal(hm.getHeatmaps(), null);
+  assert.equal(local.data['platform.consent.heatmaps'], '0');
+  await c.flush();
+  assert.equal(b.sent.filter((s) => s.url === CONFIG.endpoint).length, before, 'nothing sent after revoke');
+
+  // And back on again in the same page view.
+  await sdk.setConsent({ heatmaps: true });
+  assert.ok(hm.getHeatmaps());
+  handle.stop();
+  hm.resetHeatmapsForTests();
+});
+
+test('requireConsent waits for setConsent; a stored decision applies on the next visit', async () => {
+  hm.resetHeatmapsForTests();
+  const telemetry = { heatmapsEndpoint: CONFIG.endpoint };
+  const plan = { browserToken: 'plat_ingest_web_x', options: { heatmaps: { requireConsent: true } } };
+  const local = memoryStorage();
+  const b = fakeBrowser();
+  assert.equal(await hm.startHeatmaps(plan, telemetry, { win: b.win, nav: {}, storage: null, local }, null), null);
+  await hm.setHeatmapConsent(true);
+  assert.ok(hm.getHeatmaps(), 'started by setConsent');
+  hm.resetHeatmapsForTests(); // next page load: module state gone, storage kept
+  const next = fakeBrowser();
+  assert.ok(await hm.startHeatmaps(plan, telemetry, { win: next.win, nav: {}, storage: null, local }, null), 'stored yes starts at load');
+  hm.resetHeatmapsForTests();
+  local.setItem('platform.consent.heatmaps', '0');
+  const denied = fakeBrowser();
+  const cb = { ...plan, options: { heatmaps: { consent: () => true } } };
+  assert.equal(await hm.startHeatmaps(cb, telemetry, { win: denied.win, nav: {}, storage: null, local }, null), null, 'explicit no wins over the callback');
+  assert.ok(denied.sent.some((s) => s.url.endsWith('/heatmap/status') && s.body.heatmaps.consent === 'denied'));
+  hm.resetHeatmapsForTests();
+});
+
+test('without a consent callback or requireConsent heatmaps start at load (unchanged); setConsent before RUM is remembered', async () => {
+  hm.resetHeatmapsForTests();
+  const telemetry = { heatmapsEndpoint: CONFIG.endpoint };
+  const b = fakeBrowser();
+  assert.ok(await hm.startHeatmaps({ browserToken: 'w', options: { heatmaps: true } }, telemetry, { win: b.win, nav: {}, storage: null, local: null }, null));
+  hm.resetHeatmapsForTests();
+  await sdk.setConsent({ heatmaps: false }); // banner answered before RUM started
+  const late = fakeBrowser();
+  assert.equal(await hm.startHeatmaps({ browserToken: 'w', options: { heatmaps: true } }, telemetry, { win: late.win, nav: {}, storage: null, local: null }, null), null);
+  assert.equal(late.listeners['doc:click'], undefined);
+  hm.resetHeatmapsForTests();
+  assert.equal(hm.heatmapStatusUrl('https://x/api/sdk/heatmap/events'), 'https://x/api/sdk/heatmap/status');
+  assert.equal(hm.heatmapStatusUrl('https://x/custom/ingest'), null, 'custom endpoints get no ping');
+});
+
+test('setConsent({ replay, heatmaps }) applies both; setConsent({ replay }) does not load heatmaps', async () => {
+  hm.resetHeatmapsForTests();
+  const telemetry = { heatmapsEndpoint: CONFIG.endpoint };
+  const b = fakeBrowser();
+  await hm.startHeatmaps({ browserToken: 'w', options: { heatmaps: { requireConsent: true } } }, telemetry, { win: b.win, nav: {}, storage: null, local: null }, null);
+  await sdk.setConsent({ replay: true });
+  assert.equal(hm.getHeatmaps(), null, 'replay consent alone does not start heatmaps');
+  await sdk.setConsent({ replay: true, heatmaps: true });
+  assert.ok(hm.getHeatmaps());
+  await sdk.setConsent({ replay: false, heatmaps: false });
+  assert.equal(hm.getHeatmaps(), null);
+  hm.resetHeatmapsForTests();
+});

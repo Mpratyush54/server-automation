@@ -252,6 +252,8 @@ export async function deployK8sPreview(
     if (options.pullSecret) await (await import('./source-deploy')).applySourcePullSecret(namespace, projectId);
     // Configuration > Environments > preview > Container resources, else the built-in values.
     const resources = options.resources === undefined ? await storedEnvironmentResources(projectId, 'preview') : options.resources;
+    const sourceDeploy = await import('./source-deploy');
+    const envState = await (await import('./env-secrets')).readEnvSecretState(namespace, coreApi as any);
 
     // Create/patch Deployment
     const deployment: k8s.V1Deployment = {
@@ -260,7 +262,8 @@ export async function deployK8sPreview(
         replicas: 1,
         selector: { matchLabels: { app: deploymentName } },
         template: {
-          metadata: { labels: { app: deploymentName } },
+          // cairn-env checksum: a variable change rolls the preview (lib/env-secrets.ts).
+          metadata: { labels: { app: deploymentName }, annotations: sourceDeploy.generatedTemplateAnnotations(envState.checksum) },
           spec: {
             automountServiceAccountToken: false,
             ...(options.pullSecret ? { imagePullSecrets: [{ name: 'source-registry' }] } : {}),
@@ -270,9 +273,9 @@ export async function deployK8sPreview(
               image,
               // Same contract as source workloads: the app listens on $PORT (8080). A non-root
               // container without capabilities cannot bind port 80.
-              // cairn-sdk is written by the deploy (lib/env-secrets.ts). No imagePullSecrets here:
-              // the namespace's default ServiceAccount carries cairn-registry when one is stored.
-              envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }],
+              // cairn-env and cairn-sdk are written by the deploy (lib/env-secrets.ts). No
+              // imagePullSecrets here: the default ServiceAccount carries cairn-registry when stored.
+              envFrom: sourceDeploy.generatedEnvFrom(),
               env: [{ name: 'PORT', value: String(PREVIEW_CONTAINER_PORT) }, ...releaseEnv(release)],
               resources: containerResourcesBlock(resources || PREVIEW_DEFAULT_RESOURCES),
               readinessProbe: { tcpSocket: { port: PREVIEW_CONTAINER_PORT }, periodSeconds: 2, failureThreshold: 30 },

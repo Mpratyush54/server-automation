@@ -10,6 +10,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AutoscalingComponent } from './autoscaling.component';
 import { ContainerResourcesComponent } from './container-resources.component';
 import { EnvironmentRuntimeComponent } from './environment-runtime.component';
+import { EnvironmentDomainComponent } from './environment-domain.component';
+import { DnsCheckTableComponent, DnsCheckReport } from '../../shared/dns-check-table.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ArgocdPanelComponent } from './argocd-panel.component';
@@ -31,7 +33,8 @@ import { HeatmapsComponent } from '../heatmaps/heatmaps.component';
 import { SyntheticsComponent } from '../synthetics/synthetics.component';
 import { StatusPageEditorComponent } from '../status-page/status-page-editor.component';
 import { ProjectAgentsComponent } from './project-agents.component';
-import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel } from './deploy-checks';
+import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel, historyRows } from './deploy-checks';
+import { fitWarning } from '../../shared/capacity/capacity-view';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 
@@ -41,14 +44,19 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
+  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, EnvironmentDomainComponent, DnsCheckTableComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
     ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
   templateUrl: './project-detail.component.html',
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
 })
 export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit {
   project: any;
+  /** Deploy history without the pushes that started nothing (overview, current deployment). */
   deployments: any[] = [];
+  /** Every history row, including skipped pushes, for "Show skipped pushes". */
+  allDeployments: any[] = [];
+  /** History toggle: show pushes that started no build or deploy (off by default). */
+  showSkipped = false;
   files: any[] = [];
   logs: any[] = [];
   metrics: any[] = [];
@@ -108,6 +116,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: '' };
   /** Problems the deploy pre-check found (deploy folder, host owned by another environment). */
   deployCheckErrors: string[] = [];
+  /** "Won't fit: needs X, Y free" for the deploy's rollout (a warning; the deploy still starts). */
+  deployFitWarning = '';
   deployInProgress = false;
   /** Operation id of the last deploy started here (GET /api/operations/:id progress). */
   deployOperationId: string | null = null;
@@ -268,7 +278,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       this.newMember = { email: '', role: 'developer' };
       await this.loadMembers();
     } catch (err: any) {
-      this.memberError = err.error?.error || err.message || 'Failed to grant access';
+      this.memberError = errorText(err, 'Failed to grant access');
     } finally {
       this.memberBusy = false;
     }
@@ -324,7 +334,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     );
   }
 
-  async saveProjectSettings() {
+  /** DNS pre-check of a project domain change that is not ready yet (409 dns_not_ready). */
+  domainDnsReport: DnsCheckReport | null = null;
+  domainDnsMessage = '';
+
+  async saveProjectSettings(confirmDns = false) {
     if (!this.project) return;
     this.savingSettings = true;
     try {
@@ -332,7 +346,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         repositoryUrl: this.projectSettings.repositoryUrl || null,
         gitRevision: this.projectSettings.gitRevision || null,
         domain: this.projectSettings.domain || null,
+        ...(confirmDns ? { confirmDns: true } : {}),
       }));
+      this.domainDnsReport = null;
       this.projectSettings = {
         repositoryUrl: this.project?.repositoryUrl || '',
         gitRevision: this.project?.gitRevision || '',
@@ -341,7 +357,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       await this.loadGitInfo();
       this.toast.ok('Project settings saved');
     } catch (err: any) {
-      this.toast.error('Project settings were not saved: ' + errorText(err));
+      if (err?.error?.code === 'dns_not_ready' && err.error.dns) {
+        this.domainDnsReport = err.error.dns;
+        this.domainDnsMessage = errorText(err, 'DNS for the new domain does not point to this server yet.');
+      } else {
+        this.toast.error('Project settings were not saved: ' + errorText(err));
+      }
     } finally {
       this.savingSettings = false;
     }
@@ -399,7 +420,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         this.gitReleases = [];
       }
     } catch (err: any) {
-      this.gitError = err.error?.error || err.message || 'Failed to load branches from Git';
+      this.gitError = errorText(err, 'Failed to load branches from Git');
       if (!this.deployDto.branch) this.deployDto.branch = this.project?.gitRevision || this.project?.defaultBranch || 'HEAD';
     } finally {
       this.gitLoading = false;
@@ -460,8 +481,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   async loadDeployments() {
     if (!this.project) return;
     try {
-      this.deployments = await firstValueFrom(this.api.getProjectDeployments(this.project.id));
-    } catch { this.deployments = []; }
+      this.allDeployments = (await firstValueFrom(this.api.getProjectDeployments(this.project.id, { includeSkipped: true }))) || [];
+    } catch { this.allDeployments = []; }
+    this.deployments = historyRows(this.allDeployments, false, deploymentNeverRan);
   }
 
   async loadFiles() {
@@ -888,6 +910,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     return deploymentNeverRan(dep) ? { label: 'Skipped', tone: 'neutral' } : deploymentStatus(dep?.status);
   }
 
+  /** History table rows: skipped pushes only with the toggle on. */
+  get historyDeployments(): any[] { return historyRows(this.allDeployments, this.showSkipped, deploymentNeverRan); }
+
+  /** How many history rows are pushes that started nothing. */
+  get skippedCount(): number { return this.allDeployments.filter((d) => deploymentNeverRan(d)).length; }
+
   /** A record that never ran has no image to roll back to or restart. */
   depNeverRan(dep: any): boolean {
     return deploymentNeverRan(dep);
@@ -904,6 +932,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     const env = this.project?.environments?.find((e: any) => e.id === this.deployDto.environmentId);
     this.deployDto.gitPath = env?.deployFolder || '';
     this.deployCheckErrors = [];
+    this.deployFitWarning = '';
     if (check) void this.checkDeploy();
   }
 
@@ -917,9 +946,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         environmentId: this.deployDto.environmentId, gitPath: this.deployDto.gitPath.trim() || undefined,
       }));
       this.deployCheckErrors = deployCheckErrors(result);
+      this.deployFitWarning = fitWarning(result) || '';
       return this.deployCheckErrors.length === 0;
     } catch {
       this.deployCheckErrors = [];
+      this.deployFitWarning = '';
       return true; // POST /deploy checks again
     }
   }

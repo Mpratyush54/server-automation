@@ -140,8 +140,12 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/guides/authentication
 - https://cairnpaas.dev/docs/guides/builds.md
   html: https://cairnpaas.dev/docs/guides/builds
+- https://cairnpaas.dev/docs/guides/capacity.md
+  html: https://cairnpaas.dev/docs/guides/capacity
 - https://cairnpaas.dev/docs/guides/databases.md
   html: https://cairnpaas.dev/docs/guides/databases
+- https://cairnpaas.dev/docs/guides/domains-and-dns.md
+  html: https://cairnpaas.dev/docs/guides/domains-and-dns
 - https://cairnpaas.dev/docs/guides/environment-secrets.md
   html: https://cairnpaas.dev/docs/guides/environment-secrets
 - https://cairnpaas.dev/docs/guides/frontend-rum.md
@@ -156,6 +160,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/guides/host-hardening
 - https://cairnpaas.dev/docs/guides/mfa.md
   html: https://cairnpaas.dev/docs/guides/mfa
+- https://cairnpaas.dev/docs/guides/migrate-to-managed-secrets.md
+  html: https://cairnpaas.dev/docs/guides/migrate-to-managed-secrets
 - https://cairnpaas.dev/docs/guides/monitoring.md
   html: https://cairnpaas.dev/docs/guides/monitoring
 - https://cairnpaas.dev/docs/guides/namespace-isolation.md
@@ -196,6 +202,8 @@ sitemap.xml: https://cairnpaas.dev/sitemap.xml
   html: https://cairnpaas.dev/docs/operations/database-monitoring
 - https://cairnpaas.dev/docs/operations/e2e-ci.md
   html: https://cairnpaas.dev/docs/operations/e2e-ci
+- https://cairnpaas.dev/docs/operations/email.md
+  html: https://cairnpaas.dev/docs/operations/email
 - https://cairnpaas.dev/docs/operations/ha.md
   html: https://cairnpaas.dev/docs/operations/ha
 - https://cairnpaas.dev/docs/operations/image-signing.md

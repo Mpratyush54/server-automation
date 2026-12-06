@@ -210,6 +210,8 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
     { apiGroups: ['apps'], resources: ['deployments', 'replicasets'], verbs: ['list'] },
     { apiGroups: ['networking.k8s.io'], resources: ['ingresses'], verbs: ['list'] },
     { apiGroups: ['cert-manager.io'], resources: ['certificates'], verbs: ['list'] },
+    // Certificate status per host: ACME challenges and their reason (read-only).
+    { apiGroups: ['acme.cert-manager.io'], resources: ['challenges'], verbs: ['list'] },
     // Environment variable status: ConfigMap existence and key names (Secrets stay unreadable).
     { apiGroups: [''], resources: ['configmaps'], verbs: ['get'] },
     { apiGroups: ['autoscaling'], resources: ['horizontalpodautoscalers'], verbs: ['get', 'list', 'create', 'update', 'delete'] },
@@ -225,7 +227,7 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
     { apiGroups: [''], resources: ['secrets'], resourceNames: ['source-registry'], verbs: ['get', 'update'] },
     { apiGroups: [''], resources: ['secrets'], verbs: ['create'] },
     // Environment secrets (lib/env-secrets.ts): two named Secrets and the default ServiceAccount.
-    { apiGroups: [''], resources: ['secrets'], resourceNames: ['cairn-sdk', 'cairn-registry'], verbs: ['get', 'update', 'delete'] },
+    { apiGroups: [''], resources: ['secrets'], resourceNames: ['cairn-sdk', 'cairn-registry', 'cairn-env'], verbs: ['get', 'update', 'delete'] },
     // Registry aliases: unnamed update/delete, admitted only for the API's labeled copies.
     { apiGroups: [''], resources: ['secrets'], verbs: ['update', 'delete'] },
     { apiGroups: [''], resources: ['serviceaccounts'], resourceNames: ['default'], verbs: ['get', 'update'] },
@@ -235,7 +237,7 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
   const secretReads = baseline.rules.filter((r: any) => r.resources.includes('secrets') && r.verbs.includes('get'));
   expect(secretReads).toEqual([
     { apiGroups: [''], resources: ['secrets'], resourceNames: ['source-registry'], verbs: ['get', 'update'] },
-    { apiGroups: [''], resources: ['secrets'], resourceNames: ['cairn-sdk', 'cairn-registry'], verbs: ['get', 'update', 'delete'] },
+    { apiGroups: [''], resources: ['secrets'], resourceNames: ['cairn-sdk', 'cairn-registry', 'cairn-env'], verbs: ['get', 'update', 'delete'] },
   ]);
   expect(baseline.rules.filter((r: any) => r.resources.includes('secrets')).flatMap((r: any) => r.verbs)).not.toContain('list');
   const api = docs.find(d => d.kind === 'ClusterRole' && d.metadata.name === 'platform-api');

@@ -34,8 +34,27 @@ var hardenCmd = &cobra.Command{
 			fmt.Println("Host hardening skipped (PLATFORM_HARDEN=false or SKIP_HARDENING=true)")
 			return nil
 		}
-		return runHardening()
+		if err := runHardening(); err != nil {
+			return err
+		}
+		_, rebootErr := os.Stat("/var/run/reboot-required")
+		fmt.Println(hardeningSummary(state.IsDone("harden-ssh"), rebootErr == nil))
+		return nil
 	},
+}
+
+// hardeningSummary is the one line `platformctl harden` prints on success.
+func hardeningSummary(sshKeyOnly, rebootRequired bool) string {
+	line := "Host hardening applied: firewall, fail2ban and automatic security updates are on; "
+	if sshKeyOnly {
+		line += "SSH accepts keys only."
+	} else {
+		line += "SSH password login is kept."
+	}
+	if rebootRequired {
+		line += " Reboot to finish installing security updates."
+	}
+	return line
 }
 
 func init() {

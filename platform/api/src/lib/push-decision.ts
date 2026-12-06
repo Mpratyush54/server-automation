@@ -67,6 +67,35 @@ export function deploymentNeverRan(dep: Pick<Deployment, 'status' | 'environment
   return dep.status === DeploymentStatus.PENDING && !dep.environmentId && !dep.metadata;
 }
 
+/**
+ * Deploy history without the rows that never ran (skipped pushes and pull requests that got no
+ * preview), unless `includeSkipped`. Those rows are kept, so nothing is migrated: the portal shows
+ * them behind "Show skipped pushes" and the audit log still has every ignored push.
+ */
+export function visibleDeployments<T extends Pick<Deployment, 'status' | 'environmentId' | 'metadata' | 'deployedAt'>>(rows: T[], includeSkipped = false): T[] {
+  return includeSkipped ? rows : rows.filter((d) => !deploymentNeverRan(d));
+}
+
+/** Who started a deploy through the API, stored on the row (`metadata.trigger`) for the history. */
+export type DeployTrigger = 'portal' | 'ci' | 'assistant';
+
+/**
+ * `actingAgent` is the agent behind an approved typed action (lib/agent-act-as.ts): the route then
+ * runs as the approving person, so the request itself carries no agent token.
+ */
+export function deployTrigger(
+  req: { humanJwt?: boolean; sdkToken?: boolean; agentToken?: { kind?: string; name?: string } },
+  body?: { source?: unknown },
+  actingAgent?: { kind?: string; name?: string } | null,
+): { trigger: DeployTrigger; via?: string } {
+  const agent = req.agentToken || actingAgent || null;
+  if (agent?.kind === 'mcp_grant') return { trigger: 'assistant', via: agent.name };
+  if (agent) return { trigger: 'ci', via: agent.name };
+  if (req.sdkToken) return { trigger: 'ci', via: 'SDK token' };
+  if (body?.source === 'ci') return { trigger: 'ci' };
+  return { trigger: 'portal' };
+}
+
 /** Leftover webhook rows older than this are marked skipped by the recovery job. */
 export const STALE_WEBHOOK_DEPLOYMENT_MS = 10 * 60 * 1000;
 

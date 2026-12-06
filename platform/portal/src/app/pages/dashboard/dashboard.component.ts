@@ -6,10 +6,15 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from '../alerting/alerting-api.service';
 import { averageDeployTime } from './dashboard-stats';
+import { CapacityBarComponent } from '../../shared/capacity/capacity-bar.component';
+import { capacityAttention } from '../../shared/capacity/capacity-view';
 import {
-  ActivityItem, AppRow, AttentionItem, ChecklistItem,
-  buildActivity, buildApps, buildAttention, buildChecklist, timeAgo,
+  ActivityItem, AppRow, AttentionItem, ChecklistItem, EnvHealth,
+  applyLiveHealth, buildActivity, buildApps, buildAttention, buildChecklist, failedEnvironments, healthKey, timeAgo,
 } from './dashboard-model';
+
+/** At most this many failed environments are checked for current health per refresh. */
+const MAX_HEALTH_CHECKS = 10;
 
 const CHECKLIST_HIDDEN_KEY = 'platform.dashboard.setupHidden';
 const AGENT_CARD_HIDDEN_KEY = 'platform.dashboard.agentCardHidden';
@@ -22,7 +27,7 @@ const AGENT_CARD_HIDDEN_KEY = 'platform.dashboard.agentCardHidden';
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, CapacityBarComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css',
 })
@@ -50,6 +55,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   nodes: { name: string; status: string; role?: string }[] = [];
   backup: { success: boolean; finishedAt: string } | null = null;
   backupKnown = false;
+  /** GET /cluster/capacity: CPU/memory reserved on the servers (summary for most roles). */
+  capacity: any = null;
 
   readonly timeAgo = timeAgo;
   private timer?: ReturnType<typeof setInterval>;
@@ -84,7 +91,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   async load() {
     const settle = <T>(p: Promise<T>) => p.then((v) => v, () => null);
     const platform = this.canSeePlatform;
-    const [projects, incidents, status, version, nodes, backups, me, users, mine] = await Promise.all([
+    const [projects, incidents, status, version, nodes, backups, me, users, mine, capacity] = await Promise.all([
       settle(firstValueFrom(this.api.getProjects())),
       settle(firstValueFrom(this.alerting.allIncidents('open'))),
       settle(firstValueFrom(this.api.getBootstrapStatus())),
@@ -94,7 +101,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
       settle(firstValueFrom(this.api.getMe())),
       this.auth.canManageUsers() ? settle(firstValueFrom(this.api.getUsers())) : Promise.resolve(null),
       settle(firstValueFrom(this.api.getMyAgentTokens())),
+      settle(firstValueFrom(this.api.getClusterCapacity())),
     ]) as any[];
+    this.capacity = capacity && capacity.percent ? capacity : null;
     this.myAgentTokens = Array.isArray(mine?.tokens)
       ? mine.tokens.filter((t: any) => t.isActive !== false && !t.revokedAt).length
       : null;
@@ -114,7 +123,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.backupKnown = !!backupItems;
     this.backup = backupItems?.find((b: any) => b.operation === 'backup')?.status ?? null;
 
-    this.apps = buildApps(this.projects);
+    // A failed deploy only needs attention while the environment is still unhealthy.
+    const apps = buildApps(this.projects);
+    this.apps = applyLiveHealth(apps, await this.liveHealth(apps));
     const deployments = this.projects.flatMap((p) => p.deployments || []);
     this.avgDeployTime = averageDeployTime(deployments);
     this.activity = buildActivity(this.projects, openIncidents);
@@ -129,6 +140,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
       nodes: this.nodes,
       update: update && update.url ? update : null,
     });
+    const full = capacityAttention(this.capacity);
+    if (full) this.attention.push(full);
     this.checklist = buildChecklist({
       projects: this.projects,
       mfaEnabled: typeof me?.mfaEnabled === 'boolean' ? me.mfaEnabled : undefined,
@@ -137,6 +150,22 @@ export class DashboardComponent implements OnInit, OnDestroy {
       agentTokens: this.myAgentTokens,
     });
     this.loaded = true;
+  }
+
+  /**
+   * Current Argo CD health of the environments whose latest deploy failed
+   * (`GET /projects/:id/argocd-status?env=`). Failures are left out (the warning stays).
+   */
+  private async liveHealth(apps: AppRow[]): Promise<Record<string, EnvHealth | null>> {
+    const out: Record<string, EnvHealth | null> = {};
+    await Promise.all(failedEnvironments(apps).slice(0, MAX_HEALTH_CHECKS).map(async ({ projectId, env }) => {
+      try {
+        out[healthKey(projectId, env)] = await firstValueFrom(this.api.getArgoCDStatus(projectId, env));
+      } catch {
+        out[healthKey(projectId, env)] = null;
+      }
+    }));
+    return out;
   }
 
   get showAgentCard(): boolean {

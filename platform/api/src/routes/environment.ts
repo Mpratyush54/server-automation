@@ -22,6 +22,7 @@ import {
 } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
 import { affectsTelemetryOrigins, requestTelemetryOriginsSync } from '../lib/telemetry-origins';
+import { requestEnvSecretSync } from '../lib/env-secrets';
 import {
   buildEnvironmentRows, deleteEnvironmentVariable, setEnvironmentVariable, findVariable,
   isValidEnvKey, EnvVarError, ScopeFilter, EnvVarType,
@@ -192,6 +193,7 @@ router.put('/projects/:projectId/environment/:key', expressAuthenticate, async (
     });
 
     if (affectsTelemetryOrigins(key)) requestTelemetryOriginsSync();
+    requestEnvSecretSync(projectId); // cairn-env
     const action = secret ? (result.status === 'created' ? 'secrets.create' : 'secrets.update') : 'config.update';
     await logAudit({
       userId: authReq.user.id,
@@ -232,6 +234,7 @@ router.delete('/projects/:projectId/environment/:key', expressAuthenticate, asyn
     const result = await deleteEnvironmentVariable(ds, { projectId, environmentId: env.value, key, type });
     if (!result.deleted) return res.status(404).json({ error: 'Variable not found' });
     if (affectsTelemetryOrigins(key)) requestTelemetryOriginsSync();
+    requestEnvSecretSync(projectId); // cairn-env
 
     await logAudit({
       userId: authReq.user.id,

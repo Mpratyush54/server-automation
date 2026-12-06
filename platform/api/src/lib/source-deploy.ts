@@ -4,6 +4,21 @@ import { pullCredential } from './registry-token';
 import { releaseEnv } from './release-version';
 import { ContainerResources, SOURCE_DEFAULT_RESOURCES, containerResourcesBlock } from './app-resources';
 import { storedEnvironmentResources } from './app-resources-store';
+import { ENV_CHECKSUM_ANNOTATION, ENV_SECRET_NAME, SDK_SECRET_NAME, readEnvSecretState } from './env-secrets';
+
+/**
+ * envFrom of every Cairn-generated container: cairn-env (the environment's Cairn variables) first,
+ * then cairn-sdk, so the PLATFORM_* keys win a name clash. Explicit `env` entries win over both.
+ * Both optional, so a namespace written before they existed still starts.
+ */
+export function generatedEnvFrom() {
+  return [{ secretRef: { name: ENV_SECRET_NAME, optional: true } }, { secretRef: { name: SDK_SECRET_NAME, optional: true } }];
+}
+
+/** Pod-template annotations of a Cairn-generated workload: the cairn-env checksum it starts with. */
+export function generatedTemplateAnnotations(envChecksum: string): Record<string, string> {
+  return { [ENV_CHECKSUM_ANNOTATION]: envChecksum };
+}
 
 function clients() {
   const kc = new k8s.KubeConfig(); loadKubeConfig(kc);
@@ -16,17 +31,17 @@ const body = (r: any) => r.body || r;
  * generic release injection would roll the Deployment a second time and needs workload rights
  * (StatefulSets) the API does not have in project namespaces.
  */
-export function sourceWorkload(namespace: string, name: string, image: string, projectId: string, environmentName: string, release?: string, resources: ContainerResources | null = null) {
+export function sourceWorkload(namespace: string, name: string, image: string, projectId: string, environmentName: string, release?: string, resources: ContainerResources | null = null, envChecksum = '') {
   const labels = { app: name, 'platform.io/project': projectId, 'platform.io/env': environmentName };
   return { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name, namespace, labels }, spec: {
-    replicas: 1, selector: { matchLabels: { app: name } }, template: { metadata: { labels }, spec: {
+    replicas: 1, selector: { matchLabels: { app: name } }, template: { metadata: { labels, annotations: generatedTemplateAnnotations(envChecksum) }, spec: {
       automountServiceAccountToken: false, imagePullSecrets: [{ name: 'source-registry' }],
       securityContext: { runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
       // Always: the kubelet re-authorizes every pull with this namespace's credential, so an image
       // another project already cached on the node cannot be started by digest without access.
-      // cairn-sdk (lib/env-secrets.ts): PLATFORM_URL + the environment's SDK token; optional so a
-      // namespace written before it existed still starts.
-      containers: [{ name: 'app', image, imagePullPolicy: 'Always', ports: [{ containerPort: 8080 }], envFrom: [{ secretRef: { name: 'cairn-sdk', optional: true } }], env: [{ name: 'PORT', value: '8080' }, ...(release ? releaseEnv(release) : [])],
+      // cairn-env + cairn-sdk (lib/env-secrets.ts, generatedEnvFrom): the variables, then PLATFORM_URL
+      // and the environment's SDK token. A cairn-env change rolls the pod (checksum annotation).
+      containers: [{ name: 'app', image, imagePullPolicy: 'Always', ports: [{ containerPort: 8080 }], envFrom: generatedEnvFrom(), env: [{ name: 'PORT', value: '8080' }, ...(release ? releaseEnv(release) : [])],
         readinessProbe: { tcpSocket: { port: 8080 }, initialDelaySeconds: 3, periodSeconds: 5 },
         // Configuration > Environments > Container resources (lib/app-resources.ts), else built-in values.
         resources: containerResourcesBlock(resources || SOURCE_DEFAULT_RESOURCES),
@@ -65,7 +80,9 @@ export async function applySourceWorkload(namespace: string, name: string, image
   const { apps, core } = clients();
   await applySourcePullSecret(namespace, projectId);
   const stored = resources === undefined ? await storedEnvironmentResources(projectId, environmentName) : resources;
-  const desired: any = sourceWorkload(namespace, name, image, projectId, environmentName, release, stored);
+  // The deploy wrote cairn-env just before (ensureEnvironmentSecrets); start with its checksum.
+  const envState = await readEnvSecretState(namespace, core as any);
+  const desired: any = sourceWorkload(namespace, name, image, projectId, environmentName, release, stored, envState.checksum);
   try {
     const current = body(await apps.readNamespacedDeployment({ namespace, name }));
     if (current.metadata?.labels?.['platform.io/project'] !== projectId) throw new Error('Source deployment name is already in use');
