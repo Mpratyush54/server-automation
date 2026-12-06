@@ -16,6 +16,10 @@ jest.mock('../../../src/lib/privacy-consent', () => ({
   resolveConsent: jest.fn(),
   upsertConsent: jest.fn(),
 }));
+jest.mock('../../../src/lib/browser-sdk-status', () => ({
+  ...jest.requireActual('../../../src/lib/browser-sdk-status'),
+  recordReplayStatus: jest.fn(async () => undefined),
+}));
 jest.mock('../../../src/lib/telemetry-tokens', () => ({
   ...jest.requireActual('../../../src/lib/telemetry-tokens'),
   verifyIngestToken: jest.fn(),
@@ -50,6 +54,7 @@ import { requireProjectAccess } from '../../../src/lib/project-access';
 import { resolveConsent, upsertConsent } from '../../../src/lib/privacy-consent';
 import { verifyIngestToken, originAllowed } from '../../../src/lib/telemetry-tokens';
 import { logAudit } from '../../../src/middleware/auth';
+import { recordReplayStatus } from '../../../src/lib/browser-sdk-status';
 import { setReplayStoreForTests } from '../../../src/lib/replay-store';
 import { MemoryReplayStore } from '../../helpers/memory-replay-store';
 
@@ -242,6 +247,15 @@ describe('SDK consent endpoints', () => {
     expect(put.status).toBe(200);
     expect((upsertConsent as jest.Mock).mock.calls[0][1]).toMatchObject({ projectId: P, replayAllowed: true, source: 'sdk' });
     expect((await request(app).put('/sdk/replay/consent').set('Authorization', 'Bearer sdk_live_browser').send({ subjectId: 'x' })).status).toBe(400);
+  });
+
+  it('POST /sdk/replay/status records the sample rates for the token project (portal: "Recording N%")', async () => {
+    const r = await request(app).post('/sdk/replay/status').set('Authorization', 'Bearer sdk_live_browser')
+      .send({ projectId: OTHER, replay: { sampleRate: 0.1, onErrorSampleRate: 1 } });
+    expect(r.status).toBe(202);
+    expect((recordReplayStatus as jest.Mock).mock.calls[0].slice(1)).toEqual([P, { sampleRate: 0.1, onErrorSampleRate: 1 }]);
+    expect((await request(app).post('/sdk/replay/status').set('Authorization', 'Bearer sdk_live_browser').send({ replay: { sampleRate: 5 } })).status).toBe(400);
+    expect((await request(app).post('/sdk/replay/status').send({ replay: { sampleRate: 1 } })).status).toBe(401);
   });
 });
 

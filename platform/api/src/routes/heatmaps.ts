@@ -6,8 +6,9 @@ import { requireProjectAccess } from '../lib/project-access';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { createLimiterStore } from '../lib/rate-limit-store';
 import { looksLikeIngestToken, originAllowed, verifyIngestToken } from '../lib/telemetry-tokens';
-import { resolveConsent } from '../lib/privacy-consent';
+import { getProjectConsentDefaults, resolveConsent } from '../lib/privacy-consent';
 import { bufferHeatmapAggregates } from '../lib/heatmap-buffer';
+import { diagnoseHeatmaps, getBrowserSdkStatus, parseHeatmapStatus, recordHeatmapStatus } from '../lib/browser-sdk-status';
 import {
   MAX_BATCH_BYTES,
   aggregateHeatmapEvents,
@@ -26,6 +27,8 @@ import {
  *   POST /api/sdk/heatmap/events  — browser ingest (write-only, project-scoped by the credential)
  *   GET  /api/projects/:projectId/heatmaps?page=&from=&to=&viewport=&type=click|scroll
  *   GET  /api/projects/:projectId/heatmaps/pages?from=&to=&viewport=
+ *   POST /api/sdk/heatmap/status            — browser SDK status ping (configured, consent state)
+ *   GET  /api/projects/:projectId/browser-sdk/status — what the SDKs report + empty-panel diagnosis
  */
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,6 +114,54 @@ router.post('/sdk/heatmap/events', ipLimiter, allowBrowserSdkToken, heatmapAuth,
     console.warn(`[heatmaps] ingest failed: ${err?.message || err}`);
     res.setHeader('Retry-After', '30');
     return res.status(503).json({ error: 'Heatmap ingest temporarily unavailable' });
+  }
+});
+
+/**
+ * Browser SDK status ping (once per browser session): heatmaps are configured and whether the
+ * visitor's consent is granted or still pending. Write-only, no visitor data; feeds the
+ * diagnosis behind an empty Heatmaps panel (GET /projects/:id/browser-sdk/status).
+ */
+router.post('/sdk/heatmap/status', ipLimiter, allowBrowserSdkToken, heatmapAuth, projectLimiter, async (req, res) => {
+  const projectId = (req as AuthenticatedRequest).projectId;
+  if (!projectId) return res.status(401).json({ error: 'Unauthorized' });
+  const consent = parseHeatmapStatus(req.body);
+  if (!consent) return res.status(400).json({ error: 'expected { heatmaps: { enabled: true, consent: granted|pending|denied } }' });
+  try {
+    await recordHeatmapStatus(await getDb(), projectId, consent);
+    return res.status(202).json({ ok: true });
+  } catch (err: any) {
+    console.warn(`[heatmaps] status report failed: ${err?.message || err}`);
+    return res.status(503).json({ error: 'Status report temporarily unavailable' });
+  }
+});
+
+/**
+ * What the browser SDKs last reported (heatmaps on, consent, replay sample rates) and why the
+ * Heatmaps panel would be empty: `heatmaps.diagnosis` (see lib/browser-sdk-status.ts).
+ */
+router.get('/projects/:projectId/browser-sdk/status', expressAuthenticate, async (req, res) => {
+  const projectId = req.params.projectId;
+  if (!uuid.test(projectId)) return res.status(400).json({ error: 'Invalid project id' });
+  try {
+    const access = await requireProjectAccess(req as AuthenticatedRequest, projectId, ProjectAccessRole.VIEWER);
+    if (access.ok === false) return res.status(access.status).json({ error: access.error });
+    const db = await getDb();
+    const [status, defaults] = await Promise.all([getBrowserSdkStatus(db, projectId), getProjectConsentDefaults(db, projectId)]);
+    return res.json({
+      heatmaps: {
+        diagnosis: diagnoseHeatmaps(status, { analyticsDefault: defaults.analytics }),
+        reportedAt: status?.heatmapsReportedAt ?? null,
+        consentGrantedAt: status?.heatmapsGrantedAt ?? null,
+        consentPendingAt: status?.heatmapsPendingAt ?? null,
+      },
+      replay: status?.replayReportedAt
+        ? { sampleRate: status.replaySampleRate, onErrorSampleRate: status.replayOnErrorRate, reportedAt: status.replayReportedAt }
+        : null,
+      privacy: { analyticsDefault: defaults.analytics, replayDefault: defaults.replay },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Status lookup failed' });
   }
 });
 
