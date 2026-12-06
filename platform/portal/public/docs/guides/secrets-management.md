@@ -33,6 +33,45 @@ const stripeKey = platform.config('STRIPE_API_KEY');
 
 The SDK loads all variables at startup and refreshes them every 30 seconds, so a changed value reaches the app without a restart. The app gets the global variables plus the ones for its own environment.
 
+## Which value your app gets
+
+Cairn variables reach your app only through the SDK: `platform.config('KEY')`. Cairn does not put them in the container's environment. So `process.env.KEY` (Node) or `os.environ['KEY']` (Python) does not read Cairn. It reads whatever the container sets:
+
+- an `env` entry in your Deployment or StatefulSet, with a `value` or a `valueFrom`
+- a Secret or ConfigMap loaded with `envFrom`
+- an `ENV` line in your image's Dockerfile
+
+If your manifest sets `EMAIL_PROVIDER=brevo` and Cairn has `EMAIL_PROVIDER=ses`, then `platform.config('EMAIL_PROVIDER')` returns `ses` and `process.env.EMAIL_PROVIDER` returns `brevo`.
+
+Inside the container, Kubernetes picks the value like this: an `env` entry wins over `envFrom`. Among `envFrom` sources, the last one that has the key wins.
+
+### See it in the portal
+
+Pick an environment in **Variables**. Cairn checks the running Deployments and StatefulSets of that environment. A variable the container also sets, with another value, gets an **Overridden** badge. Under it you see which workload sets it, how (`env` or `envFrom`), and how to fix it.
+
+- For a plain variable, you see the value the container uses when it comes from a literal `env` value or a ConfigMap. You need permission to read plain values (developer or higher).
+- For a secret, you only see whether the container's value is different. The value is never shown.
+- Cairn does not read your own Secrets. When a workload loads one with `envFrom`, the list says so once: Cairn can't tell which names it sets.
+- `ENV` lines baked into the image are not checked.
+
+The **Shared** and **All** views don't run the check. Pick an environment.
+
+### Fix it
+
+Keep each setting in one place:
+
+- Remove the name from the Deployment's `env`, or from the Secret or ConfigMap it loads, and read it with `platform.config('KEY')`.
+- Or keep it in the manifest and delete it from Cairn.
+- Or give one of them another name.
+
+The Node SDK logs one warning at startup that lists the Cairn variables the process environment sets with another value (names only):
+
+```text
+[platform] This Cairn variable is also set in the process environment with a different value: EMAIL_PROVIDER. ...
+```
+
+The SDK does not change which value wins: `platform.config()` always returns Cairn's value.
+
 ## See, change or undo a secret
 
 - **See a value:** choose **Reveal** on the row. You are asked for a fresh two-factor code. See [Two-factor sign-in](mfa.md).
