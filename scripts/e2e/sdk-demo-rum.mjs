@@ -57,13 +57,33 @@ if (!t.faroEndpoint || !t.browserToken) {
 }
 
 // One browser token per project: drop earlier ones of this name before minting.
-const tokens = await admin(`/projects/${projectId}/tokens`);
-if (tokens.status !== 200 || !Array.isArray(tokens.json)) fail(`listing SDK tokens -> HTTP ${tokens.status}`);
-for (const old of tokens.json.filter((x) => x.name === BROWSER_TOKEN_NAME)) {
-  const del = await admin(`/projects/${projectId}/tokens/${old.id}`, { method: 'DELETE' });
-  if (del.status >= 300 && del.status !== 404) fail(`revoking old browser token -> HTTP ${del.status}`);
+// The POST is not retried by request() (it is not idempotent), but applying the demo
+// manifests just before this script adds Ingresses and cert-manager solver Ingresses,
+// and every ingress-nginx reload closes idle keep-alive connections: a POST on such a
+// reused socket fails with "other side closed" before it reaches the API (v2.0.8 e2e
+// run 47548906212). Retry the revoke-and-mint pair on a dropped connection; revoking
+// first keeps it idempotent even if a dropped mint did reach the API.
+const dropped = (e) => ['UND_ERR_SOCKET', 'ECONNRESET', 'UND_ERR_CLOSED'].includes(e?.cause?.code || e?.code);
+async function mintBrowserToken() {
+  const tokens = await admin(`/projects/${projectId}/tokens`);
+  if (tokens.status !== 200 || !Array.isArray(tokens.json)) fail(`listing SDK tokens -> HTTP ${tokens.status}`);
+  for (const old of tokens.json.filter((x) => x.name === BROWSER_TOKEN_NAME)) {
+    const del = await admin(`/projects/${projectId}/tokens/${old.id}`, { method: 'DELETE' });
+    if (del.status >= 300 && del.status !== 404) fail(`revoking old browser token -> HTTP ${del.status}`);
+  }
+  return admin(`/projects/${projectId}/tokens`, { method: 'POST', body: { name: BROWSER_TOKEN_NAME, kind: 'browser' } });
 }
-const minted = await admin(`/projects/${projectId}/tokens`, { method: 'POST', body: { name: BROWSER_TOKEN_NAME, kind: 'browser' } });
+let minted;
+for (let attempt = 1; ; attempt++) {
+  try {
+    minted = await mintBrowserToken();
+    break;
+  } catch (e) {
+    if (!dropped(e) || attempt >= 4) fail(`minting browser token: ${e?.message || e} (${e?.cause?.code || 'no code'}) after ${attempt} attempt(s)`);
+    console.error(`     connection dropped while minting the browser token (${e?.cause?.code}); retrying (${attempt}/3)`);
+    await new Promise((r) => setTimeout(r, 2000 * attempt));
+  }
+}
 const browserSdkToken = minted.json?.token;
 if (minted.status !== 201 || !browserSdkToken) fail(`minting browser token -> HTTP ${minted.status}`);
 

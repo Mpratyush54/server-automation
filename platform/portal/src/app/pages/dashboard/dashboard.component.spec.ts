@@ -17,7 +17,7 @@ describe('DashboardComponent', () => {
 
   beforeEach(async () => {
     role = { devops: true, admin: false, users: false };
-    api = jasmine.createSpyObj('ApiService', ['getProjects', 'getBootstrapStatus', 'getPlatformVersion', 'getNodes', 'getBackupStatus', 'getMe', 'getUsers', 'getMyAgentTokens', 'getClusterCapacity']);
+    api = jasmine.createSpyObj('ApiService', ['getProjects', 'getBootstrapStatus', 'getPlatformVersion', 'getNodes', 'getBackupStatus', 'getMe', 'getUsers', 'getMyAgentTokens', 'getClusterCapacity', 'getArgoCDStatus']);
     alerting = jasmine.createSpyObj('AlertingApiService', ['allIncidents']);
     await TestBed.configureTestingModule({
       imports: [DashboardComponent],
@@ -47,6 +47,7 @@ describe('DashboardComponent', () => {
     api.getUsers.and.returnValue(of([]));
     api.getMyAgentTokens.and.returnValue(of({ tokens: [] }));
     api.getClusterCapacity.and.returnValue(of({ detail: false, level: 'ok', percent: { cpu: 20, memory: 30, cpuLimits: 50, memoryLimits: 40 }, nodes: 1, pendingCount: 0 }));
+    api.getArgoCDStatus.and.returnValue(of({ connected: true, healthStatus: 'Degraded', syncStatus: 'Synced' }));
     alerting.allIncidents.and.returnValue(of([]));
     try { localStorage.removeItem('platform.dashboard.agentCardHidden'); } catch { /* storage unavailable */ }
   });
@@ -102,6 +103,18 @@ describe('DashboardComponent', () => {
     expect(items.length).toBe(2);
     expect(items[0]).toContain('billing: the last production deployment failed');
     expect(items[1]).toContain('Slow checkout');
+    f.destroy();
+  });
+
+  it('drops a stale failed-deploy warning when the environment is healthy now', async () => {
+    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'billing', environments: [{ id: 'e1', name: 'development' }],
+      deployments: [{ id: 'd1', status: 'failed', environmentId: 'e1', createdAt: recent(50) }] }]));
+    api.getArgoCDStatus.and.returnValue(of({ connected: true, healthStatus: 'Healthy', syncStatus: 'Synced' }));
+    const f = await render();
+    expect(api.getArgoCDStatus).toHaveBeenCalledWith('p1', 'development');
+    expect(f.nativeElement.querySelectorAll('.db-attention li').length).toBe(0);
+    expect(f.nativeElement.textContent).not.toContain('the last development deployment failed');
+    expect(f.componentInstance.apps[0].status).toBe('The last deploy failed, but the app is healthy now');
     f.destroy();
   });
 

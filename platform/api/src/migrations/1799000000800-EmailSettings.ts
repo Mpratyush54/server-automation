@@ -4,8 +4,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * E-mail settings (docs/operations/email.md): TLS mode, reply-to and last-send status on
  * smtp_configs, and per-user notification preferences. Additive and idempotent.
  */
-export class EmailSettings1799000000745 implements MigrationInterface {
-  name = 'EmailSettings1799000000745';
+export class EmailSettings1799000000800 implements MigrationInterface {
+  name = 'EmailSettings1799000000800';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`ALTER TABLE "smtp_configs" ADD COLUMN IF NOT EXISTS "tls_mode" character varying(16)`);

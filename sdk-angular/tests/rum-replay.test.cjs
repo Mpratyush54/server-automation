@@ -159,6 +159,24 @@ test('sampled-out sessions never download the recorder', async () => {
   assert.equal(rec.state.loads, 0);
 });
 
+test('reports the sample rates once per session, also for sampled-out sessions (portal: "Recording N%")', async () => {
+  const session = memStorage();
+  const f = fakeEnv({ session });
+  await replay.startReplay({ requireConsent: true }, TELEMETRY, {}, { env: f.env, load: fakeRecorder().load });
+  const status = f.calls.filter((c) => c.url === 'https://api.example.test/api/sdk/replay/status');
+  assert.equal(status.length, 1);
+  assert.deepEqual(JSON.parse(status[0].init.body), { replay: { sampleRate: 0.1, onErrorSampleRate: 1 } }, 'defaults: 10% of sessions');
+  assert.equal(status[0].init.credentials, 'omit');
+  replay.stopReplay();
+  const g = fakeEnv({ session });
+  await replay.startReplay({ requireConsent: true }, TELEMETRY, {}, { env: g.env, load: fakeRecorder().load });
+  assert.equal(g.calls.filter((c) => c.url.endsWith('/status')).length, 0, 'same session, same rates: not sent again');
+  replay.stopReplay();
+  const h = fakeEnv();
+  await replay.startReplay({ sampleRate: 0, onErrorSampleRate: 0, reportStatus: false }, TELEMETRY, {}, { env: h.env, load: fakeRecorder().load });
+  assert.equal(h.calls.filter((c) => c.url.endsWith('/status')).length, 0, 'reportStatus: false');
+});
+
 // ------------------------------------------------------------------ consent gating
 
 test('no recording before consent when consent is required; setConsent starts it', async () => {
