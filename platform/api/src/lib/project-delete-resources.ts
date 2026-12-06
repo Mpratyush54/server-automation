@@ -589,6 +589,7 @@ export const PROJECT_DATA_TABLES = [
   'error_events', 'error_issues', 'error_sourcemaps',
   'replay_chunks', 'replay_sessions',
   'heatmap_click_cells', 'heatmap_click_targets', 'heatmap_scroll_depth', 'heatmap_pages',
+  'browser_sdk_status',
   'usage_daily_rollups', 'usage_quotas',
   'telemetry_consents', 'telemetry_privacy_settings',
   'db_connections', 'service_registrations', 'clickup_task_links', 'project_configs',

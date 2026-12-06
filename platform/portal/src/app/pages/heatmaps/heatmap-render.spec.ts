@@ -187,4 +187,41 @@ describe('HeatmapsComponent', () => {
     expect(frame.srcdoc).not.toMatch(/<script|onerror/);
     http.verify();
   });
+
+  it('explains an empty panel from what the SDK reported instead of always asking for heatmaps: true', async () => {
+    TestBed.configureTestingModule({
+      imports: [HeatmapsComponent],
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: PID }), queryParamMap: convertToParamMap({}) } } },
+      ],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(HeatmapsComponent);
+    fixture.detectChanges();
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r)); };
+    http.expectOne((r) => r.url.endsWith('/heatmaps/pages')).flush({ pages: [] });
+    await settle();
+    http.expectOne(`/api/projects/${PID}/browser-sdk/status`).flush({
+      heatmaps: { diagnosis: 'consent-missing', reportedAt: '2026-12-06T10:00:00Z', consentGrantedAt: null, consentPendingAt: '2026-12-06T10:00:00Z' },
+      replay: { sampleRate: 0.1, onErrorSampleRate: 0, reportedAt: '2026-12-06T10:00:00Z' },
+      privacy: { analyticsDefault: true, replayDefault: false },
+    });
+    await settle();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const empty = el.querySelector('[data-test="hm-empty"]')!;
+    expect(empty.getAttribute('data-hint')).toBe('consent-missing');
+    expect(empty.textContent).toContain('no visitor has given consent yet');
+    expect(empty.textContent).toContain('setConsent({ heatmaps: true })');
+    expect(empty.textContent).not.toContain('set heatmaps: true in');
+    expect(el.querySelector('[data-test="hm-sampling"]')!.textContent).toContain('Recording 10% of sessions (sampleRate 0.1)');
+
+    // Privacy setting blocks it: name the setting and link to it.
+    fixture.componentInstance.emptyHint = 'privacy-blocked';
+    fixture.detectChanges();
+    expect(empty.textContent).toContain('Allow analytics by default');
+    expect(el.querySelector('[data-test="hm-empty"] a[href*="tab=privacy"]')).not.toBeNull();
+    http.verify();
+  });
 });

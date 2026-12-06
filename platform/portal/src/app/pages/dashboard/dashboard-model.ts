@@ -14,7 +14,13 @@ export interface AttentionItem {
   external?: boolean;
 }
 
-export interface AppEnv { name: string; tone: Tone; label: string }
+export interface AppEnv {
+  name: string;
+  tone: Tone;
+  label: string;
+  /** The latest deploy failed, but the workload is healthy now (Argo CD Healthy and Synced). */
+  recovered?: boolean;
+}
 
 export interface AppRow {
   id: string;
@@ -28,6 +34,8 @@ export interface AppRow {
   envs: AppEnv[];
   /** The project is being deleted (or a delete stopped and can be retried). */
   deleting?: boolean;
+  /** The project itself reports failed/degraded (not only a failed deploy). */
+  projectFailed?: boolean;
 }
 
 export interface ActivityItem {
@@ -110,11 +118,52 @@ export function buildApps(projects: any[]): AppRow[] {
       lastBy: last ? who(last) : null,
       envs,
       ...(p.deleting ? { deleting: true } : {}),
+      ...(projectFailed ? { projectFailed: true } : {}),
     };
-  }).sort((a, b) => rank(a.tone) - rank(b.tone) || a.name.localeCompare(b.name));
+  }).sort(byTone);
 }
 
 function rank(t: Tone): number { return t === 'down' ? 0 : t === 'warn' ? 1 : t === 'ok' ? 2 : 3; }
+const byTone = (a: AppRow, b: AppRow) => rank(a.tone) - rank(b.tone) || a.name.localeCompare(b.name);
+
+/** Current workload state of one environment (`GET /projects/:id/argocd-status?env=`). */
+export interface EnvHealth { connected?: boolean; healthStatus?: string; syncStatus?: string }
+
+export const healthKey = (projectId: string, env: string) => `${projectId}:${env}`;
+
+/** Environments whose latest deploy failed: worth asking whether the workload is healthy now. */
+export function failedEnvironments(apps: AppRow[]): Array<{ projectId: string; env: string }> {
+  return apps.flatMap((a) => (a.deleting ? [] : a.envs.filter((e) => e.tone === 'down').map((e) => ({ projectId: a.id, env: e.name }))));
+}
+
+/** Healthy now: Argo CD reports the app Healthy (pods Ready) and Synced to the wanted revision. */
+export function isHealthyNow(h: EnvHealth | null | undefined): boolean {
+  return !!h && h.connected !== false && h.healthStatus === 'Healthy' && h.syncStatus === 'Synced';
+}
+
+export const RECOVERED_STATUS = 'The last deploy failed, but the app is healthy now';
+
+/**
+ * A failed deploy stops being a problem once the environment is healthy again (fixed by hand,
+ * Argo CD self-heal or a later sync), even before the next Cairn deploy. Such environments
+ * turn ok ("Healthy now"); an app whose only problem was those deploys reads "The last deploy
+ * failed, but the app is healthy now" and no longer shows in "Needs attention".
+ */
+export function applyLiveHealth(apps: AppRow[], health: Record<string, EnvHealth | null | undefined>): AppRow[] {
+  return apps.map((a): AppRow => {
+    let changed = false;
+    const envs = a.envs.map((e) => {
+      if (e.tone !== 'down' || !isHealthyNow(health[healthKey(a.id, e.name)])) return e;
+      changed = true;
+      return { ...e, tone: 'ok' as Tone, label: 'Healthy now', recovered: true };
+    });
+    if (!changed) return a;
+    const row: AppRow = { ...a, envs };
+    if (a.deleting || a.projectFailed || envs.some((e) => e.tone === 'down')) return row;
+    if (envs.some((e) => e.tone === 'warn')) return { ...row, tone: 'warn', status: 'Deploying' };
+    return { ...row, tone: 'ok', status: RECOVERED_STATUS };
+  }).sort(byTone);
+}
 
 export interface AttentionInput {
   apps: AppRow[];
