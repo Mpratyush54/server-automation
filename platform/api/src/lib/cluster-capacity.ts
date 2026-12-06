@@ -1,5 +1,4 @@
-import * as k8s from '@kubernetes/client-node';
-import { loadKubeConfig } from './kube-config';
+import type * as k8s from '@kubernetes/client-node';
 import { quantity } from './autoscaling';
 import { formatCpu, formatMemory } from './app-resources';
 
@@ -290,14 +289,18 @@ export function capacityDetail(c: ClusterCapacity) {
 
 const items = (r: any) => (r?.body || r)?.items || [];
 
-export function capacityClient() {
-  const kc = new k8s.KubeConfig();
+/** Loaded on first use: the client library is ESM, and route modules importing this stay light. */
+export async function capacityClient(): Promise<Pick<k8s.CoreV1Api, 'listNode' | 'listPodForAllNamespaces'>> {
+  const lib = await import('@kubernetes/client-node');
+  const { loadKubeConfig } = await import('./kube-config');
+  const kc = new lib.KubeConfig();
   loadKubeConfig(kc);
-  return kc.makeApiClient(k8s.CoreV1Api);
+  return kc.makeApiClient(lib.CoreV1Api);
 }
 
 /** Lists nodes and pods (all namespaces) and computes the capacity. Throws when the API is unreachable. */
-export async function readClusterCapacity(core: Pick<k8s.CoreV1Api, 'listNode' | 'listPodForAllNamespaces'> = capacityClient()): Promise<ClusterCapacity> {
+export async function readClusterCapacity(client?: Pick<k8s.CoreV1Api, 'listNode' | 'listPodForAllNamespaces'>): Promise<ClusterCapacity> {
+  const core = client || await capacityClient();
   const [nodes, pods] = await Promise.all([
     core.listNode().then(items),
     // Running and pending pods only: completed Jobs do not hold requests.

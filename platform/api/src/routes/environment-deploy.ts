@@ -9,7 +9,6 @@ import { DeployFolderError, deployFolderProblem, normalizeDeployFolder } from '.
 import { environmentHost, findHostConflicts, hostConflictMessage } from '../lib/host-conflicts';
 import { argoClient, setArgoSourcePath } from '../lib/argocd';
 import { argoAppName } from '../lib/k8s';
-import { deployFitCheck } from '../lib/capacity-fit';
 
 /**
  * Per-environment deploy settings and the deploy form's pre-submit check:
@@ -81,7 +80,7 @@ router.post('/projects/:projectId/deploy/validate', expressAuthenticate, async (
     const requested = folderError ? null : normalizeDeployFolder(req.body?.gitPath);
     const host = environmentHost(env, project);
     const conflicts = await findHostConflicts({ projectId: req.params.projectId, environmentId: env.id, hosts: [host] });
-    const capacity = await deployFitCheck(env).catch(() => null);
+    const capacity = await import('../lib/capacity-fit').then((m) => m.deployFitCheck(env)).catch(() => null);
     return res.json({
       ok: !folderError && conflicts.length === 0,
       deployFolder: requested || env.deployFolder || null,

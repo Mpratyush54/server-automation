@@ -8,7 +8,6 @@ import { requireProjectAccess } from '../lib/project-access';
 import { autoscalingNamespace } from '../lib/autoscaling';
 import { ResourceSettingsError, validateContainerResources } from '../lib/app-resources';
 import { applyEnvironmentResources, readEnvironmentResources } from '../lib/app-resources-k8s';
-import { resourcesFitCheck } from '../lib/capacity-fit';
 import { acquireLock, getLockHolder, LockBusyError, lockBusyBody, projectLockKey } from '../lib/locks';
 
 /**
@@ -60,6 +59,7 @@ router.post(`${path}/validate`, expressAuthenticate, expressRequireRole([UserRol
     const env = await (await getDb()).getRepository(Environment).findOne({ where: { id: req.params.environmentId, projectId: req.params.projectId } });
     if (!env) return res.status(404).json({ error: 'Environment not found' });
     const settings = validateContainerResources(req.body);
+    const { resourcesFitCheck } = await import('../lib/capacity-fit');
     const result = await resourcesFitCheck(env, settings);
     return res.json({ ok: !result.quotaError, ...result });
   } catch (e: any) {

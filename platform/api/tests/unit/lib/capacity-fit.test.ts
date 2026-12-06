@@ -2,6 +2,7 @@
  * Fit warnings for a deploy, a CPU/memory change and an autoscaling maximum (#17): extra requests
  * at the rollout peak against the cluster's free allocatable. Quota problems are reported, not thrown.
  */
+jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CoreV1Api: class {}, AppsV1Api: class {} }));
 const mockFit = jest.fn();
 jest.mock('../../../src/lib/cluster-capacity', () => ({
   ...jest.requireActual('../../../src/lib/cluster-capacity'),

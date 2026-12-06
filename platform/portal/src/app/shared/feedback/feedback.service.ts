@@ -1,6 +1,5 @@
 import { Injectable, Injector, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { StepUpService } from '../../services/step-up.service';
 import { describeApiError } from '../error-messages';
 
 export type ToastTone = 'ok' | 'info' | 'warn' | 'down';
@@ -73,7 +72,10 @@ export class ToastService {
   apiError(err: any, fallback?: string) {
     const d = describeApiError(err, fallback);
     if (d.action === 'step-up') {
-      return this.show(d.text, 'down', { label: 'Confirm', run: () => { void this.injector.get(StepUpService).request(); } });
+      // Loaded on use: public pages that show toasts are prerendered without rxjs.
+      return this.show(d.text, 'down', { label: 'Confirm', run: () => {
+        void import('../../services/step-up.service').then(({ StepUpService }) => this.injector.get(StepUpService).request());
+      } });
     }
     if (d.action) {
       const { label, link } = d.action;

@@ -7,7 +7,6 @@ import { AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit
 import { requireProjectAccess } from '../lib/project-access';
 import { AutoscalingError, autoscalingNamespace, validateAutoscaling } from '../lib/autoscaling';
 import { applyEnvironmentAutoscaling, readEnvironmentAutoscaling } from '../lib/autoscaling-k8s';
-import { autoscalingFitCheck } from '../lib/capacity-fit';
 import { acquireLock, getLockHolder, LockBusyError, lockBusyBody, projectLockKey } from '../lib/locks';
 
 const router = Router();
@@ -52,6 +51,7 @@ router.post(`${path}/validate`, expressAuthenticate, expressRequireRole([UserRol
     const env = await (await getDb()).getRepository(Environment).findOne({ where: { id: req.params.environmentId, projectId: req.params.projectId } });
     if (!env) return res.status(404).json({ error: 'Environment not found' });
     const settings = validateAutoscaling(req.body, env.name === 'preview');
+    const { autoscalingFitCheck } = await import('../lib/capacity-fit');
     const result = await autoscalingFitCheck(env, settings);
     return res.json({ ok: !result.quotaError, ...result });
   } catch (e: any) {
