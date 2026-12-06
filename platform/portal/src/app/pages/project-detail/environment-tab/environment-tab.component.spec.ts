@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
-import { EnvOverride, EnvironmentTabComponent, overrideView, parseDotEnv, uncheckedSources } from './environment-tab.component';
+import { EnvOverride, EnvironmentTabComponent, cairnEnvView, overrideView, parseDotEnv, uncheckedSources } from './environment-tab.component';
 import { ApiService } from '../../../services/api.service';
 import { StepUpService } from '../../../services/step-up.service';
 
@@ -168,6 +168,25 @@ describe('overrideView', () => {
   });
 });
 
+describe('cairnEnvView', () => {
+  it('lists restarts with a kubectl command, rolling generated workloads, skipped names and an unused Secret', () => {
+    const view = cairnEnvView({
+      exists: true, checksum: 'c', updatedAt: null, keys: ['A'], skipped: ['bad.name'],
+      workloads: [
+        { kind: 'Deployment', name: 'api', generated: false, restartNeeded: true },
+        { kind: 'StatefulSet', name: 'db', generated: false, restartNeeded: false },
+        { kind: 'Deployment', name: 'source-x', generated: true, restartNeeded: true },
+      ],
+    }, 'shop-production')!;
+    expect(view.restart).toEqual([{ label: 'Deployment api', command: 'kubectl rollout restart deployment/api -n shop-production' }]);
+    expect(view.rolling).toEqual(['Deployment source-x']);
+    expect(view.skipped).toEqual(['bad.name']);
+    expect(view.unused).toBeFalse();
+    expect(cairnEnvView({ exists: true, checksum: '', updatedAt: null, keys: [], skipped: [], workloads: [] }, 'ns')!.unused).toBeTrue();
+    expect(cairnEnvView(undefined, 'ns')).toBeNull();
+  });
+});
+
 describe('EnvironmentTabComponent overrides', () => {
   let api: jasmine.SpyObj<ApiService>;
   beforeEach(async () => {
@@ -180,7 +199,8 @@ describe('EnvironmentTabComponent overrides', () => {
   });
 
   it('checks only a picked environment and shows the badge, value in use and fix', async () => {
-    api.getEnvironmentVariableStatus.and.returnValue(of({ overrides: [emailOverride] }));
+    api.getEnvironmentVariableStatus.and.returnValue(of({ namespace: 'shop-staging', overrides: [emailOverride],
+      cairnEnv: { exists: true, checksum: 'c', updatedAt: null, keys: [], skipped: [], workloads: [{ kind: 'Deployment', name: 'api', generated: false, restartNeeded: true }] } }));
     const fixture = TestBed.createComponent(EnvironmentTabComponent);
     fixture.componentRef.setInput('projectId', PROJ);
     fixture.componentRef.setInput('environments', [ENV]);
@@ -198,6 +218,8 @@ describe('EnvironmentTabComponent overrides', () => {
     expect(text).toContain('The container uses: https://other.test');
     expect(text).toContain('Fix: Remove API_URL from the env of Deployment api.');
     expect(text).toContain('1 variable is also set in the running container');
+    expect(text).toContain('Restart needed to apply the latest variables: Deployment api');
+    expect(text).toContain('kubectl rollout restart deployment/api -n shop-staging');
   });
 
   it('says so when the check fails, without hiding the variables', async () => {

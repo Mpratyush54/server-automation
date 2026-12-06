@@ -3,7 +3,51 @@ import { loadKubeConfig } from './kube-config';
 import { isReservedNamespace } from './namespace-baseline';
 import { autoscalingNamespace } from './autoscaling';
 import { containerProblem } from './workload-diagnosis';
-import { CairnVariable, findOverrides } from './variable-overrides';
+import { CAIRN_ENV_SECRET, CairnVariable, findOverrides } from './variable-overrides';
+
+/** Pod-template annotation of Cairn-generated workloads (lib/env-secrets.ts ENV_CHECKSUM_ANNOTATION). */
+const ENV_CHECKSUM_ANNOTATION = 'platform.io/cairn-env-sha256';
+/** When cairn-env content last changed (lib/env-secrets.ts ENV_UPDATED_ANNOTATION). */
+const ENV_UPDATED_ANNOTATION = 'platform.io/cairn-env-updated-at';
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const selects = (selector: Record<string, string> | undefined, labels: Record<string, string> | undefined) =>
+  !!selector && Object.keys(selector).length > 0 && Object.entries(selector).every(([k, v]) => labels?.[k] === v);
+
+/**
+ * The cairn-env Secret of the namespace (key names, checksum, last change; never values) and the
+ * workloads that load it. `restartNeeded`: a Cairn-generated workload whose pod template has an
+ * older checksum (a roll did not happen), or one of your own workloads with a pod started before
+ * the last change (Kubernetes reads envFrom only when a container starts).
+ */
+export function cairnEnvState(secret: any, workloads: Array<{ kind: string; object: any }>, pods: any[], variables?: CairnVariable[]) {
+  const exists = !!secret;
+  const checksum = String(secret?.metadata?.annotations?.[ENV_CHECKSUM_ANNOTATION] || '');
+  const updatedAt = secret?.metadata?.annotations?.[ENV_UPDATED_ANNOTATION] || null;
+  const changed = updatedAt ? Date.parse(updatedAt) : NaN;
+  const loading = workloads.filter(({ object }) => (object?.spec?.template?.spec?.containers || [])
+    .some((ct: any) => (ct.envFrom || []).some((f: any) => f?.secretRef?.name === CAIRN_ENV_SECRET)));
+  return {
+    exists,
+    checksum,
+    updatedAt,
+    // Key names only: the values are never copied out of the Secret.
+    keys: Object.keys(secret?.data || {}).sort(),
+    skipped: (variables || []).map(v => v.key).filter(k => !ENV_NAME_RE.test(k)).sort(),
+    workloads: loading.map(({ kind, object }) => {
+      const annotations = object?.spec?.template?.metadata?.annotations || {};
+      const generated = ENV_CHECKSUM_ANNOTATION in annotations;
+      let restartNeeded = false;
+      if (exists && generated) restartNeeded = annotations[ENV_CHECKSUM_ANNOTATION] !== checksum;
+      else if (exists && Number.isFinite(changed)) {
+        restartNeeded = pods.some(p => p.status?.phase === 'Running' && !p.metadata?.deletionTimestamp
+          && selects(object?.spec?.selector?.matchLabels, p.metadata?.labels)
+          && Date.parse(p.status?.startTime || '') < changed);
+      }
+      return { kind, name: object?.metadata?.name || '', generated, restartNeeded };
+    }),
+  };
+}
 
 /**
  * What runs in one environment, read from Kubernetes for the portal and read-only MCP tools:
@@ -185,7 +229,7 @@ export function templateRefs(spec: any): { containers: Array<{ name: string; var
 }
 
 /** Secrets Cairn writes itself and may read by name (lib/env-secrets.ts, RBAC resourceNames). */
-export const READABLE_SECRETS = new Set(['cairn-sdk', 'cairn-registry']);
+export const READABLE_SECRETS = new Set(['cairn-sdk', 'cairn-registry', 'cairn-env']);
 
 /**
  * `read`: Cairn read the object and lists its key names (ConfigMaps, and the Secrets Cairn writes).
@@ -310,5 +354,12 @@ export async function environmentVariableStatus(env: EnvRef, c: Clients = status
       },
       { revealValues: !!opts.revealValues });
   }
-  return { namespace, deployed: true, workloads, objects, ...(overrides ? { overrides } : {}) };
+  let envSecret: any = null;
+  try { envSecret = body(await c.core.readNamespacedSecret({ namespace, name: CAIRN_ENV_SECRET })); }
+  catch { envSecret = null; }
+  const cairnEnv = cairnEnvState(envSecret,
+    [...deployments.map((o: any) => ({ kind: 'Deployment', object: o })), ...statefulSets.map((o: any) => ({ kind: 'StatefulSet', object: o }))],
+    pods, opts.variables);
+  envSecret = null; // drop the values
+  return { namespace, deployed: true, workloads, objects, cairnEnv, ...(overrides ? { overrides } : {}) };
 }

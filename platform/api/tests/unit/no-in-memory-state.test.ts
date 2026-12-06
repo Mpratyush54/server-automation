@@ -63,6 +63,9 @@ const ALLOWED: Record<string, string> = {
   // One-time act-as grants for approved agent actions: created and consumed by the same process
   // within one loopback request (30 s TTL, single use). Never shared across replicas by design.
   'lib/agent-act-as.ts': 'process-local single-use grants for an in-process loopback call',
+  // Debounce timers of the cairn-env sync, one per project. The sync is idempotent and every
+  // replica may run it; nothing is read back from the map.
+  'lib/env-secrets.ts': 'process-local debounce timers',
 };
 
 function walk(dir: string): string[] {

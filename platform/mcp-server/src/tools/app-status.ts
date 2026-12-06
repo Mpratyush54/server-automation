@@ -101,7 +101,7 @@ export function registerAppStatusTools(client: RequestClient): RegisteredTool[] 
     {
       name: 'platform_app_env_status',
       description:
-        'Read-only. Environment variable status of each workload: variable names and their source, and every Secret or ConfigMap referenced, whether it exists and which keys are missing. Key names only, never values. Your own Secrets are not read: their state comes from pod status (missing when a pod failed on it, present when a running pod uses it). `overrides` lists Cairn variables the containers also set themselves (env value or valueFrom, or an envFrom Secret or ConfigMap): code reading process.env gets the container value, platform.config() gets the Cairn value. Each has the workload, source, whether it is certain, and a fix.',
+        'Read-only. Environment variable status of each workload: variable names and their source, and every Secret or ConfigMap referenced, whether it exists and which keys are missing. Key names only, never values. Your own Secrets are not read: their state comes from pod status (missing when a pod failed on it, present when a running pod uses it). `overrides` lists Cairn variables that another source sets and that win over the cairn-env Secret (an env entry, an envFrom Secret or ConfigMap after cairn-env, or any source when cairn-env is not loaded): code reading process.env gets that value, platform.config() gets the Cairn value. Each has the workload, source, whether it is certain, and a fix. `cairnEnv` gives the cairn-env key names, names left out of it, and the workloads that load it and need a restart.',
       inputSchema: schema(),
       handler: wrap((args) => client.request('GET', envPath(args, 'env-status'))),
     },

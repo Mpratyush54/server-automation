@@ -161,7 +161,7 @@ describe('environmentVariableStatus overrides', () => {
     const text = JSON.stringify(result);
     expect(text).not.toContain(SECRET_VALUE);
     expect(text).not.toContain(CM_SECRETISH);
-    expect(c.core.readNamespacedSecret.mock.calls.map((call: any) => call[0].name)).toEqual(['cairn-sdk']);
+    expect(c.core.readNamespacedSecret.mock.calls.map((call: any) => call[0].name)).toEqual(['cairn-sdk', 'cairn-env']);
   });
 
   it('returns no values at all without revealValues (viewers, agent tokens)', async () => {

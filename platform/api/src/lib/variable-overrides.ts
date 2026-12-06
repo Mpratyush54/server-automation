@@ -1,11 +1,13 @@
 /**
  * Which Cairn variables the running workload also sets itself.
  *
- * Cairn variables reach an app only through the SDK: `platform.config(KEY)` reads them from
- * GET /api/sdk/config at run time. Cairn never writes them into the container's environment, so
- * when a Deployment or StatefulSet also sets the same name (an `env` entry, or a Secret or
- * ConfigMap loaded with `envFrom`), code that reads `process.env.KEY` / `os.environ['KEY']` gets
- * the container's value, not Cairn's. Nothing in Kubernetes tells you that, so this module does.
+ * Cairn variables reach an app two ways: the SDK (`platform.config(KEY)`, live from
+ * GET /api/sdk/config) and the `cairn-env` Secret, which Cairn-generated workloads load with
+ * envFrom (your own manifests can too). `cairn-env` is Cairn's own source: it is not a finding.
+ * When a container also sets the same name somewhere that wins over cairn-env (an `env` entry, a
+ * Secret or ConfigMap loaded with `envFrom` after it, or anywhere when cairn-env is not loaded),
+ * code that reads `process.env.KEY` / `os.environ['KEY']` gets that value, not Cairn's. Nothing in
+ * Kubernetes tells you that, so this module does.
  *
  * Inside one container Kubernetes resolves a name like this: an explicit `env` entry wins over
  * `envFrom`; among `envFrom` sources the last one that has the key wins; a later duplicate `env`
@@ -17,6 +19,9 @@
  */
 
 export type OverrideFrom = 'value' | 'secret' | 'configMap' | 'field' | 'resource';
+
+/** The Secret Cairn writes with the environment's variables (lib/env-secrets.ts ENV_SECRET_NAME). */
+export const CAIRN_ENV_SECRET = 'cairn-env';
 
 export interface CairnVariable {
   key: string;
@@ -87,6 +92,12 @@ export function resolveInContainer(container: any, name: string, lookup: Overrid
       const data = lookup.configMap(f.configMapRef.name);
       if (data === null) { maybe.push({ via: 'envFrom', from: 'configMap', ref: f.configMapRef.name, refKey, certain: false }); continue; }
       if (Object.prototype.hasOwnProperty.call(data, key)) return [...maybe, { via: 'envFrom', from: 'configMap', ref: f.configMapRef.name, refKey, certain: true }];
+    }
+    if (f?.secretRef?.name === CAIRN_ENV_SECRET && !prefix) {
+      // Cairn's own source: it wins over every envFrom source before it that has the key.
+      const keys = lookup.secretKeys(CAIRN_ENV_SECRET);
+      if (keys === null || keys.includes(key)) return maybe;
+      continue;
     }
     if (f?.secretRef?.name) {
       const keys = lookup.secretKeys(f.secretRef.name);

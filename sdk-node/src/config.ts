@@ -57,10 +57,11 @@ export class ConfigClient {
   }
 
   /**
-   * Names of Cairn variables the process environment also sets, with a different value. Cairn
-   * never writes its variables into process.env: `platform.config(KEY)` returns Cairn's value
-   * while `process.env.KEY` returns the container's (a Deployment `env` entry, an envFrom Secret
-   * or ConfigMap, or an image ENV). Names only; values are compared here and never returned.
+   * Names of Cairn variables the process environment sets with a different value.
+   * `platform.config(KEY)` returns Cairn's live value. `process.env.KEY` comes from the container:
+   * the cairn-env Secret as it was when the container started, unless a source that wins over it
+   * sets the name (a Deployment `env` entry, a later envFrom Secret or ConfigMap). Names only;
+   * values are compared here and never returned.
    */
   envConflicts(env: Record<string, string | undefined> = process.env): string[] {
     const out: string[] = [];
@@ -77,7 +78,7 @@ export class ConfigClient {
     const keys = this.envConflicts(env);
     if (keys.length) {
       log(`[platform] ${keys.length === 1 ? 'This Cairn variable is' : 'These Cairn variables are'} also set in the process environment with a different value: ${keys.join(', ')}. `
-        + `platform.config() returns the Cairn value; process.env returns the container's. Remove the name from the Deployment env or the Secret/ConfigMap it loads, or read it with platform.config().`);
+        + `platform.config() returns the Cairn value; process.env returns the container's. Another source in the container wins over cairn-env, or the pod started before the last change. Remove the name from that source, or restart the pod.`);
     }
     return keys;
   }
