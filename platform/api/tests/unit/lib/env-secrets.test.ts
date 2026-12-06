@@ -293,11 +293,11 @@ describe('deploy hook', () => {
   it('writes both Secrets and never throws; failures become value-free warnings', async () => {
     await saveRegistryCredential(PROJECT, { registryHost: 'ghcr.io', username: 'octo', token: READ_PACKAGES_TOKEN }, null);
     const ok = await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
-    expect(ok).toEqual({ sdk: 'created', registry: 'created', serviceAccount: 'added', warnings: [] });
+    expect(ok).toEqual({ sdk: 'created', env: 'created', registry: 'created', serviceAccount: 'added', warnings: [] });
 
     api.readNamespacedSecret.mockRejectedValue(Object.assign(new Error('secrets "cairn-sdk" is forbidden'), { code: 403 }));
     const bad = await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
-    expect(bad.warnings).toHaveLength(2);
+    expect(bad.warnings).toHaveLength(3);
     const text = bad.warnings.join(' ');
     expect(text).toContain('HTTP 403');
     expect(text).not.toContain(READ_PACKAGES_TOKEN);

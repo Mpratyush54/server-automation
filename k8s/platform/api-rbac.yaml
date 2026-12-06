@@ -198,19 +198,21 @@ spec:
     expression: "request.userInfo.username == 'system:serviceaccount:platform:platform-api'"
   variables:
   - name: alias
-    expression: "request.operation != 'DELETE' && !(object.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk']) && has(object.metadata.labels) && 'platform.io/registry-alias' in object.metadata.labels && object.metadata.labels['platform.io/registry-alias'] == 'true' && 'app.kubernetes.io/managed-by' in object.metadata.labels && object.metadata.labels['app.kubernetes.io/managed-by'] == 'platform'"
+    expression: "request.operation != 'DELETE' && !(object.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk', 'cairn-env']) && has(object.metadata.labels) && 'platform.io/registry-alias' in object.metadata.labels && object.metadata.labels['platform.io/registry-alias'] == 'true' && 'app.kubernetes.io/managed-by' in object.metadata.labels && object.metadata.labels['app.kubernetes.io/managed-by'] == 'platform'"
   - name: oldAlias
     expression: "request.operation != 'CREATE' && has(oldObject.metadata.labels) && 'platform.io/registry-alias' in oldObject.metadata.labels && oldObject.metadata.labels['platform.io/registry-alias'] == 'true'"
   validations:
-  - expression: "request.operation == 'DELETE' || (object.metadata.name in ['source-registry', 'cairn-registry'] && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson') || (object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque') || (variables.alias && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson')"
-    message: "The platform API may only write the source-registry and cairn-registry image-pull Secrets, labeled registry aliases and the cairn-sdk Secret in project namespaces"
-  - expression: "request.operation == 'DELETE' || object.metadata.name == 'cairn-sdk' || (has(object.data) && size(object.data) == 1 && '.dockerconfigjson' in object.data)"
+  - expression: "request.operation == 'DELETE' || (object.metadata.name in ['source-registry', 'cairn-registry'] && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson') || (object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque') || (object.metadata.name == 'cairn-env' && has(object.type) && object.type == 'Opaque') || (variables.alias && has(object.type) && object.type == 'kubernetes.io/dockerconfigjson')"
+    message: "The platform API may only write the source-registry and cairn-registry image-pull Secrets, labeled registry aliases and the cairn-sdk and cairn-env Secrets in project namespaces"
+  - expression: "request.operation == 'DELETE' || object.metadata.name in ['cairn-sdk', 'cairn-env'] || (has(object.data) && size(object.data) == 1 && '.dockerconfigjson' in object.data)"
     message: "The source-registry and cairn-registry Secrets and registry aliases may only carry .dockerconfigjson"
   - expression: "request.operation == 'DELETE' || object.metadata.name != 'cairn-sdk' || (has(object.data) && size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data)"
     message: "The cairn-sdk Secret may only carry PLATFORM_URL, PLATFORM_SDK_TOKEN, PLATFORM_PROJECT_NAME and PLATFORM_ENVIRONMENT"
-  - expression: "request.operation != 'UPDATE' || object.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk'] || variables.oldAlias"
+  - expression: "request.operation == 'DELETE' || object.metadata.name != 'cairn-env' || !has(object.data) || object.data.all(k, k.matches('^[A-Za-z_][A-Za-z0-9_]*$'))"
+    message: "The cairn-env Secret may only carry environment variable names (letters, digits and _, not starting with a digit)"
+  - expression: "request.operation != 'UPDATE' || object.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk', 'cairn-env'] || variables.oldAlias"
     message: "The platform API may only replace registry aliases it created"
-  - expression: "request.operation != 'DELETE' || oldObject.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk'] || variables.oldAlias"
+  - expression: "request.operation != 'DELETE' || oldObject.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk', 'cairn-env'] || variables.oldAlias"
     message: "The platform API may only delete its own Secrets in project namespaces"
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -602,8 +604,10 @@ rules:
   verbs: ["list"]
 # Environment variable status (lib/app-status.ts): get (no list or watch) the
 # ConfigMaps a workload in this project namespace references, to report whether
-# each exists and its key names. Values are never returned. Secrets stay
-# unreadable: their state comes from pod status and events.
+# each exists and its key names, and whether it sets a Cairn variable
+# (lib/variable-overrides.ts: a value only for plain variables, only to people
+# who may read plain values). Secrets stay unreadable: their state comes from
+# pod status and events.
 - apiGroups: [""]
   resources: ["configmaps"]
   verbs: ["get"]
@@ -647,12 +651,12 @@ rules:
   resources: ["secrets"]
   verbs: ["create"]
 # Environment secrets (lib/env-secrets.ts): cairn-sdk (PLATFORM_URL, an
-# environment-bound SDK token, project and environment names) and
-# cairn-registry (the project's pull credential), named only; writes are
-# confined by platform-project-secrets.
+# environment-bound SDK token, project and environment names), cairn-registry
+# (the project's pull credential) and cairn-env (the environment's Cairn
+# variables), named only; writes are confined by platform-project-secrets.
 - apiGroups: [""]
   resources: ["secrets"]
-  resourceNames: ["cairn-sdk", "cairn-registry"]
+  resourceNames: ["cairn-sdk", "cairn-registry", "cairn-env"]
   verbs: ["get", "update", "delete"]
 # Registry aliases: the pull credential under extra names (create is granted
 # above). update/delete cannot be limited by name; platform-project-secrets

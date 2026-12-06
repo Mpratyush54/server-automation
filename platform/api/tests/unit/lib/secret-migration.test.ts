@@ -61,6 +61,11 @@ describe('detectFromWorkloads', () => {
     expect(JSON.stringify(r)).not.toMatch(/"secret":"(cairn-sdk|cairn-registry|db)"/);
   });
 
+  it('never lists cairn-env, which Cairn writes and generated workloads load with envFrom', () => {
+    const app = { kind: 'Deployment', name: 'app', spec: { containers: [{ name: 'app', image: 'redis:7', envFrom: [{ secretRef: { name: 'cairn-env' } }, { secretRef: { name: 'cairn-sdk' } }] }] } };
+    expect(detectFromWorkloads([app], { registryHost: null, aliases: [] })).toEqual({ items: [], unverified: [] });
+  });
+
   it('marks names already listed as aliases and asks for a credential when none is stored', () => {
     expect(detectFromWorkloads([web], { registryHost: 'ghcr.io', aliases: ['ghcr-pull'] }).items[0]).toMatchObject({ secret: 'ghcr-pull', status: 'listed' });
     const none = detectFromWorkloads([web, worker], { registryHost: null, aliases: [] });

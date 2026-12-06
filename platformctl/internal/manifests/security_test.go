@@ -31,6 +31,9 @@ func TestAPIRBACIsDedicatedAndResourceScoped(t *testing.T) {
 		// ServiceAccount may only gain or lose the cairn-registry pull secret.
 		"object.metadata.name == 'cairn-sdk' && has(object.type) && object.type == 'Opaque'", "size(object.data) == 4 && 'PLATFORM_URL' in object.data && 'PLATFORM_SDK_TOKEN' in object.data && 'PLATFORM_PROJECT_NAME' in object.data && 'PLATFORM_ENVIRONMENT' in object.data",
 		"name: platform-project-serviceaccounts", "object.metadata.name == 'default'", "s.name != 'cairn-registry'",
+		// cairn-env: an Opaque Secret of the environment's variables, environment variable names only.
+		"object.metadata.name == 'cairn-env' && has(object.type) && object.type == 'Opaque'", "object.data.all(k, k.matches('^[A-Za-z_][A-Za-z0-9_]*$'))",
+		"oldObject.metadata.name in ['source-registry', 'cairn-registry', 'cairn-sdk', 'cairn-env'] || variables.oldAlias",
 		// Registry aliases: unnamed secret update/delete only for Secrets the API labeled as its copies.
 		"operations: [\"CREATE\", \"UPDATE\", \"DELETE\"]", "oldObject.metadata.labels['platform.io/registry-alias'] == 'true'", "The platform API may only replace registry aliases it created",
 		// Project deletion: namespace and Argo CD Application deletes are confined by admission.
@@ -225,10 +228,10 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`[""]`, `["services"]`, "", `["get"]`},
 		{`[""]`, `["secrets"]`, `["source-registry"]`, `["get", "update"]`},
 		{`[""]`, `["secrets"]`, "", `["create"]`},
-		{`[""]`, `["secrets"]`, `["cairn-sdk","cairn-registry"]`, `["get", "update", "delete"]`}, // environment secrets (admission-guarded)
-		{`[""]`, `["secrets"]`, "", `["update", "delete"]`},                                      // registry aliases (admission-guarded: labeled copies only)
-		{`[""]`, `["serviceaccounts"]`, `["default"]`, `["get", "update"]`},                      // cairn-registry imagePullSecrets (admission-guarded)
-		{`["batch"]`, `["jobs"]`, "", `["get", "create", "delete"]`},                             // run command (admission-guarded: command-run Jobs only)
+		{`[""]`, `["secrets"]`, `["cairn-sdk","cairn-registry","cairn-env"]`, `["get", "update", "delete"]`}, // environment secrets (admission-guarded)
+		{`[""]`, `["secrets"]`, "", `["update", "delete"]`},                                                  // registry aliases (admission-guarded: labeled copies only)
+		{`[""]`, `["serviceaccounts"]`, `["default"]`, `["get", "update"]`},                                  // cairn-registry imagePullSecrets (admission-guarded)
+		{`["batch"]`, `["jobs"]`, "", `["get", "create", "delete"]`},                                         // run command (admission-guarded: command-run Jobs only)
 	})
 	if strings.Contains(manifest, "kind: ClusterRoleBinding\nmetadata:\n  name: platform-namespace-baseline") {
 		t.Fatal("platform-namespace-baseline must only be bound per project namespace")

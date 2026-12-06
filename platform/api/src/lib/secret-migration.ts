@@ -17,11 +17,12 @@
  */
 import { environmentNamespace, statusClients, templateRefs, type EnvRef } from './app-status';
 import { REGISTRY_SECRET_NAME, SDK_SECRET_NAME } from './env-secrets';
+import { CAIRN_ENV_SECRET } from './variable-overrides';
 
 /** Keys whose presence marks a hand-made SDK secret. */
 export const SDK_MARKER_KEYS = ['PLATFORM_SDK_TOKEN', 'PLATFORM_URL'];
-/** Secrets Cairn writes; never findings. */
-const CAIRN_SECRETS = new Set([SDK_SECRET_NAME, REGISTRY_SECRET_NAME, 'source-registry']);
+/** Secrets Cairn writes; never findings (cairn-env holds the environment's variables, loaded with envFrom). */
+const CAIRN_SECRETS = new Set([SDK_SECRET_NAME, REGISTRY_SECRET_NAME, CAIRN_ENV_SECRET, 'source-registry']);
 
 export const MIGRATE_DRY_RUN = 'platformctl secrets migrate --dry-run';
 

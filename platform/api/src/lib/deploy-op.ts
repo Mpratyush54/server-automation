@@ -268,7 +268,7 @@ export const deployOperation = defineOperation<DeployState>({
         if (baselineReport.desired.namespace.metadata.labels['pod-security.kubernetes.io/enforce'] !== 'restricted') {
           namespaceWarnings.unshift('PSA restricted is in warn/audit mode; enforcement awaits administrator migration.');
         }
-        // cairn-sdk (PLATFORM_URL + an environment-bound SDK token) and cairn-registry (the
+        // cairn-sdk (PLATFORM_URL + an environment-bound SDK token), cairn-env (the variables) and cairn-registry (the
         // project's pull credential, also listed on the default ServiceAccount). Never fatal.
         const secrets = await ensureEnvironmentSecrets(project.id, { id: env.id, name: String(env.name), namespace: target.namespace, projectName: project.name }, target.namespace);
         const secretWarnings = secrets.warnings;

@@ -32,6 +32,7 @@ type Runner func(stdin, name string, args ...string) (string, error)
 const (
 	SDKSecret      = "cairn-sdk"
 	RegistrySecret = "cairn-registry"
+	EnvSecret      = "cairn-env" // the environment's variables, written by the API
 	AliasLabel     = "platform.io/registry-alias"
 	ManagedByLabel = "app.kubernetes.io/managed-by"
 	ProjectLabel   = "platform.io/project"
@@ -43,7 +44,7 @@ const (
 )
 
 // reserved names are written by Cairn for other purposes; never findings.
-var reserved = map[string]bool{SDKSecret: true, RegistrySecret: true, "source-registry": true}
+var reserved = map[string]bool{SDKSecret: true, RegistrySecret: true, EnvSecret: true, "source-registry": true}
 
 // SDKKeys are the keys of cairn-sdk.
 var SDKKeys = []string{"PLATFORM_URL", "PLATFORM_SDK_TOKEN", "PLATFORM_PROJECT_NAME", "PLATFORM_ENVIRONMENT"}
