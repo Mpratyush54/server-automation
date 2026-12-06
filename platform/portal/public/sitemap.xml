@@ -69,9 +69,12 @@
   <url><loc>https://cairnpaas.dev/docs/getting-started/react-sdk-quickstart</loc></url>
   <url><loc>https://cairnpaas.dev/docs/getting-started/sdk-examples</loc></url>
   <url><loc>https://cairnpaas.dev/docs/getting-started/upgrade-guide</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/guides/app-resources-and-status</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/authentication</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/builds</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/guides/capacity</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/databases</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/guides/domains-and-dns</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/environment-secrets</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/frontend-rum</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/git-providers</loc></url>
@@ -85,6 +88,7 @@
   <url><loc>https://cairnpaas.dev/docs/guides/observability</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/preview-environments</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/production-checklist</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/guides/run-command</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/secrets-management</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/status-pages</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/testing</loc></url>
@@ -99,6 +103,7 @@
   <url><loc>https://cairnpaas.dev/docs/operations/backups</loc></url>
   <url><loc>https://cairnpaas.dev/docs/operations/database-monitoring</loc></url>
   <url><loc>https://cairnpaas.dev/docs/operations/e2e-ci</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/operations/email</loc></url>
   <url><loc>https://cairnpaas.dev/docs/operations/ha</loc></url>
   <url><loc>https://cairnpaas.dev/docs/operations/image-signing</loc></url>
   <url><loc>https://cairnpaas.dev/docs/operations/platform-stack</loc></url>
@@ -130,6 +135,7 @@
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/minio-pvc-not-found</loc></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/minio-template-error</loc></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/mongodb-validation</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/troubleshooting/pod-dns</loc></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/portainer-oidc-ssl</loc></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/portainer-setup-token</loc></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/sslip-io-dns</loc></url>

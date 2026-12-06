@@ -36,12 +36,14 @@ This file provides a machine-readable index of all documentation pages for LLM c
 - `docs/operations/telemetry.md` — Turn on full monitoring: the full install profile for traces, logs and profiles
 - `docs/operations/telemetry-privacy.md` — Privacy and data retention: scrubbing, consent, retention, GDPR delete
 - `docs/operations/database-monitoring.md` — See slow queries and database health per project
+- `docs/operations/email.md` — Send email from Cairn: Settings > Email, SES or any SMTP server, mail queue, notification preferences, records to add
 - `docs/operations/storage-providers.md` — Store files in S3, R2 or another bucket: Settings > Storage
 - `docs/operations/backups.md` — Back up and restore your server: platformctl backup, schedule, restore, restore tests
 - `docs/operations/ha.md` — Run Cairn on several servers: ha profile, join, failover, datastores
 - `docs/operations/postgres-replication.md` — Synchronous or asynchronous database replication on three servers: what each risks, which to choose, how to switch
 - `docs/guides/host-hardening.md` — Secure the server: firewall, SSH, ingress defaults, optional WAF
 - `docs/guides/environment-secrets.md` — Secrets Cairn writes into each environment: cairn-sdk (SDK token) and cairn-registry (private image pulls)
+- `docs/guides/migrate-to-managed-secrets.md` — Replace hand-made pull and SDK secrets with the ones Cairn manages: portal check, platformctl secrets migrate
 - `docs/guides/namespace-isolation.md` — How projects are kept apart: namespaces, network policies, quotas
 - `docs/operations/image-signing.md` — Check that Cairn images are genuine: scanning, signing, admission
 - `docs/mcp/overview.md` — Let an AI assistant work with your server: MCP overview
