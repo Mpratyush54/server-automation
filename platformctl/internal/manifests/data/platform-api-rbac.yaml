@@ -597,8 +597,10 @@ rules:
   verbs: ["list"]
 # Environment variable status (lib/app-status.ts): get (no list or watch) the
 # ConfigMaps a workload in this project namespace references, to report whether
-# each exists and its key names. Values are never returned. Secrets stay
-# unreadable: their state comes from pod status and events.
+# each exists and its key names, and whether it sets a Cairn variable
+# (lib/variable-overrides.ts: a value only for plain variables, only to people
+# who may read plain values). Secrets stay unreadable: their state comes from
+# pod status and events.
 - apiGroups: [""]
   resources: ["configmaps"]
   verbs: ["get"]
