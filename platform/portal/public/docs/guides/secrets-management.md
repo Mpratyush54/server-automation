@@ -38,7 +38,7 @@ The SDK loads all variables at startup and refreshes them every 30 seconds, so a
 Cairn variables reach your app in two ways:
 
 - **`platform.config('KEY')`** reads them from Cairn while the app runs. It always returns Cairn's value, and a change arrives within 30 seconds without a restart.
-- **The process environment** (`process.env.KEY` in Node, `os.environ['KEY']` in Python) gets them from the `cairn-env` Secret. Cairn writes it into each environment's namespace on every deploy and a few seconds after you change a variable. It holds the same values `platform.config()` returns: shared variables, then the environment's own, plain and secret. Kubernetes reads it only when a container starts.
+- **The process environment** (`process.env.KEY` in Node, `os.environ['KEY']` in Python) gets them from the `cairn-env` Secret. Cairn writes it into each environment's namespace on every deploy and a few seconds after you change a variable. If that write fails, Cairn tries again within 30 minutes. It holds the same values `platform.config()` returns: shared variables, then the environment's own, plain and secret. Kubernetes reads it only when a container starts.
 
 Workloads Cairn creates (source builds and previews) load `cairn-env` already, and restart on their own when it changes.
 

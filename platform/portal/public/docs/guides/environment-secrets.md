@@ -8,7 +8,7 @@ Every environment of a project runs in its own Kubernetes namespace. Cairn creat
 | `cairn-registry` | `kubernetes.io/dockerconfigjson` | Your registry login | Pulling private images |
 | `cairn-env` | Opaque | The environment's variables, plain and secret | Reading variables from the process environment |
 
-`cairn-registry` is only written after you save a registry credential for the project (see below). `cairn-env` is also rewritten a few seconds after you change a variable. See [Which value your app gets](secrets-management.md#which-value-your-app-gets).
+`cairn-registry` is only written after you save a registry credential for the project (see below). `cairn-env` is also rewritten a few seconds after you change a variable. Every 30 minutes Cairn also writes any of the three that is missing or out of date, for example after a failed write or a Secret deleted by hand. See [Which value your app gets](secrets-management.md#which-value-your-app-gets).
 
 If you made pull or SDK secrets of your own before Cairn wrote these, see [Moving to Cairn-managed secrets](migrate-to-managed-secrets.md).
 

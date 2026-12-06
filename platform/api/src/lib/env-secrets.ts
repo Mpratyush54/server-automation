@@ -685,11 +685,53 @@ export async function syncProjectRegistrySecrets(projectId: string, client?: Env
   return out;
 }
 
+// ── drift check ──────────────────────────────────────────────────────────────
+
+/** True when the Secret is missing or its type, data or labels differ from what Cairn writes (upsertSecret's test). */
+function secretDiffers(current: any, body: any): boolean {
+  if (!current) return true;
+  const sameLabels = Object.entries(body.metadata.labels as Record<string, string>)
+    .every(([k, v]) => current?.metadata?.labels?.[k] === v);
+  return current.type !== body.type || !sameData(current.data, body.data) || !sameLabels;
+}
+
+/**
+ * Which of the environment's Secrets (cairn-sdk, cairn-env, cairn-registry) are missing or differ
+ * from what Cairn would write now: a variable change whose debounced cairn-env sync failed, a
+ * Secret deleted by hand, a registry credential saved while the namespace could not be written.
+ * Reads only those three named Secrets (the API's RBAC allows nothing else). Never writes, never
+ * mints a token (no managed token yet counts as cairn-sdk out of date), never returns values.
+ * Throws when a Secret cannot be read for another reason than 404.
+ */
+export async function environmentSecretsDrift(projectId: string, env: EnvRef, namespace = env.namespace, client?: EnvSecretApi): Promise<string[]> {
+  const api = client ?? (await coreApi());
+  const read = async (name: string) => {
+    try {
+      return unwrap(await api.readNamespacedSecret({ name, namespace }));
+    } catch (err) {
+      if (statusCode(err) === 404) return null;
+      throw err;
+    }
+  };
+  const stale: string[] = [];
+  const credential = await findManagedSdkToken(projectId, env.id);
+  const sdk = await read(SDK_SECRET_NAME);
+  if (!credential || secretDiffers(sdk, buildSdkSecret(namespace, projectId, env, credential.token))) stale.push(SDK_SECRET_NAME);
+  const { values } = await environmentEnvValues(projectId, env);
+  if (secretDiffers(await read(ENV_SECRET_NAME), buildEnvSecret(namespace, projectId, env.name, values))) stale.push(ENV_SECRET_NAME);
+  const cred = await loadRegistryCredential(projectId);
+  const registry = await read(REGISTRY_SECRET_NAME);
+  if (cred ? secretDiffers(registry, buildRegistrySecret(namespace, projectId, env.name, cred)) : !!registry) stale.push(REGISTRY_SECRET_NAME);
+  return stale;
+}
+
 // ── deploy hook ──────────────────────────────────────────────────────────────
 
 export interface EnvironmentSecretsReport {
   sdk?: SecretOutcome;
   env?: SecretOutcome;
+  /** Checksum of the cairn-env content written (to roll Cairn-generated workloads after a change). */
+  envChecksum?: string;
   /** Variable names left out of cairn-env (not valid environment variable names). */
   envSkipped?: string[];
   registry?: RegistryOutcome;
@@ -719,6 +761,7 @@ export async function ensureEnvironmentSecrets(projectId: string, env: EnvRef, n
   try {
     const r = await ensureEnvironmentEnvSecret(projectId, env, namespace, api);
     report.env = r.outcome;
+    report.envChecksum = r.checksum;
     if (r.skipped.length) {
       report.envSkipped = r.skipped;
       report.warnings.push(`${r.skipped.length} variable name(s) are not valid environment variable names and were left out of ${ENV_SECRET_NAME}: ${r.skipped.join(', ')}`);

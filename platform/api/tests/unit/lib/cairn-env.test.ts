@@ -19,7 +19,7 @@ jest.mock('../../../src/config/database', () => ({
 
 import {
   ENV_CHECKSUM_ANNOTATION, ENV_SECRET_NAME, EnvSecretApi, WorkloadApi, buildEnvSecret, ensureEnvironmentEnvSecret,
-  ensureEnvironmentSecrets, envChecksum, environmentEnvValues, requestEnvSecretSync, revokeEnvironmentSdkSecret,
+  ensureEnvironmentSecrets, envChecksum, environmentEnvValues, environmentSecretsDrift, requestEnvSecretSync, revokeEnvironmentSdkSecret,
   rollGeneratedWorkloads, syncProjectEnvSecrets,
 } from '../../../src/lib/env-secrets';
 import { encryptValue } from '../../../src/lib/secrets-encryption';
@@ -261,5 +261,39 @@ describe('restart needed', () => {
     expect(JSON.stringify(state)).not.toContain(Buffer.from(SECRET_VALUE).toString('base64'));
     const fresh = cairnEnvState(secretObj, [own], [{ metadata: { labels: { app: 'api' } }, status: { phase: 'Running', startTime: '2026-12-06T11:00:00Z' } }]);
     expect(fresh.workloads[0].restartNeeded).toBe(false);
+  });
+});
+
+describe('environmentSecretsDrift (namespace-baseline-reconcile)', () => {
+  it('names missing and stale Secrets without writing anything, and none once they are written', async () => {
+    await config('EMAIL_PROVIDER', 'ses', ENV.id);
+    // Nothing written yet (and no managed token minted): cairn-sdk and cairn-env are out of date.
+    expect(await environmentSecretsDrift(PROJECT, ENV, NS, client())).toEqual(['cairn-sdk', 'cairn-env']);
+    expect(core.createNamespacedSecret).not.toHaveBeenCalled();
+    expect(repo('SdkCredential').rows).toHaveLength(0);
+
+    const report = await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
+    expect(report).toMatchObject({ sdk: 'created', env: 'created', envChecksum: envChecksum({ EMAIL_PROVIDER: 'ses' }) });
+    expect(await environmentSecretsDrift(PROJECT, ENV, NS, client())).toEqual([]);
+
+    // A variable change whose debounced sync failed leaves cairn-env stale.
+    await config('REGION', 'eu', ENV.id);
+    const writes = core.replaceNamespacedSecret.mock.calls.length + core.createNamespacedSecret.mock.calls.length;
+    expect(await environmentSecretsDrift(PROJECT, ENV, NS, client())).toEqual(['cairn-env']);
+    // cairn-sdk deleted by hand.
+    core.secrets.delete(`${NS}/cairn-sdk`);
+    expect(await environmentSecretsDrift(PROJECT, ENV, NS, client())).toEqual(['cairn-sdk', 'cairn-env']);
+    expect(core.replaceNamespacedSecret.mock.calls.length + core.createNamespacedSecret.mock.calls.length).toBe(writes);
+
+    await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
+    expect(await environmentSecretsDrift(PROJECT, ENV, NS, client())).toEqual([]);
+  });
+
+  it('reports a cairn-registry left behind after the credential was removed, and throws on read errors other than 404', async () => {
+    await ensureEnvironmentSecrets(PROJECT, ENV, NS, client());
+    core.secrets.set(`${NS}/cairn-registry`, { type: 'kubernetes.io/dockerconfigjson', metadata: { name: 'cairn-registry' }, data: { '.dockerconfigjson': 'e30=' } });
+    expect(await environmentSecretsDrift(PROJECT, ENV, NS, client())).toEqual(['cairn-registry']);
+    core.readNamespacedSecret.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { code: 403 }));
+    await expect(environmentSecretsDrift(PROJECT, ENV, NS, client())).rejects.toThrow('forbidden');
   });
 });

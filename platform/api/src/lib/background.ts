@@ -44,7 +44,7 @@ import { startEnvironmentBaselineReconcile } from './environment-baselines';
  * | loki-retention-reconcile | leader loop (full profile) | 10 min: per-project logs retention -> Loki runtime overrides (#47) |
  * | heatmaps-retention | leader loop             | hourly (heatmaps)            |
  * | usage-collector | leader loop              | 6 h: Prometheus daily rollups + quota alerts (#57) |
- * | namespace-baseline-reconcile | leader loop | 30 min (1 min after gain): baseline + env Secrets for environments missing them |
+ * | namespace-baseline-reconcile | leader loop | 30 min (1 min after gain): baseline + env Secrets for environments missing them; re-syncs cairn-env/cairn-sdk/cairn-registry when missing or stale |
  *
  * Any leader-loop job can instead run as a Kubernetes CronJob
  * (`node dist/jobs/<name>.js`) by listing it in JOBS_EXTERNAL.
