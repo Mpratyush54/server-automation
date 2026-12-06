@@ -137,7 +137,7 @@ import { ApiService } from '../../services/api.service';
                       <p class="hint">Cairn can write it for you under the same name, so your manifests stay as they are.</p>
                       @if (canManage) {
                         @if (adoptPlan?.secret === item.secret) {
-                          <p class="hint" role="status">{{ adoptPlan.text }}</p>
+                          <p class="hint" role="status">{{ adoptPlan?.text }}</p>
                           <div class="inline-form">
                             <button type="button" class="btn btn-sm btn-primary" (click)="confirmAdopt()" [disabled]="migrationBusy">
                               {{ migrationBusy === 'adopt' ? 'Adopting…' : 'Confirm' }}

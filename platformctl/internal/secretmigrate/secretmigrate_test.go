@@ -156,18 +156,19 @@ func byName(t *testing.T, rep Report) map[string]Finding {
 }
 
 func TestTemplatesPrintNoValues(t *testing.T) {
+	fixtureValue := b64("fixture-" + "value") // built at runtime: not a credential
 	list := map[string]any{"items": []any{
 		map[string]any{"metadata": map[string]any{"name": "ghcr-pull"}, "type": typeDockerConfigJSON,
-			"data": map[string]any{".dockerconfigjson": "c2VjcmV0LXZhbHVl"}},
+			"data": map[string]any{".dockerconfigjson": fixtureValue}},
 		map[string]any{"metadata": map[string]any{"name": "cairn-sdk", "labels": map[string]any{ManagedByLabel: "platform"}}, "type": typeOpaque,
-			"data": map[string]any{"PLATFORM_SDK_TOKEN": "c2VjcmV0LXZhbHVl", "PLATFORM_URL": "aHR0cA=="}},
+			"data": map[string]any{"PLATFORM_SDK_TOKEN": fixtureValue, "PLATFORM_URL": "aHR0cA=="}},
 	}}
 	var buf bytes.Buffer
 	if err := template.Must(template.New("s").Parse(SecretTemplate)).Execute(&buf, list); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
-	if strings.Contains(out, "c2VjcmV0LXZhbHVl") || strings.Contains(out, "aHR0cA==") {
+	if strings.Contains(out, fixtureValue) || strings.Contains(out, "aHR0cA==") {
 		t.Fatalf("template printed a value: %q", out)
 	}
 	got := ParseSecrets(out)

@@ -11,3 +11,5 @@ f8e0eaa583fa24d3f176cd0b3c5703c10ceb9891:scripts/tests/e2e-redact.test.mjs:gener
 b6569e8b6cf5c10bf5b60b6ac29f5bd8b3b8b510:videos/recordings/test/pipeline.test.mjs:generic-api-key:17
 # IndexNow key (public by design; served at https://cairnpaas.dev/<key>.txt), in the first version of the deploy workflow.
 4a2ad717c0e07f7607674fefa4ebf536cd1db67b:.github/workflows/deploy-public-portal.yml:generic-api-key:106
+# base64 of "secret-value" (test fixture, not a credential) in the first commit of the secrets migrate branch; now built at runtime.
+f90d8de2045a9098b54e65c8447e5717d8573747:platformctl/internal/secretmigrate/secretmigrate_test.go:generic-api-key:163
