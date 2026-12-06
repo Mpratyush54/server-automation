@@ -150,7 +150,10 @@ export async function buildChecklist(opts: { lookup?: DnsLookup; targets?: Ingre
   for (const provider of list) {
     let records: RequiredRecord[] = [];
     try {
-      records = (await withTimeout(provider.records(ctx), CHECK_MS, null as any)) ?? [];
+      // A failing provider is shown with its error (withTimeout would turn it into "no records").
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Listing the records timed out.')), CHECK_MS); });
+      records = (await Promise.race([provider.records(ctx), timeout]).finally(() => clearTimeout(timer))) ?? [];
     } catch (err: any) {
       sections.push({ id: provider.id, label: provider.label, records: [], error: err?.message || 'Could not list the records.' });
       continue;
