@@ -23,7 +23,8 @@
               <span class="muted text-sm">{{ pod.restarts }} restart{{ pod.restarts === 1 ? '' : 's' }} · started {{ when(pod.startedAt || pod.createdAt) }}</span>
               <button type="button" class="btn btn-ghost btn-sm" (click)="openEvents(pod.name)">Events</button>
             </div>
-            @if (pod.message) { <p class="hint">{{ pod.reason }}: {{ pod.message }}</p> }
+            @if (pod.problem) { <p class="hint rt-problem">{{ pod.problem }}</p> }
+            @else if (pod.message) { <p class="hint">{{ pod.reason }}: {{ pod.message }}</p> }
             @for (c of allContainers(pod); track c.name) {
               <div class="rt-container">
                 <span><span class="mono">{{ c.name }}</span>{{ c.init ? ' (init)' : '' }}: {{ containerText(c) }}</span>

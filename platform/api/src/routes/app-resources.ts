@@ -15,6 +15,8 @@ import { acquireLock, getLockHolder, LockBusyError, lockBusyBody, projectLockKey
  *   GET    read the stored values, built-in defaults, live workload values and namespace limits
  *   PUT    validate against LimitRange and ResourceQuota, store, roll Cairn-generated workloads
  *   DELETE back to the built-in values
+ *   POST   .../validate: the same checks without saving; `quotaError` (saving would fail) and
+ *          `capacity` (cluster fit warning: "Won't fit: needs X, Y free")
  */
 const router = Router();
 const path = '/projects/:projectId/environments/:environmentId/resources';
@@ -49,6 +51,23 @@ async function handle(req: Request, res: Response, mode: 'read' | 'write' | 'res
     return res.status(503).json({ error: 'Container resources could not be read or applied. Retry when the cluster is available.' });
   }
 }
+
+router.post(`${path}/validate`, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+  try {
+    const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
+    if (access.ok === false) return res.status(access.status).json({ error: access.error });
+    const env = await (await getDb()).getRepository(Environment).findOne({ where: { id: req.params.environmentId, projectId: req.params.projectId } });
+    if (!env) return res.status(404).json({ error: 'Environment not found' });
+    const settings = validateContainerResources(req.body);
+    const { resourcesFitCheck } = await import('../lib/capacity-fit');
+    const result = await resourcesFitCheck(env, settings);
+    return res.json({ ok: !result.quotaError, ...result });
+  } catch (e: any) {
+    if (e instanceof ResourceSettingsError) return res.status(e.status).json({ error: e.message });
+    console.warn(`[resources] validate: ${e?.message || e}`);
+    return res.status(503).json({ error: 'Container resources could not be checked. Retry when the cluster is available.' });
+  }
+});
 
 router.get(path, expressAuthenticate, (req, res) => handle(req, res, 'read'));
 router.put(path, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), (req, res) => handle(req, res, 'write'));

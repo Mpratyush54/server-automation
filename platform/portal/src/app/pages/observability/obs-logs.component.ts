@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { nsToDate, projectBase, rangeNotice, SINCE_SECONDS } from './observability-api';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 export interface LogEntry { ts: string; line: string; labels: Record<string, string>; traceId: string | null; spanId: string | null }
 
@@ -143,7 +144,7 @@ export class ObsLogsComponent implements OnChanges, OnDestroy {
         this.truncated = !!res.truncated;
       }
     } catch (e: any) {
-      this.error = e?.error?.error || 'Log query failed.';
+      this.error = errorText(e, 'Log query failed.');
       this.entries = [];
     } finally {
       this.loading = false;
@@ -166,7 +167,7 @@ export class ObsLogsComponent implements OnChanges, OnDestroy {
       const fresh: LogEntry[] = res.entries || [];
       if (fresh.length) this.entries = [...fresh, ...this.entries].slice(0, 1000);
     } catch (e: any) {
-      this.error = e?.error?.error || 'Live tail stopped: query failed.';
+      this.error = errorText(e, 'Live tail stopped: query failed.');
       this.live = false;
       clearInterval(this.timer);
     }

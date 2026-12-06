@@ -6,6 +6,8 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from '../alerting/alerting-api.service';
 import { averageDeployTime } from './dashboard-stats';
+import { CapacityBarComponent } from '../../shared/capacity/capacity-bar.component';
+import { capacityAttention } from '../../shared/capacity/capacity-view';
 import {
   ActivityItem, AppRow, AttentionItem, ChecklistItem,
   buildActivity, buildApps, buildAttention, buildChecklist, timeAgo,
@@ -22,7 +24,7 @@ const AGENT_CARD_HIDDEN_KEY = 'platform.dashboard.agentCardHidden';
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, CapacityBarComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css',
 })
@@ -50,6 +52,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   nodes: { name: string; status: string; role?: string }[] = [];
   backup: { success: boolean; finishedAt: string } | null = null;
   backupKnown = false;
+  /** GET /cluster/capacity: CPU/memory reserved on the servers (summary for most roles). */
+  capacity: any = null;
 
   readonly timeAgo = timeAgo;
   private timer?: ReturnType<typeof setInterval>;
@@ -84,7 +88,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   async load() {
     const settle = <T>(p: Promise<T>) => p.then((v) => v, () => null);
     const platform = this.canSeePlatform;
-    const [projects, incidents, status, version, nodes, backups, me, users, mine] = await Promise.all([
+    const [projects, incidents, status, version, nodes, backups, me, users, mine, capacity] = await Promise.all([
       settle(firstValueFrom(this.api.getProjects())),
       settle(firstValueFrom(this.alerting.allIncidents('open'))),
       settle(firstValueFrom(this.api.getBootstrapStatus())),
@@ -94,7 +98,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
       settle(firstValueFrom(this.api.getMe())),
       this.auth.canManageUsers() ? settle(firstValueFrom(this.api.getUsers())) : Promise.resolve(null),
       settle(firstValueFrom(this.api.getMyAgentTokens())),
+      settle(firstValueFrom(this.api.getClusterCapacity())),
     ]) as any[];
+    this.capacity = capacity && capacity.percent ? capacity : null;
     this.myAgentTokens = Array.isArray(mine?.tokens)
       ? mine.tokens.filter((t: any) => t.isActive !== false && !t.revokedAt).length
       : null;
@@ -129,6 +135,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
       nodes: this.nodes,
       update: update && update.url ? update : null,
     });
+    const full = capacityAttention(this.capacity);
+    if (full) this.attention.push(full);
     this.checklist = buildChecklist({
       projects: this.projects,
       mfaEnabled: typeof me?.mfaEnabled === 'boolean' ? me.mfaEnabled : undefined,

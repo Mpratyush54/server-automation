@@ -29,9 +29,10 @@ export function isCairnWorkload(env: EnvLike, deployment: any): boolean {
   return deployment?.metadata?.name === `source-${env.id}` && labels['platform.io/project'] === env.projectId;
 }
 
-interface Snapshot { namespace: string; exists: boolean; deployments: any[]; quotas: any[]; limitRanges: any[]; pods: any[] }
+export interface Snapshot { namespace: string; exists: boolean; deployments: any[]; quotas: any[]; limitRanges: any[]; pods: any[] }
 
-async function snapshot(env: EnvLike, c: Clients, withPods: boolean): Promise<Snapshot> {
+/** The environment's Deployments, quotas, LimitRanges (and pods) after checking the namespace is its own. */
+export async function snapshot(env: EnvLike, c: Clients, withPods: boolean): Promise<Snapshot> {
   const namespace = autoscalingNamespace(env);
   if (isReservedNamespace(namespace)) throw new ResourceSettingsError('This environment still runs in a shared namespace. Redeploy it to move to its own namespace first.', 409);
   let ns: any;

@@ -66,4 +66,15 @@ describe('Environment autoscaling', () => {
     expect(f.componentInstance.saving).toBeFalse();
     expect(toast.error).toHaveBeenCalled();
   });
+
+  it('warns when the maximum replicas will not fit on the server', async () => {
+    api.validateEnvironmentAutoscaling = jasmine.createSpy().and.returnValue(of({ ok: true, quotaError: null,
+      capacity: { fits: false, message: "Won't fit: needs 3.5 CPU more, 920m CPU free." } }));
+    const f = await render();
+    f.componentInstance.settings.maxReplicas = 6;
+    await f.componentInstance.check();
+    f.detectChanges();
+    expect(api.validateEnvironmentAutoscaling).toHaveBeenCalledWith('project', 'env', { enabled: true, minReplicas: 1, maxReplicas: 6, targetCpuPercent: 70 });
+    expect(f.nativeElement.textContent).toContain("At 6 replicas: Won't fit: needs 3.5 CPU more, 920m CPU free.");
+  });
 });

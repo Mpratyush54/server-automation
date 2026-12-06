@@ -53,6 +53,11 @@ export type ArgoSyncEvent = {
   reasons: string[];
   path: string | null;
   targetRevision: string | null;
+  /**
+   * Images the Application runs (`status.summary.images`), known only for the latest operation:
+   * Argo CD keeps no image list per history entry.
+   */
+  images?: string[] | null;
 };
 
 /** Finished syncs of one Application: its latest operation plus the history entries. */
@@ -79,6 +84,7 @@ export function syncEventsFromApp(app: any): ArgoSyncEvent[] {
       reasons: failed ? argoOperationReasons(app) : [],
       path: op.syncResult?.source?.path || app.spec?.source?.path || null,
       targetRevision,
+      images: summaryImages(app),
     });
   }
   for (const h of status.history || []) {
@@ -102,16 +108,35 @@ export function syncEventsFromApp(app: any): ArgoSyncEvent[] {
   return events;
 }
 
+function summaryImages(app: any): string[] | null {
+  const images = app?.status?.summary?.images;
+  if (!Array.isArray(images)) return null;
+  const list = images.filter((i: unknown): i is string => typeof i === 'string' && !!i).map((i) => i.slice(0, 300));
+  return list.length ? [...new Set(list)].sort() : null;
+}
+
+/**
+ * Whether an Argo CD sync rolled out an image change that came from outside Cairn: an automated
+ * sync (a commit to the tracked branch, typically CI pinning a new image tag) whose images differ
+ * from the last ones Cairn recorded for the environment. `previous` null means none recorded yet.
+ */
+export function syncChangedImages(event: Pick<ArgoSyncEvent, 'automated' | 'images' | 'phase'>, previous: string[] | null): boolean {
+  if (event.automated !== true || event.phase !== 'Succeeded' || !event.images?.length) return false;
+  if (!previous) return true;
+  return previous.join(' ') !== event.images.join(' ');
+}
+
 /** True for syncs a Cairn deploy started (that deploy has its own history row). */
 export function isCairnDeploySync(event: Pick<ArgoSyncEvent, 'automated' | 'initiatedBy'>): boolean {
   return event.automated !== true && event.initiatedBy === CAIRN_DEPLOY_SYNC_USER;
 }
 
 /** The history row for an Argo CD sync. */
-export function deploymentFromSync(event: ArgoSyncEvent, env: { id: string; projectId: string }): Partial<Deployment> {
+export function deploymentFromSync(event: ArgoSyncEvent, env: { id: string; projectId: string }, previousImages: string[] | null = null): Partial<Deployment> {
   const failed = event.phase !== 'Succeeded';
   const revision = event.revision || '';
   const sha = /^[0-9a-f]{7,40}$/i.test(revision) ? revision.slice(0, 40) : 'unknown';
+  const fromCi = syncChangedImages(event, previousImages);
   const error = failed ? formatFailure(`Argo CD sync ${event.phase === 'Error' ? 'errored' : 'failed'}`, event.reasons.length ? event.reasons : event.message ? [event.message] : []) : undefined;
   return {
     projectId: env.projectId,
@@ -119,7 +144,7 @@ export function deploymentFromSync(event: ArgoSyncEvent, env: { id: string; proj
     version: (sha !== 'unknown' ? sha.slice(0, 7) : revision.slice(0, 100)) || 'argocd',
     branch: String(event.targetRevision || revision || 'HEAD').slice(0, 200),
     commitSha: sha,
-    imageTag: '',
+    imageTag: event.images?.length ? event.images.join(', ') : '',
     status: failed ? DeploymentStatus.FAILED : DeploymentStatus.DEPLOYED,
     deployedById: null,
     deployedAt: event.finishedAt ? new Date(event.finishedAt) : new Date(event.startedAt),
@@ -132,6 +157,8 @@ export function deploymentFromSync(event: ArgoSyncEvent, env: { id: string; proj
       syncStartedAt: event.startedAt,
       syncPhase: event.phase,
       ...(event.path ? { gitPath: event.path } : {}),
+      ...(event.images?.length ? { images: event.images } : {}),
+      ...(fromCi ? { trigger: 'ci', imageChanged: true } : {}),
       ...(event.message ? { argoMessage: event.message } : {}),
       ...(failed ? { error, failureReasons: event.reasons.length ? event.reasons : event.message ? [event.message] : [], failureSummary: `Argo CD sync ${event.phase === 'Error' ? 'errored' : 'failed'}` } : {}),
     },
@@ -147,6 +174,8 @@ export type SyncHistoryStore = {
   /** Cairn deploys (not recorded syncs) of the environment created at or after `since`. */
   cairnDeploys(environmentId: string, since: Date): Promise<Array<{ createdAt: Date; status: string }>>;
   insert(row: Partial<Deployment>): Promise<void>;
+  /** Images of the newest recorded sync of the environment that had any, or null. */
+  lastImages?(environmentId: string): Promise<string[] | null>;
 };
 
 function typeormStore(): SyncHistoryStore {
@@ -193,6 +222,17 @@ function typeormStore(): SyncHistoryStore {
       const repo = ds.getRepository(Deployment);
       await repo.save(repo.create(row));
     },
+    async lastImages(environmentId) {
+      const ds = await getDb();
+      const row = await ds.getRepository(Deployment).createQueryBuilder('d')
+        .where('d.environment_id = :environmentId', { environmentId })
+        .andWhere(`d.metadata ->> 'source' = :source`, { source: ARGO_SYNC_SOURCE })
+        .andWhere(`jsonb_typeof(d.metadata -> 'images') = 'array'`)
+        .orderBy('d.deployedAt', 'DESC')
+        .getOne();
+      const images = (row?.metadata as any)?.images;
+      return Array.isArray(images) && images.length ? images : null;
+    },
   };
 }
 
@@ -225,10 +265,12 @@ export async function recordArgoSyncs(store: SyncHistoryStore = typeormStore(), 
     if (!fresh.length) continue;
     const earliest = Math.min(...fresh.map((e) => new Date(e.startedAt).getTime()));
     const deploys = await store.cairnDeploys(env.id, new Date(earliest - DEPLOY_OWNERSHIP_MS));
+    let previousImages = fresh.some((e) => e.images?.length) && store.lastImages ? await store.lastImages(env.id) : null;
     // Oldest first, so history rows are created in sync order.
     for (const event of fresh.sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
       if (ownedByCairnDeploy(new Date(event.startedAt), deploys)) continue;
-      await store.insert(deploymentFromSync(event, env));
+      await store.insert(deploymentFromSync(event, env, previousImages));
+      if (event.images?.length) previousImages = event.images;
       recorded++;
     }
   }
