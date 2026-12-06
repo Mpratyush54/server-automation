@@ -198,6 +198,13 @@ export class ApiService {
   rotateEnvironmentSdkSecret(projectId: string, environmentId: string): Observable<any> {
     return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/sdk-secret/rotate`, {});
   }
+  // Moving from hand-made Secrets to the ones Cairn manages (found from the workloads only).
+  getSecretMigration(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/secret-migration`);
+  }
+  adoptRegistryAliases(projectId: string, names: string[], dryRun: boolean): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/secret-migration/adopt-aliases`, { names, dryRun });
+  }
   getArgoCDStatus(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/argocd-status`); }
   getProjectGitBranches(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/git/branches`); }
   getProjectGitCommits(projectId: string, branch: string, limit = 20): Observable<any> {

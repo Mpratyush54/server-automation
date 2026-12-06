@@ -1062,6 +1062,53 @@ paths:
           description: '`{ secretName, environmentId, tokenId, secret: created|updated|unchanged|error, warning?, note }`'
         '404':
           description: Unknown environment
+  /projects/{projectId}/environments/{environmentId}/secret-migration:
+    get:
+      tags: [Projects]
+      summary: Hand-made Secrets that duplicate cairn-registry / cairn-sdk, found from the workloads only
+      description: >-
+        Reads Deployments and StatefulSets (never Secrets): pull secrets named in imagePullSecrets whose
+        images are on the stored registry host, and Secrets read with secretKeyRef for PLATFORM_SDK_TOKEN or
+        PLATFORM_URL. Secrets loaded with envFrom are listed as unverified. Replacing or deleting old Secrets
+        is done on the server with `platformctl secrets migrate`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: environmentId, in: path, required: true, description: Environment id or name, schema: { type: string } }
+      responses:
+        '200':
+          description: '`{ environmentId, environment, namespace, deployed, registryHost, items: [{ kind: registry|sdk, secret, workloads, hosts?, keys?, status?, manifest?, replacement }], unverified: [{ secret, workloads }], command }`'
+        '404':
+          description: Unknown environment
+  /projects/{projectId}/secret-migration/adopt-aliases:
+    post:
+      tags: [Projects]
+      summary: Add hand-made pull secret names to the registry credential's extra names and write the aliases
+      description: >-
+        Needs the DevOps or Tech Lead role and a stored registry credential. `dryRun: true` only reports the
+        change. A user's own Secret of that name is never replaced from the API; it is reported in `pending`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names]
+              properties:
+                names: { type: array, items: { type: string } }
+                dryRun: { type: boolean }
+      responses:
+        '200':
+          description: '`{ dryRun, added, extraSecretNames, environments?, pending?: [{ environment, secret }], next? }`'
+        '400':
+          description: Invalid or too many names
+        '409':
+          description: No registry credential stored
   /projects/{projectId}/environment/{key}:
     put:
       tags: [Projects]
