@@ -6,7 +6,7 @@ jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CustomObject
 jest.mock('../../../src/config/database', () => ({ getDb: jest.fn() }));
 
 import {
-  ARGO_SYNC_SOURCE, argoSyncKey, deploymentFromSync, isCairnDeploySync, ownedByCairnDeploy, recordArgoSyncs, SyncHistoryStore, syncEventsFromApp,
+  ARGO_SYNC_SOURCE, argoSyncKey, deploymentFromSync, isCairnDeploySync, ownedByCairnDeploy, recordArgoSyncs, SyncHistoryStore, syncChangedImages, syncEventsFromApp,
 } from '../../../src/lib/argocd-sync-history';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -95,4 +95,24 @@ it('skips syncs a Cairn deploy owns or claimed, old syncs and unknown Applicatio
   );
   expect(await recordArgoSyncs(store, NOW)).toBe(0);
   expect(rows).toEqual([]);
+});
+
+it('marks an automated sync that changed the images as deployed by CI, with the images', async () => {
+  const okOp = { ...failedOp, phase: 'Succeeded', message: null };
+  const withImages = (images: string[]) => app({ operationState: okOp, summary: { images } });
+  const [event] = syncEventsFromApp(withImages(['reg.example/shop:2', 'reg.example/shop:2']));
+  expect(event.images).toEqual(['reg.example/shop:2']);
+  const row = deploymentFromSync(event, { id: 'env-dev', projectId: 'shop' }, ['reg.example/shop:1']);
+  expect(row.imageTag).toBe('reg.example/shop:2');
+  expect(row.metadata).toEqual(expect.objectContaining({ trigger: 'ci', imageChanged: true, images: ['reg.example/shop:2'] }));
+  // Same images: a plain auto-sync, not a CI image change.
+  expect(deploymentFromSync(event, { id: 'env-dev', projectId: 'shop' }, ['reg.example/shop:2']).metadata).not.toHaveProperty('trigger');
+  // Manual syncs and failed syncs are never labelled CI.
+  expect(syncChangedImages({ automated: false, phase: 'Succeeded', images: ['x'] }, null)).toBe(false);
+  expect(syncChangedImages({ automated: true, phase: 'Failed', images: ['x'] }, null)).toBe(false);
+
+  const { store, rows } = memoryStore([withImages(['reg.example/shop:3'])]);
+  store.lastImages = async () => ['reg.example/shop:2'];
+  expect(await recordArgoSyncs(store, NOW)).toBe(1);
+  expect(rows[0].metadata).toEqual(expect.objectContaining({ trigger: 'ci', images: ['reg.example/shop:3'] }));
 });

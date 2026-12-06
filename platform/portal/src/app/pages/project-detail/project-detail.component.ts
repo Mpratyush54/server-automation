@@ -31,7 +31,7 @@ import { HeatmapsComponent } from '../heatmaps/heatmaps.component';
 import { SyntheticsComponent } from '../synthetics/synthetics.component';
 import { StatusPageEditorComponent } from '../status-page/status-page-editor.component';
 import { ProjectAgentsComponent } from './project-agents.component';
-import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel } from './deploy-checks';
+import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel, historyRows } from './deploy-checks';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 
@@ -48,7 +48,12 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
 })
 export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit {
   project: any;
+  /** Deploy history without the pushes that started nothing (overview, current deployment). */
   deployments: any[] = [];
+  /** Every history row, including skipped pushes, for "Show skipped pushes". */
+  allDeployments: any[] = [];
+  /** History toggle: show pushes that started no build or deploy (off by default). */
+  showSkipped = false;
   files: any[] = [];
   logs: any[] = [];
   metrics: any[] = [];
@@ -460,8 +465,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   async loadDeployments() {
     if (!this.project) return;
     try {
-      this.deployments = await firstValueFrom(this.api.getProjectDeployments(this.project.id));
-    } catch { this.deployments = []; }
+      this.allDeployments = (await firstValueFrom(this.api.getProjectDeployments(this.project.id, { includeSkipped: true }))) || [];
+    } catch { this.allDeployments = []; }
+    this.deployments = historyRows(this.allDeployments, false, deploymentNeverRan);
   }
 
   async loadFiles() {
@@ -887,6 +893,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   depRowStatus(dep: any): StatusView {
     return deploymentNeverRan(dep) ? { label: 'Skipped', tone: 'neutral' } : deploymentStatus(dep?.status);
   }
+
+  /** History table rows: skipped pushes only with the toggle on. */
+  get historyDeployments(): any[] { return historyRows(this.allDeployments, this.showSkipped, deploymentNeverRan); }
+
+  /** How many history rows are pushes that started nothing. */
+  get skippedCount(): number { return this.allDeployments.filter((d) => deploymentNeverRan(d)).length; }
 
   /** A record that never ran has no image to roll back to or restart. */
   depNeverRan(dep: any): boolean {

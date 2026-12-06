@@ -40,6 +40,7 @@ import { ToastService, errorText } from '../../shared/feedback/feedback.service'
           </div>
         }
         <p>When enabled, a push to the linked branch builds and deploys this environment. A failed build leaves the running app in place.</p>
+        <p class="ci-mode-hint">Off: build and pin images in your own CI. Cairn deploys what CI commits or sends and lists it in the history as "Deployed by CI".</p>
       }
       <div class="build-table">
         <table><thead><tr><th>Commit</th><th>Branch</th><th>Status</th><th>Duration</th><th>Triggered by</th><th>Logs</th></tr></thead>

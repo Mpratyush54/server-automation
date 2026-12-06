@@ -182,7 +182,15 @@
       <section class="card card-flush" aria-labelledby="history-title">
         <div class="card-header">
           <h2 id="history-title">History</h2>
-          <button type="button" class="btn btn-sm btn-ghost" (click)="loadDeployments()">Refresh</button>
+          <div class="history-tools">
+            @if (skippedCount) {
+              <label class="history-toggle">
+                <input type="checkbox" name="showSkipped" [(ngModel)]="showSkipped">
+                Show skipped pushes ({{ skippedCount }})
+              </label>
+            }
+            <button type="button" class="btn btn-sm btn-ghost" (click)="loadDeployments()">Refresh</button>
+          </div>
         </div>
         <div class="table-scroll">
           <table>
@@ -196,7 +204,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (dep of deployments; track dep.id ?? $index) {
+              @for (dep of historyDeployments; track dep.id ?? $index) {
                 <tr>
                   <td>
                     {{ dep.version }}
@@ -204,6 +212,9 @@
                       <span class="cell-sub">No build ran for this push</span>
                     } @else if (depSource(dep)) {
                       <span class="cell-sub">{{ depSource(dep) }}</span>
+                      @if (dep.imageTag) {
+                        <span class="cell-sub">Image <span class="mono">{{ dep.imageTag }}</span></span>
+                      }
                     } @else {
                       <span class="cell-sub">Image <span class="mono">{{ dep.imageTag }}</span></span>
                     }
@@ -242,7 +253,7 @@
                   </td>
                 </tr>
               }
-              @if (deployments.length === 0) {
+              @if (historyDeployments.length === 0) {
                 <tr class="empty-row"><td colspan="5">Nothing deployed yet. Each deployment appears here so you can roll back to it later.</td></tr>
               }
             </tbody>

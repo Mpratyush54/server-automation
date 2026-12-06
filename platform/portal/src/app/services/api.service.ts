@@ -94,7 +94,12 @@ export class ApiService {
   cancelCommandRun(projectId: string, environmentId: string, runId: string): Observable<any> {
     return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}/cancel`, {});
   }
-  getProjectDeployments(projectId: string): Observable<any> { return this.http.get(`${this.base}/deployments/${projectId}`); }
+  /** Deploy history; `includeSkipped` adds the pushes that started nothing (hidden by default). */
+  getProjectDeployments(projectId: string, opts: { includeSkipped?: boolean } = {}): Observable<any> {
+    return opts.includeSkipped
+      ? this.http.get(`${this.base}/deployments/${projectId}`, { params: { includeSkipped: 'true' } })
+      : this.http.get(`${this.base}/deployments/${projectId}`);
+  }
   getDeployment(id: string): Observable<any> { return this.http.get(`${this.base}/deployments/${id}`); }
   terminateDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/terminate`, {}); }
 
