@@ -32,6 +32,7 @@ export class UsersComponent implements OnInit {
     gitlabId: '',
     githubId: '',
     isActive: true,
+    sendInvite: true,
   };
 
   isAdmin = false;
@@ -95,6 +96,7 @@ export class UsersComponent implements OnInit {
       gitlabId: '',
       githubId: '',
       isActive: true,
+      sendInvite: true,
     };
     this.showModal = true;
   }
@@ -112,6 +114,7 @@ export class UsersComponent implements OnInit {
       gitlabId: user.gitlabId || '',
       githubId: user.githubId || '',
       isActive: user.isActive !== false,
+      sendInvite: false,
     };
     this.showModal = true;
   }
@@ -138,13 +141,18 @@ export class UsersComponent implements OnInit {
       };
       if (this.currentUser.password) payload.password = this.currentUser.password;
 
+      let message = 'User saved';
       if (this.isEditMode) {
         await firstValueFrom(this.api.updateUser(this.currentUser.id, payload));
       } else {
-        await firstValueFrom(this.api.createUser(payload));
+        payload.sendInvite = this.currentUser.sendInvite;
+        const created: any = await firstValueFrom(this.api.createUser(payload));
+        message = created?.inviteEmail === 'queued' ? 'User created. Sign-in email sent.'
+          : created?.inviteEmail === 'not_configured' ? 'User created. No email sent: email is off in Settings.'
+          : 'User created';
       }
       this.showModal = false;
-      this.toast.ok(this.isEditMode ? 'User saved' : 'User created');
+      this.toast.ok(message);
       await this.loadUsers();
     } catch (err: any) {
       this.toast.error('User was not saved: ' + errorText(err));

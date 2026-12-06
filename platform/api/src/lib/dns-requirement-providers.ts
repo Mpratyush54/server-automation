@@ -1,10 +1,10 @@
 import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { Project } from '../entities/Project';
-import { SmtpConfig, SmtpProvider } from '../entities/SmtpConfig';
 import { normalizeHost } from './host-conflicts';
 import { portalHost } from './dns-check';
 import { DnsRequirementProvider, RequiredRecord, dnsRequirementProviders, ingressRecordValue, registerDnsRequirementProvider } from './dns-requirements';
+import { emailDnsProvider } from './email-dns';
 import { offsiteAdapter, readOffsiteTarget } from './offsite-backup';
 import { storageConnectionError } from './storage-service';
 
@@ -12,8 +12,8 @@ import { storageConnectionError } from './storage-service';
  * Built-in providers for the "Records to add" checklist (lib/dns-requirements.ts):
  *  - apps: every environment host (assigned or custom domain) → the ingress;
  *  - platform: the portal/API host (and the API or MCP host when it is a different one);
- *  - email: SPF / DKIM / DMARC (+ SES MAIL FROM) for the default email settings. The email
- *    settings feature may register its own provider with the id "email" to replace this one;
+ *  - email: SPF / DKIM / DMARC (+ SES MAIL FROM) from lib/email-dns.ts, the same rows
+ *    Settings > Email shows (one source of e-mail records);
  *  - backups: "Backup destination reachable" when an off-site target is configured.
  */
 
@@ -83,62 +83,6 @@ export const platformProvider: DnsRequirementProvider = {
   },
 };
 
-const SPF_INCLUDE: Partial<Record<SmtpProvider, string>> = {
-  [SmtpProvider.SES]: 'include:amazonses.com',
-  [SmtpProvider.SENDGRID]: 'include:sendgrid.net',
-  [SmtpProvider.MAILGUN]: 'include:mailgun.org',
-};
-
-/** SES region from an SMTP host such as email-smtp.eu-west-1.amazonaws.com. */
-export function sesRegion(host: string | null | undefined): string | null {
-  const m = /email-smtp(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com$/i.exec(String(host || '').trim());
-  return m ? m[1].toLowerCase() : null;
-}
-
-export function emailRecords(cfg: Pick<SmtpConfig, 'provider' | 'host' | 'fromEmail'> | null, env: NodeJS.ProcessEnv = process.env): RequiredRecord[] {
-  const domain = normalizeHost(String(cfg?.fromEmail || '').split('@')[1]);
-  if (!cfg || !domain) return [];
-  const ses = cfg.provider === SmtpProvider.SES || !!sesRegion(cfg.host);
-  const include = ses ? SPF_INCLUDE[SmtpProvider.SES]! : SPF_INCLUDE[cfg.provider];
-  const out: RequiredRecord[] = [
-    include
-      ? { id: 'email-spf', label: 'SPF', name: domain, type: 'TXT', value: `v=spf1 ${include} ~all`, match: { kind: 'txt-contains', value: include },
-        note: 'If the domain already has an SPF record, add the include to it. A domain may have only one SPF record.' }
-      : { id: 'email-spf', label: 'SPF', name: domain, type: 'TXT', value: 'v=spf1 include:<your mail provider> ~all', match: { kind: 'txt-prefix', value: 'v=spf1' },
-        note: 'Your mail provider documents the include to use.' },
-    ses
-      ? { id: 'email-dkim', label: 'DKIM', name: `<token>._domainkey.${domain}`, type: 'CNAME', value: '<token>.dkim.amazonses.com',
-        match: { kind: 'manual' }, note: 'Add the three CNAME records SES shows for this domain (Verified identities, DKIM). Cairn cannot read the tokens.' }
-      : { id: 'email-dkim', label: 'DKIM', name: `<selector>._domainkey.${domain}`, type: 'TXT', value: 'The DKIM record your mail provider gives you',
-        match: { kind: 'manual' }, note: 'Your mail provider shows the selector and value.' },
-    { id: 'email-dmarc', label: 'DMARC', name: `_dmarc.${domain}`, type: 'TXT', value: `v=DMARC1; p=none; rua=mailto:dmarc@${domain}`, match: { kind: 'txt-prefix', value: 'v=DMARC1' } },
-  ];
-  const mailFrom = normalizeHost(env.SES_MAIL_FROM_DOMAIN);
-  const region = sesRegion(cfg.host) || String(env.AWS_REGION || env.SES_REGION || '').trim() || null;
-  if (ses && mailFrom && region) {
-    out.push(
-      { id: 'email-mailfrom-mx', label: 'MAIL FROM (MX)', name: mailFrom, type: 'MX', value: `10 feedback-smtp.${region}.amazonses.com`, match: { kind: 'mx', value: `feedback-smtp.${region}.amazonses.com` } },
-      { id: 'email-mailfrom-spf', label: 'MAIL FROM (SPF)', name: mailFrom, type: 'TXT', value: 'v=spf1 include:amazonses.com ~all', match: { kind: 'txt-contains', value: 'include:amazonses.com' } },
-    );
-  } else if (ses) {
-    out.push({ id: 'email-mailfrom', label: 'MAIL FROM (optional)', name: `mail.${domain}`, type: 'MX', value: `10 feedback-smtp.${region || '<region>'}.amazonses.com`,
-      match: { kind: 'manual' }, note: 'Only if you set a custom MAIL FROM domain in SES. Also add TXT "v=spf1 include:amazonses.com ~all" at the same name.' });
-  }
-  return out;
-}
-
-export const emailProvider: DnsRequirementProvider = {
-  id: 'email',
-  label: 'Email sending',
-  order: 30,
-  async records() {
-    const ds = await getDb();
-    const repo = ds.getRepository(SmtpConfig);
-    const cfg = (await repo.findOne({ where: { isDefault: true } })) || (await repo.find({ take: 1 }))[0] || null;
-    return emailRecords(cfg);
-  },
-};
-
 export const backupsProvider: DnsRequirementProvider = {
   id: 'backups',
   label: 'Backups',
@@ -178,7 +122,7 @@ export function registerBuiltinDnsRequirementProviders(): void {
   if (registered) return;
   registered = true;
   const existing = dnsRequirementProviders().map((p) => p.id);
-  for (const p of [appsProvider, platformProvider, emailProvider, backupsProvider]) {
+  for (const p of [appsProvider, platformProvider, emailDnsProvider, backupsProvider]) {
     if (!existing.includes(p.id)) registerDnsRequirementProvider(p);
   }
 }

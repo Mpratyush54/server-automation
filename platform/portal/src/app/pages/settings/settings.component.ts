@@ -5,6 +5,7 @@ import { BackupSetupComponent } from './backup-setup.component';
 import { UpgradePanelComponent } from './upgrade-panel.component';
 import { CapacitySettingsComponent } from './capacity-settings.component';
 import { DnsRecordsComponent } from './dns-records.component';
+import { EmailSettingsComponent } from './email-settings.component';
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -21,7 +22,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent, CapacitySettingsComponent, DnsRecordsComponent],
+  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent, CapacitySettingsComponent, DnsRecordsComponent, EmailSettingsComponent],
   styleUrl: './settings.component.css',
   template: `
 <div class="page-header">
@@ -37,8 +38,10 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
   }
   <button type="button" [class.active]="activeTab === 'integrations'" [attr.aria-current]="activeTab === 'integrations' ? 'page' : null" (click)="activeTab = 'integrations'">Git linking</button>
   <button type="button" [class.active]="activeTab === 'capacity'" [attr.aria-current]="activeTab === 'capacity' ? 'page' : null" (click)="activeTab = 'capacity'">Capacity</button>
-  @if (isDevOps) {
+  @if (isAdmin) {
     <button type="button" [class.active]="activeTab === 'smtp'" [attr.aria-current]="activeTab === 'smtp' ? 'page' : null" (click)="activeTab = 'smtp'">Email</button>
+  }
+  @if (isDevOps) {
     <button type="button" [class.active]="activeTab === 'storage'" [attr.aria-current]="activeTab === 'storage' ? 'page' : null" (click)="activeTab = 'storage'">Storage</button>
     <button type="button" [class.active]="activeTab === 'usage'" [attr.aria-current]="activeTab === 'usage' ? 'page' : null" (click)="activeTab = 'usage'">Usage and costs</button>
     <button type="button" [class.active]="activeTab === 'rotate'" [attr.aria-current]="activeTab === 'rotate' ? 'page' : null" (click)="activeTab = 'rotate'">Rotate passwords</button>
@@ -145,120 +148,8 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
   </details>
 }
 
-<!-- Email -->
-@if (activeTab === 'smtp' && isDevOps) {
-  @if (smtpConfigs.length || !showSmtpForm) {
-  <section class="card card-flush st-section" aria-labelledby="st-smtp-list">
-    <div class="card-header">
-      <h2 id="st-smtp-list">Mail servers</h2>
-      @if (smtpConfigs.length && !showSmtpForm) {
-        <button type="button" class="btn btn-sm btn-primary" (click)="showSmtpForm = true">Add mail server</button>
-      }
-    </div>
-    @if (smtpConfigs.length === 0 && !showSmtpForm) {
-      <div class="st-empty">
-        <strong>No mail server yet</strong>
-        <span>Cairn needs one to send invitations, password resets and alerts by email.</span>
-        <button type="button" class="btn btn-primary btn-sm" (click)="showSmtpForm = true">Add mail server</button>
-      </div>
-    } @else if (smtpConfigs.length) {
-      <ul class="st-list">
-        @for (s of smtpConfigs; track s) {
-          <li>
-            <div class="st-item-head">
-              <div class="st-item-main">
-                <span class="st-item-tags">
-                  <span class="st-item-name">{{ s.name }}</span>
-                  @if (s.isDefault) { <span class="badge badge-active">Default</span> }
-                </span>
-                <span class="st-item-meta">{{ s.provider | uppercase }} · <span class="mono">{{ s.fromEmail }}</span></span>
-              </div>
-              <div class="st-item-actions">
-                <button type="button" class="btn btn-sm" (click)="testSmtp(s)">Send test</button>
-                <button type="button" class="btn btn-sm btn-ghost st-danger-text" (click)="deleteSmtp(s.id)">Delete</button>
-              </div>
-            </div>
-            @if (testResults[s.id]) {
-              <p class="st-item-result">
-                @if (testResults[s.id].success) {
-                  <span class="status status-ok">Test email sent</span>
-                } @else {
-                  <span class="status status-down">Test failed</span> <span class="secondary">{{ testResults[s.id].error }}</span>
-                }
-              </p>
-            }
-          </li>
-        }
-      </ul>
-    }
-  </section>
-  }
-
-  @if (showSmtpForm) {
-    <section class="card card-flush st-section" aria-labelledby="st-smtp-add">
-      <div class="card-header"><h2 id="st-smtp-add">Add a mail server</h2></div>
-      <div class="st-rows">
-        <div class="st-row">
-          <div class="st-label">
-            <label for="st-smtp-provider">Service</label>
-            <p>Who delivers the email.</p>
-          </div>
-          <div class="st-field">
-            <select id="st-smtp-provider" [(ngModel)]="newSmtp.provider">
-              <option value="custom">Any SMTP server</option>
-              <option value="ses">AWS SES</option>
-              <option value="sendgrid">SendGrid</option>
-              <option value="mailgun">Mailgun</option>
-            </select>
-            <input id="st-smtp-name" [(ngModel)]="newSmtp.name" placeholder="Name, e.g. Production SES" aria-label="Name">
-          </div>
-        </div>
-        @if (newSmtp.provider === 'custom' || newSmtp.provider === 'ses') {
-          <div class="st-row">
-            <div class="st-label">
-              <label for="st-smtp-host">{{ newSmtp.provider === 'ses' ? 'Region' : 'Server' }}</label>
-              <p>{{ newSmtp.provider === 'ses' ? 'The AWS region your SES account uses.' : 'Host name and port of the mail server.' }}</p>
-            </div>
-            <div class="st-field st-field-inline">
-              <input id="st-smtp-host" [(ngModel)]="newSmtp.host" [placeholder]="newSmtp.provider === 'ses' ? 'us-east-1' : 'smtp.example.com'">
-              @if (newSmtp.provider === 'custom') {
-                <input id="st-smtp-port" class="st-port" type="number" [(ngModel)]="newSmtp.port" placeholder="587" aria-label="Port">
-              }
-            </div>
-          </div>
-        }
-        <div class="st-row">
-          <div class="st-label">
-            <label for="st-smtp-pass">Credentials</label>
-            <p>Stored encrypted.</p>
-          </div>
-          <div class="st-field">
-            @if (newSmtp.provider !== 'sendgrid') {
-              <input id="st-smtp-user" [(ngModel)]="newSmtp.username" placeholder="Username or access key" autocomplete="off" aria-label="Username or access key">
-            }
-            <input id="st-smtp-pass" type="password" [(ngModel)]="newSmtp.password" [placeholder]="newSmtp.provider === 'sendgrid' || newSmtp.provider === 'mailgun' ? 'API key' : 'Password or secret'" autocomplete="new-password">
-          </div>
-        </div>
-        <div class="st-row">
-          <div class="st-label">
-            <label for="st-smtp-from">Sender</label>
-            <p>What people see in the From line.</p>
-          </div>
-          <div class="st-field">
-            <input id="st-smtp-from" [(ngModel)]="newSmtp.fromEmail" placeholder="noreply@yourdomain.com">
-            <input id="st-smtp-fromname" [(ngModel)]="newSmtp.fromName" placeholder="Name (optional), e.g. Cairn" aria-label="Sender name">
-            <label class="st-check st-check-inline"><input type="checkbox" id="smtpDefault" [(ngModel)]="newSmtp.isDefault"> Use this server by default</label>
-          </div>
-        </div>
-      </div>
-      <div class="st-footer">
-        <a class="st-learn" href="https://cairnpaas.dev/docs/operations/alerting" target="_blank" rel="noopener">Learn more</a>
-        <button type="button" class="btn btn-ghost" (click)="showSmtpForm = false">Cancel</button>
-        <button type="button" class="btn btn-primary" (click)="saveSmtp()">Save mail server</button>
-      </div>
-    </section>
-  }
-}
+<!-- Email (admin) -->
+@if (activeTab === 'smtp' && isAdmin) { <app-email-settings /> }
 
 <!-- Storage -->
 @if (activeTab === 'storage' && isDevOps) { <app-storage-settings /> }
@@ -582,15 +473,11 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 })
 export class SettingsComponent implements OnInit {
   activeTab = 'login';
-  /** Email tab: show the add-mail-server form. */
-  showSmtpForm = false;
   backupStatus: any[] = [];
   /** Where backups go and the PostgreSQL recovery window (#186). */
   backupOverview: any = null;
   backupError = '';
-  smtpConfigs: any[] = [];
   storageProviders: any[] = [];
-  testResults: Record<string, any> = {};
   storageTestResults: Record<string, any> = {};
   apiBase = '/api';
   isDevOps = false;
@@ -611,7 +498,6 @@ export class SettingsComponent implements OnInit {
     gitlabClientSecret: '',
   };
 
-  newSmtp: any = { name: '', provider: 'custom', host: '', port: 587, secure: false, username: '', password: '', fromEmail: '', fromName: '', isDefault: false };
   newStorage: any = { name: '', providerType: 'minio', endpointUrl: '', bucketName: '', isDefault: false, credentials: { accessKeyId: '', secretAccessKey: '', region: '', clientId: '', clientSecret: '', refreshToken: '' } };
   integrations: any = { githubToken: '', githubOrg: '', gitlabToken: '', gitlabUrl: 'https://gitlab.com', gitlabGroup: '', clickupToken: '', clickupListId: '' };
 
@@ -687,13 +573,13 @@ export class SettingsComponent implements OnInit {
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
-      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
+      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns'].includes(tab)) || (this.isAdmin && ['smtp', 'license', 'upgrade'].includes(tab)))) {
         this.activeTab = tab;
       }
     });
 
     if (this.isDevOps) {
-      await Promise.all([this.loadSmtp(), this.loadStorage(), this.loadIntegrations(), this.loadBackups()]);
+      await Promise.all([this.loadStorage(), this.loadIntegrations(), this.loadBackups()]);
     }
 
     this.apiBase = (window.location.origin.includes('4200')
@@ -743,42 +629,8 @@ export class SettingsComponent implements OnInit {
     }
   }
 
-  async loadSmtp() {
-    try { this.smtpConfigs = (await firstValueFrom(this.api.getSmtpConfigs())) ?? []; } catch { this.smtpConfigs = []; }
-  }
-
   async loadStorage() {
     try { this.storageProviders = await firstValueFrom(this.api.getStorageProviders()); } catch { this.storageProviders = []; }
-  }
-
-  async saveSmtp() {
-    try {
-      const payload = { ...this.newSmtp, apiKey: this.newSmtp.password };
-      await firstValueFrom(this.api.createSmtpConfig(payload));
-      this.newSmtp = { name: '', provider: 'custom', host: '', port: 587, secure: false, username: '', password: '', fromEmail: '', fromName: '', isDefault: false };
-      await this.loadSmtp();
-      this.showSmtpForm = false;
-      this.toast.ok('Mail server saved');
-    } catch (err: any) { this.toast.error('Mail server was not saved: ' + errorText(err)); }
-  }
-
-  async testSmtp(s: any) {
-    try {
-      const res = await firstValueFrom(this.api.testSmtpConfig(s.id, s.fromEmail));
-      this.testResults[s.id] = res;
-    } catch (err: any) { this.testResults[s.id] = { success: false, error: errorText(err) }; }
-  }
-
-  async deleteSmtp(id: string) {
-    const ok = await this.dialog.confirm({
-      title: 'Remove this mail server?',
-      message: 'Cairn stops sending email through it. Add it again to restore it.',
-      confirmLabel: 'Remove mail server',
-      danger: true,
-    });
-    if (!ok) return;
-    await firstValueFrom(this.api.deleteSmtpConfig(id));
-    await this.loadSmtp();
   }
 
   async saveStorage() {

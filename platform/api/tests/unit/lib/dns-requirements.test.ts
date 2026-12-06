@@ -8,8 +8,8 @@ import { DnsLookup, LookupResult, DNS_OFFLINE_NOTE } from '../../../src/lib/dns-
 import {
   DnsRequirementProvider, buildChecklist, checkRecord, dnsRequirementProviders, ingressRecordValue, registerDnsRequirementProvider, unregisterDnsRequirementProvider,
 } from '../../../src/lib/dns-requirements';
-import { appRecords, emailRecords, platformRecords, registerBuiltinDnsRequirementProviders, sesRegion } from '../../../src/lib/dns-requirement-providers';
-import { SmtpProvider } from '../../../src/entities/SmtpConfig';
+import { appRecords, platformRecords, registerBuiltinDnsRequirementProviders } from '../../../src/lib/dns-requirement-providers';
+import { emailDnsProvider, emailDnsRecords, sesRegion } from '../../../src/lib/email-dns';
 
 type Zone = Record<string, Partial<Record<'A' | 'AAAA' | 'CNAME' | 'TXT' | 'MX', string[]>>>;
 function zoneLookup(zone: Zone): DnsLookup {
@@ -76,6 +76,11 @@ describe('buildChecklist', () => {
     expect(list.sections[0].records[0]).toEqual(expect.objectContaining({ name: 'later.shop.dev', status: 'unreachable' }));
   });
 
+  it('uses the email settings provider (lib/email-dns.ts) as the one email section', () => {
+    registerBuiltinDnsRequirementProviders();
+    expect(dnsRequirementProviders().find((p) => p.id === 'email')).toBe(emailDnsProvider);
+  });
+
   it('registers providers by id, in order, and keeps one another feature registered first', () => {
     const email: DnsRequirementProvider = { id: 'email', label: 'Email (settings)', order: 30, records: async () => [] };
     registerDnsRequirementProvider(email);
@@ -114,24 +119,43 @@ describe('built-in records', () => {
     expect(ingressRecordValue({ ips: ['2001:db8::1'], hostnames: [] })).toEqual({ type: 'AAAA', value: '2001:db8::1' });
   });
 
-  it('derives SES email records from the default email settings', () => {
+  it('derives SES email records from the email settings, checked when SES_MAIL_FROM_DOMAIN is set', () => {
     expect(sesRegion('email-smtp.eu-west-1.amazonaws.com')).toBe('eu-west-1');
-    const rows = emailRecords({ provider: SmtpProvider.CUSTOM, host: 'email-smtp.eu-west-1.amazonaws.com', fromEmail: 'no-reply@Shop.dev' }, { SES_MAIL_FROM_DOMAIN: 'mail.shop.dev' });
+    expect(sesRegion('email-smtp-fips.us-east-1.amazonaws.com')).toBe('us-east-1');
+    const rows = emailDnsRecords({ provider: 'custom', host: 'email-smtp.eu-west-1.amazonaws.com', fromEmail: 'no-reply@Shop.dev' }, { SES_MAIL_FROM_DOMAIN: 'mail.shop.dev' });
     expect(rows.map((r) => [r.id, r.name, r.type, r.match.kind])).toEqual([
       ['email-spf', 'shop.dev', 'TXT', 'txt-contains'],
       ['email-dkim', '<token>._domainkey.shop.dev', 'CNAME', 'manual'],
-      ['email-dmarc', '_dmarc.shop.dev', 'TXT', 'txt-prefix'],
       ['email-mailfrom-mx', 'mail.shop.dev', 'MX', 'mx'],
       ['email-mailfrom-spf', 'mail.shop.dev', 'TXT', 'txt-contains'],
+      ['email-dmarc', '_dmarc.shop.dev', 'TXT', 'txt-prefix'],
     ]);
-    expect(rows[3].value).toBe('10 feedback-smtp.eu-west-1.amazonses.com');
+    expect(rows[2].value).toBe('10 feedback-smtp.eu-west-1.amazonses.com');
+    expect(rows[2].optional).toBeUndefined();
+  });
+
+  it('checks the email rows through public DNS', async () => {
+    const rows = emailDnsRecords({ provider: 'custom', host: 'email-smtp.eu-west-1.amazonaws.com', fromEmail: 'no-reply@shop.dev' }, { SES_MAIL_FROM_DOMAIN: 'mail.shop.dev' });
+    const lookup = zoneLookup({
+      'shop.dev': { TXT: ['v=spf1 include:amazonses.com ~all'] },
+      'mail.shop.dev': { MX: ['feedback-smtp.eu-west-1.amazonses.com'] },
+      '_dmarc.shop.dev': { TXT: ['v=DMARC1; p=none'] },
+    });
+    const checked = await Promise.all(rows.map((r) => checkRecord(r, ctx, lookup)));
+    expect(checked.map((r) => [r.id, r.status])).toEqual([
+      ['email-spf', 'ok'],
+      ['email-dkim', 'manual'],
+      ['email-mailfrom-mx', 'ok'],
+      ['email-mailfrom-spf', 'missing'],
+      ['email-dmarc', 'ok'],
+    ]);
   });
 
   it('gives generic SPF/DKIM/DMARC rows for other providers, and nothing without email settings', () => {
-    const rows = emailRecords({ provider: SmtpProvider.CUSTOM, host: 'smtp.mailhost.net', fromEmail: 'ops@shop.dev' }, {});
+    const rows = emailDnsRecords({ provider: 'custom', host: 'smtp.mailhost.net', fromEmail: 'ops@shop.dev' }, {});
     expect(rows.map((r) => r.id)).toEqual(['email-spf', 'email-dkim', 'email-dmarc']);
     expect(rows[0].match).toEqual({ kind: 'txt-prefix', value: 'v=spf1' });
-    expect(emailRecords(null)).toEqual([]);
-    expect(emailRecords({ provider: SmtpProvider.SES, host: null, fromEmail: 'broken' } as any)).toEqual([]);
+    expect(emailDnsRecords(null)).toEqual([]);
+    expect(emailDnsRecords({ provider: 'ses', host: undefined, fromEmail: 'broken' })).toEqual([]);
   });
 });

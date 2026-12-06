@@ -277,7 +277,7 @@
           <tbody>
             @for (c of channels; track c.id) {
               <tr>
-                <td>{{ c.name }}</td><td>{{ c.type }}</td><td>{{ c.destination || (c.config?.to?.join(', ')) || '—' }}</td><td>{{ c.minSeverity }}</td>
+                <td>{{ c.name }}</td><td>{{ c.type }}</td><td>{{ c.destination || (c.config?.to?.join(', ')) || (c.config?.members ? 'Project members' : '—') }}{{ c.config?.members && c.config?.to?.length ? ' + project members' : '' }}</td><td>{{ c.minSeverity }}</td>
                 <td class="ag-nowrap">{{ c.lastDeliveryAt ? (c.lastDeliveryAt | date:'short') : '—' }}</td>
                 <td class="ag-err">{{ c.lastError || c.secretError || '' }}</td>
                 <td><div class="ag-row-actions"><button type="button" class="btn btn-sm" (click)="testChannel(c)">Test</button><button type="button" class="btn btn-danger btn-sm" (click)="deleteItem('channels', c.id)">Delete</button></div></td>
@@ -298,6 +298,9 @@
           <div class="form-group"><label for="ag-c-sev">Minimum severity</label><select id="ag-c-sev" [(ngModel)]="newChannel.minSeverity"><option>info</option><option>warning</option><option>critical</option></select></div>
           @for (f of channelFields[newChannel.type]; track f.key) {
             <div class="form-group"><label [for]="'ag-c-' + f.key">{{ f.label }}</label><input [id]="'ag-c-' + f.key" [type]="f.secret ? 'password' : 'text'" autocomplete="off" [(ngModel)]="newChannel.fields[f.key]" [placeholder]="f.placeholder || ''"></div>
+          }
+          @if (newChannel.type === 'email') {
+            <div class="form-group"><label><input type="checkbox" id="ag-c-members" [(ngModel)]="newChannel.members"> Also email project members</label><span class="form-hint">Members who keep Alerts on in their profile.</span></div>
           }
         </div>
       </div>

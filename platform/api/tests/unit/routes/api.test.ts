@@ -113,9 +113,9 @@ describe('api.ts mount point', () => {
     expect(res.status).not.toBe(404);
   });
 
-  it('should mount setting routes — GET /api/settings/smtp responds (no 404)', async () => {
+  it('should mount setting routes — GET /api/settings/email responds (no 404)', async () => {
     const app = createApp();
-    const res = await request(app).get('/api/settings/smtp');
+    const res = await request(app).get('/api/settings/email');
     expect(res.status).not.toBe(404);
   });
 

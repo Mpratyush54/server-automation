@@ -7,17 +7,18 @@ import { AuthService } from '../../services/auth.service';
 import { MfaService, MfaStatus, downloadRecoveryCodes } from '../../services/mfa.service';
 import { MfaEnrollmentComponent } from '../../shared/mfa-enrollment.component';
 import { DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { NotificationPrefsComponent } from './notification-prefs.component';
 
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [FormsModule, MfaEnrollmentComponent],
+  imports: [FormsModule, MfaEnrollmentComponent, NotificationPrefsComponent],
   styleUrl: './profile.component.css',
   template: `
 <div class="page-header">
   <div>
     <h1 class="page-title">Profile</h1>
-    <p class="page-subtitle">Your name, how you sign in, and your password.</p>
+    <p class="page-subtitle">Your name, how you sign in, your password and which emails you get.</p>
   </div>
 </div>
 
@@ -92,6 +93,8 @@ import { DialogService, errorText } from '../../shared/feedback/feedback.service
         </li>
       </ul>
     </section>
+
+    <app-notification-prefs />
 
     <section class="card card-flush mfa-card" aria-labelledby="pf-mfa">
       <div class="card-header">

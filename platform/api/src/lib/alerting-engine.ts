@@ -26,7 +26,9 @@ import { AlertOncallSchedule } from '../entities/AlertOncallSchedule';
 import { AlertMonitor } from '../entities/AlertMonitor';
 import { AlertSlo } from '../entities/AlertSlo';
 import { Project } from '../entities/Project';
-import { SmtpConfig } from '../entities/SmtpConfig';
+import { resolveEmailConfig, ResolvedEmailConfig } from './email-config';
+import { isRetryableMailError, safeMailError } from './mail';
+import { optedInMemberEmails } from './email-notify';
 import { SEVERITIES, SEVERITY_RANK } from './alerting-rules';
 import { AlertMessage, axiosHttpPost, ChannelDeps, DeliveryError, sendToChannel, severityAllowed } from './alerting-channels';
 import { alertingSettings, alertingUrls } from './alerting-config';
@@ -467,28 +469,33 @@ export function retryDelayMs(attempts: number): number {
  * nodemailer errors: SMTP 5xx replies (bad recipient, auth rejected) and auth failures will
  * not succeed on retry; connection problems, timeouts and 4xx replies are retried.
  */
-export function classifySmtpError(err: any): DeliveryError {
-  const code = Number(err?.responseCode);
-  const message = `SMTP: ${String(err?.message || err).slice(0, 300)}`;
-  if (err?.code === 'EAUTH' || (Number.isFinite(code) && code >= 500)) return new DeliveryError(message, false);
-  return new DeliveryError(message, true);
+export function classifySmtpError(err: any, cfg?: ResolvedEmailConfig | null): DeliveryError {
+  // Same rule as lib/mail.ts: retried only when the server cannot have accepted the message
+  // (connection failure before the body, or a 4xx reply), so a retry never sends a duplicate.
+  return new DeliveryError(`SMTP: ${safeMailError(err, cfg)}`, isRetryableMailError(err));
 }
 
-async function defaultSendEmail(to: string[], subject: string, html: string): Promise<void> {
-  const smtp = await (await getDb()).getRepository(SmtpConfig).findOne({ where: { isDefault: true } });
-  if (!smtp) throw new DeliveryError('No default SMTP configuration', false);
+async function defaultSendEmail(to: string[], subject: string, html: string, text?: string): Promise<void> {
+  // Env override, then Settings -> Email (lib/email-config.ts).
+  const cfg = await resolveEmailConfig();
+  if (!cfg) throw new DeliveryError('E-mail is not set up (Settings > Email)', false);
   const { sendMail } = await import('./smtp-service');
   try {
     // Bounded like the HTTP channels: an unreachable server fails within the delivery
     // timeout (and is retried with backoff) instead of nodemailer's 2-minute default.
-    await sendMail(smtp as any, to, subject, html, { timeoutMs: alertingSettings().deliveryTimeoutMs });
+    await sendMail(cfg, to, subject, html, { timeoutMs: alertingSettings().deliveryTimeoutMs, ...(text ? { text } : {}) });
   } catch (err) {
-    throw classifySmtpError(err);
+    throw classifySmtpError(err, cfg);
   }
 }
 
 export function defaultChannelDeps(): ChannelDeps {
-  return { http: axiosHttpPost, sendEmail: defaultSendEmail, timeoutMs: alertingSettings().deliveryTimeoutMs };
+  return {
+    http: axiosHttpPost,
+    sendEmail: defaultSendEmail,
+    memberEmails: (projectId) => optedInMemberEmails(projectId, 'alerts'),
+    timeoutMs: alertingSettings().deliveryTimeoutMs,
+  };
 }
 
 /** Run `fn` over `items` with at most `limit` in flight; preserves start order. */

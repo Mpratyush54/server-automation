@@ -238,6 +238,8 @@ export const deployOperation = defineOperation<DeployState>({
       const env = dep.environmentId ? await ds.getRepository(Environment).findOne({ where: { id: dep.environmentId } }) : null;
       ctx.emit('deploy.email', {
         success: false,
+        deploymentId: dep.id,
+        projectId: dep.projectId,
         projectName: project?.name || '',
         environment: env?.name || dep.branch,
         version: dep.version,
@@ -488,6 +490,8 @@ export const deployOperation = defineOperation<DeployState>({
         ctx.emit('deploy.marker', { deploymentId: dep.id });
         ctx.emit('deploy.email', {
           success: true,
+          deploymentId: dep.id,
+          projectId: project.id,
           projectName: project.name,
           environment: env.name || dep.branch,
           version: dep.version,

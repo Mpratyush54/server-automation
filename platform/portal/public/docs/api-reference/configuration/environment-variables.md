@@ -54,16 +54,23 @@
 | `CLICKUP_TEAM_ID` | — | ClickUp workspace team ID | |
 | `CLICKUP_DEFAULT_LIST_ID` | — | Default list ID for bug reports | |
 | **SMTP / Email** | | | |
-| `SMTP_PROVIDER` | — | Provider type: `custom`, `ses`, `sendgrid`, `mailgun` | |
-| `SMTP_HOST` | — | SMTP server hostname | |
-| `SMTP_PORT` | `587` | SMTP server port | |
-| `SMTP_USER` | — | SMTP username | |
-| `SMTP_PASS` | — | SMTP password | |
-| `SMTP_FROM_EMAIL` | `noreply@DOMAIN` | From email address | |
-| `SMTP_FROM_NAME` | `Platform` | From display name | |
+| `SMTP_HOST` | — | Mail server host. With `SMTP_FROM_EMAIL`, turns on email from the environment ([Email](../../operations/email.md)) | |
+| `SMTP_PROVIDER` | — | `ses` builds the host `email-smtp.<SMTP_AWS_REGION>.amazonaws.com` when `SMTP_HOST` is empty | |
 | `SMTP_AWS_REGION` | `us-east-1` | AWS SES region (when `SMTP_PROVIDER=ses`) | |
-| `SMTP_AWS_KEY` | — | AWS SES access key | |
-| `SMTP_AWS_SECRET` | — | AWS SES secret key | |
+| `SMTP_PORT` | `587` | Mail server port (`465` with `SMTP_TLS=tls`) | |
+| `SMTP_TLS` | `starttls` | `starttls`, `tls` or `none` | |
+| `SMTP_USER` | — | SMTP username (for SES: the SES SMTP username, not an access key) | |
+| `SMTP_PASS` | — | SMTP password (for SES: the SES SMTP password). Keep it in a Secret | |
+| `SMTP_FROM_EMAIL` | — | From address | |
+| `SMTP_FROM_NAME` | `Cairn` | From name | |
+| `SMTP_REPLY_TO` | — | Reply-to address | |
+| `SMTP_CONFIG_MODE` | `override` | `override`: env settings win and Settings > Email is read-only. `seed`: copied into Settings > Email once at start when none are saved | |
+| `MAIL_RATE_PER_MINUTE` | `30` | Emails per minute per API process | |
+| `MAIL_QUEUE_MAX` | `500` | Queued emails per API process before new ones are dropped | |
+| `MAIL_TIMEOUT_MS` | `15000` | Timeout for one send | |
+| `MAIL_RETRY_DELAY_MS` | `5000` | Wait before the single retry | |
+| `SMTP_AWS_KEY` | — | Not used by the API (SES SMTP needs SMTP credentials in `SMTP_USER` / `SMTP_PASS`) | |
+| `SMTP_AWS_SECRET` | — | Not used by the API | |
 | `SENDGRID_API_KEY` | — | SendGrid API key (when `SMTP_PROVIDER=sendgrid`) | |
 | `MAILGUN_DOMAIN` | — | Mailgun sending domain (when `SMTP_PROVIDER=mailgun`) | |
 | `MAILGUN_API_KEY` | — | Mailgun API key | |

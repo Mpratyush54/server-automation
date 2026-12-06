@@ -31,6 +31,7 @@ import cicdRoutes from './cicd';
 import sdkRoutes from './sdk';
 import metricRoutes from './metrics';
 import settingRoutes from './settings';
+import emailSettingsRoutes from './email-settings';
 import auditLogRoutes from './audit-logs';
 import bugReportRoutes from './bug-reports';
 import dbProvisionRoutes from './db-provision';
@@ -97,6 +98,7 @@ router.use('/', webhookRoutes);
 router.use('/', cicdRoutes);
 router.use('/', sdkRoutes);
 router.use('/', metricRoutes);
+router.use('/', emailSettingsRoutes); // Settings -> Email (admin) + own notification preferences
 router.use('/', settingRoutes);
 router.use('/', gitAppRoutes); // GitHub App manifest flow + GitLab OAuth app automation (#35)
 router.use('/', auditLogRoutes);
