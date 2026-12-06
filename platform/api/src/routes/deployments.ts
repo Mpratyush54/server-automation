@@ -19,6 +19,7 @@ import { createOperation, newOperationId, runOperation } from '../lib/operations
 import { DEPLOY_OPERATION } from '../lib/deploy-op';
 import { idempotency } from '../middleware/idempotency';
 import { deploymentNeverRan, deployTrigger, visibleDeployments } from '../lib/push-decision';
+import { currentAuditAgent } from '../lib/audit-context';
 import { DeployFolderError, normalizeDeployFolder } from '../lib/deploy-folder';
 import { assertHostsFree, environmentHost, HostConflictError } from '../lib/host-conflicts';
 
@@ -158,7 +159,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
           ip: req.ip,
         });
       }
-      const trigger = deployTrigger(req as AuthenticatedRequest, body);
+      const trigger = deployTrigger(req as AuthenticatedRequest, body, currentAuditAgent()?.agent);
       const deployment = ds.getRepository(Deployment).create({
         projectId: body.projectId,
         environmentId: env.id,

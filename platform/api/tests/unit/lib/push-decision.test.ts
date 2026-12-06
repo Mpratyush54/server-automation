@@ -75,4 +75,9 @@ describe('deployTrigger', () => {
     expect(deployTrigger({ humanJwt: true })).toEqual({ trigger: 'portal' });
     expect(deployTrigger({ humanJwt: true }, { source: 'ci' })).toEqual({ trigger: 'ci' });
   });
+  it('labels an approved agent action by the agent that asked for it', () => {
+    expect(deployTrigger({ humanJwt: true }, {}, { kind: 'agent_token', name: 'github-actions' })).toEqual({ trigger: 'ci', via: 'github-actions' });
+    expect(deployTrigger({ humanJwt: true }, {}, { kind: 'mcp_grant', name: 'Claude' })).toEqual({ trigger: 'assistant', via: 'Claude' });
+    expect(deployTrigger({ humanJwt: true }, {}, null)).toEqual({ trigger: 'portal' });
+  });
 });

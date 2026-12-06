@@ -79,9 +79,18 @@ export function visibleDeployments<T extends Pick<Deployment, 'status' | 'enviro
 /** Who started a deploy through the API, stored on the row (`metadata.trigger`) for the history. */
 export type DeployTrigger = 'portal' | 'ci' | 'assistant';
 
-export function deployTrigger(req: { humanJwt?: boolean; sdkToken?: boolean; agentToken?: { kind?: string; name?: string } }, body?: { source?: unknown }): { trigger: DeployTrigger; via?: string } {
-  if (req.agentToken?.kind === 'mcp_grant') return { trigger: 'assistant', via: req.agentToken.name };
-  if (req.agentToken) return { trigger: 'ci', via: req.agentToken.name };
+/**
+ * `actingAgent` is the agent behind an approved typed action (lib/agent-act-as.ts): the route then
+ * runs as the approving person, so the request itself carries no agent token.
+ */
+export function deployTrigger(
+  req: { humanJwt?: boolean; sdkToken?: boolean; agentToken?: { kind?: string; name?: string } },
+  body?: { source?: unknown },
+  actingAgent?: { kind?: string; name?: string } | null,
+): { trigger: DeployTrigger; via?: string } {
+  const agent = req.agentToken || actingAgent || null;
+  if (agent?.kind === 'mcp_grant') return { trigger: 'assistant', via: agent.name };
+  if (agent) return { trigger: 'ci', via: agent.name };
   if (req.sdkToken) return { trigger: 'ci', via: 'SDK token' };
   if (body?.source === 'ci') return { trigger: 'ci' };
   return { trigger: 'portal' };
