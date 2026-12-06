@@ -66,13 +66,16 @@ export interface MigrationDetection {
 }
 
 const uniq = (xs: string[]) => [...new Set(xs)].sort();
+/** Lookup by Secret name for one call (no prototype, so any name is a plain key). */
+const table = <T>(): Record<string, T> => Object.create(null);
+const sorted = <T>(t: Record<string, T>): Array<[string, T]> => Object.keys(t).sort().map((k) => [k, t[k]]);
 
 /** Pure classification of workload pod templates. */
 export function detectFromWorkloads(workloads: WorkloadInput[], opts: { registryHost: string | null; aliases: string[] }): MigrationDetection {
   const host = opts.registryHost ? opts.registryHost.toLowerCase() : null;
-  const pull = new Map<string, { workloads: string[]; hosts: string[] }>();
-  const sdk = new Map<string, { keys: string[]; workloads: string[]; manifest: string[] }>();
-  const envFrom = new Map<string, string[]>();
+  const pull = table<{ workloads: string[]; hosts: string[] }>();
+  const sdk = table<{ keys: string[]; workloads: string[]; manifest: string[] }>();
+  const envFrom = table<string[]>();
   for (const w of workloads) {
     const id = `${w.kind}/${w.name}`;
     const spec = w.spec || {};
@@ -81,41 +84,41 @@ export function detectFromWorkloads(workloads: WorkloadInput[], opts: { registry
       const name = p?.name;
       if (!name || CAIRN_SECRETS.has(name)) continue;
       if (host && !images.includes(host)) continue; // a pull secret for another registry
-      const e = pull.get(name) || { workloads: [], hosts: [] };
+      const e = pull[name] || { workloads: [], hosts: [] };
       e.workloads.push(id);
       e.hosts.push(...(host ? [host] : images));
-      pull.set(name, e);
+      pull[name] = e;
     }
     for (const c of templateRefs(spec).containers) {
       for (const r of c.refs) {
         if (r.kind !== 'Secret' || CAIRN_SECRETS.has(r.name)) continue;
         if (r.via === 'env' && SDK_MARKER_KEYS.includes(r.keys[0])) {
-          const e = sdk.get(r.name) || { keys: [], workloads: [], manifest: [] };
+          const e = sdk[r.name] || { keys: [], workloads: [], manifest: [] };
           e.keys.push(r.keys[0]);
           e.workloads.push(id);
           e.manifest.push(`${id}, container ${c.name}: secretKeyRef { name: ${r.name}, key: ${r.keys[0]} } -> { name: ${SDK_SECRET_NAME}, key: ${r.keys[0]} }, or load all of ${SDK_SECRET_NAME} with envFrom: [{ secretRef: { name: ${SDK_SECRET_NAME} } }]`);
-          sdk.set(r.name, e);
+          sdk[r.name] = e;
         } else if (r.via === 'envFrom') {
-          envFrom.set(r.name, [...(envFrom.get(r.name) || []), id]);
+          envFrom[r.name] = [...(envFrom[r.name] || []), id];
         }
       }
     }
   }
   const aliases = new Set(opts.aliases);
   const items: Array<PullFinding | SdkFinding> = [];
-  for (const [secret, e] of [...pull.entries()].sort()) {
+  for (const [secret, e] of sorted(pull)) {
     items.push({
       kind: 'registry', secret, workloads: uniq(e.workloads), hosts: uniq(e.hosts),
       status: !host ? 'no-credential' : aliases.has(secret) ? 'listed' : 'adopt',
       replacement: `${REGISTRY_SECRET_NAME} under the name ${secret}`,
     });
   }
-  for (const [secret, e] of [...sdk.entries()].sort()) {
+  for (const [secret, e] of sorted(sdk)) {
     // envFrom of the same Secret elsewhere: the whole Secret should go to cairn-sdk there too.
-    for (const w of envFrom.get(secret) || []) e.manifest.push(`${w}: envFrom secretRef ${secret} -> ${SDK_SECRET_NAME} (keep ${secret} too if it holds other keys)`);
-    items.push({ kind: 'sdk', secret, keys: uniq(e.keys), workloads: uniq([...e.workloads, ...(envFrom.get(secret) || [])]), manifest: uniq(e.manifest), replacement: SDK_SECRET_NAME });
+    for (const w of envFrom[secret] || []) e.manifest.push(`${w}: envFrom secretRef ${secret} -> ${SDK_SECRET_NAME} (keep ${secret} too if it holds other keys)`);
+    items.push({ kind: 'sdk', secret, keys: uniq(e.keys), workloads: uniq([...e.workloads, ...(envFrom[secret] || [])]), manifest: uniq(e.manifest), replacement: SDK_SECRET_NAME });
   }
-  const unverified = [...envFrom.entries()].filter(([s]) => !sdk.has(s) && !pull.has(s)).sort()
+  const unverified = sorted(envFrom).filter(([s]) => !sdk[s] && !pull[s])
     .map(([secret, ws]) => ({ secret, workloads: uniq(ws) }));
   return { items, unverified };
 }
