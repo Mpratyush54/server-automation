@@ -216,7 +216,8 @@ router.post('/sdk/register', sdkTokenAuth, async (req: Request, res: Response) =
     // environment that already has a server-assigned namespace keeps it, so existing projects,
     // including ones that got a name-based namespace from older releases, keep working.
     const ns = env?.namespace || assignedNamespace(project.name, envName, project.id);
-    const host = `${ns}.${baseDomain}`;
+    // A custom domain set in the portal wins over the assigned host (lib/environment-domain.ts).
+    const host = normalizeHost(env?.customDomain) || `${ns}.${baseDomain}`;
     if (!env) {
       env = envRepo.create({
         name: envName as any,
