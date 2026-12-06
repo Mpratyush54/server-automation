@@ -3,13 +3,16 @@ import { loadKubeConfig } from './kube-config';
 import { isReservedNamespace } from './namespace-baseline';
 import { autoscalingNamespace } from './autoscaling';
 import { containerProblem } from './workload-diagnosis';
+import { CairnVariable, findOverrides } from './variable-overrides';
 
 /**
  * What runs in one environment, read from Kubernetes for the portal and read-only MCP tools:
  * pods with container states, the namespace's events, container logs (including the previous
  * container after a crash) and which Secrets and ConfigMaps the workloads reference.
  *
- * Secret and ConfigMap values never leave this module: only names and key names are returned.
+ * Secret and ConfigMap values never leave this module: only names and key names are returned,
+ * except the override check (lib/variable-overrides.ts), which may return a literal env value or a
+ * ConfigMap value for a plain Cairn variable to callers who may read plain values.
  */
 
 const body = (r: any) => r?.body || r;
@@ -189,14 +192,15 @@ export const READABLE_SECRETS = new Set(['cairn-sdk', 'cairn-registry']);
  * `pods`: Cairn does not read your own Secrets. Their state comes from what the kubelet reported:
  * missing when a pod could not start for that reason, present when a running pod uses it.
  */
-type Lookup = { exists: boolean | null; keys: string[]; source: 'read' | 'pods'; missingKeys?: string[]; error?: string };
+type Lookup = { exists: boolean | null; keys: string[]; source: 'read' | 'pods'; missingKeys?: string[]; error?: string; data?: Record<string, string> };
 
 async function readObject(c: Clients, namespace: string, kind: RefKind, name: string): Promise<Lookup> {
   try {
     const obj = body(kind === 'Secret' ? await c.core.readNamespacedSecret({ namespace, name }) : await c.core.readNamespacedConfigMap({ namespace, name }));
     // Key names only; the values are dropped here and never copied.
     const keys = [...new Set([...Object.keys(obj?.data || {}), ...Object.keys(obj?.binaryData || {}), ...Object.keys(obj?.stringData || {})])].sort();
-    return { exists: true, keys, source: 'read' };
+    // ConfigMap data stays internal for the override check; it is not part of any response.
+    return kind === 'ConfigMap' ? { exists: true, keys, source: 'read', data: { ...(obj?.data || {}) } } : { exists: true, keys, source: 'read' };
   } catch (e) {
     if (status(e) === 404) return { exists: false, keys: [], source: 'read' };
     if (status(e) === 403) return { exists: null, keys: [], source: 'read', error: `Cairn is not allowed to check this ${kind}` };
@@ -234,13 +238,21 @@ export function secretEvidence(pods: any[], events: any[]) {
   return { missing, missingKeys, inUse };
 }
 
+export interface VariableStatusOptions {
+  /** Cairn variables of this environment (global + its own); adds `overrides` to the result. */
+  variables?: CairnVariable[];
+  /** The caller may read plain variable values: literal env and ConfigMap values may be returned. */
+  revealValues?: boolean;
+}
+
 /**
  * For each Deployment and StatefulSet: the variables (names only) and every Secret or ConfigMap it
- * references, whether it exists, its key names where Cairn may read them, and missing keys.
+ * references, whether it exists, its key names where Cairn may read them, and missing keys. With
+ * `variables`, also which Cairn variables the containers set themselves (`overrides`).
  */
-export async function environmentVariableStatus(env: EnvRef, c: Clients = statusClients()) {
+export async function environmentVariableStatus(env: EnvRef, c: Clients = statusClients(), opts: VariableStatusOptions = {}) {
   const namespace = await environmentNamespace(env, c);
-  if (!namespace) return { namespace: autoscalingNamespace(env), deployed: false, workloads: [], objects: [] };
+  if (!namespace) return { namespace: autoscalingNamespace(env), deployed: false, workloads: [], objects: [], ...(opts.variables ? { overrides: [] } : {}) };
   const [deployments, statefulSets, pods, events] = await Promise.all([
     c.apps.listNamespacedDeployment({ namespace }).then(r => body(r).items || []),
     c.apps.listNamespacedStatefulSet({ namespace }).then(r => body(r).items || []).catch(() => []),
@@ -285,5 +297,18 @@ export async function environmentVariableStatus(env: EnvRef, c: Clients = status
     const found = await cache.get(k)!;
     return { kind, name, exists: found.exists, source: found.source, keys: found.keys, ...(found.error ? { error: found.error } : {}) };
   }));
-  return { namespace, deployed: true, workloads, objects };
+  let overrides;
+  if (opts.variables) {
+    const resolved = new Map<string, Lookup>();
+    for (const [k, p] of cache) resolved.set(k, await p);
+    overrides = findOverrides(opts.variables,
+      [...deployments.map((o: any) => ({ kind: 'Deployment', object: o })), ...statefulSets.map((o: any) => ({ kind: 'StatefulSet', object: o }))],
+      {
+        // A missing object sets nothing; one Cairn could not read might set anything (null).
+        configMap: name => { const f = resolved.get(`ConfigMap/${name}`); return f?.exists === false ? {} : f?.exists && f.data ? f.data : null; },
+        secretKeys: name => { const f = resolved.get(`Secret/${name}`); return f?.exists === false ? [] : f?.source === 'read' && f.exists ? f.keys : null; },
+      },
+      { revealValues: !!opts.revealValues });
+  }
+  return { namespace, deployed: true, workloads, objects, ...(overrides ? { overrides } : {}) };
 }
