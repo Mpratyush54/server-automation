@@ -1,15 +1,26 @@
 # Changelog
 
-## Unreleased
+## v2.0.9 (unreleased)
 
 ### Added
-- **Server capacity.** The dashboard shows how much CPU and memory is reserved on your servers and warns when pods are waiting for room. **Settings > Capacity** lists each server's allocatable, reserved and limits for administrators. The deploy form, container resources and autoscaling say `Won't fit: needs X, Y free` before a change that has no room, counting replicas and the rollout surge; you can still go ahead. Pods stuck in *Pending* explain why in the pod status and the deploy history. See [guides/capacity.md](guides/capacity.md).
+- **Email from Cairn.** Admins set up one mail server under **Settings > Email**. Presets cover Amazon SES (by region), SendGrid, Mailgun, Postmark, Resend, Google Workspace and Microsoft 365, and **Send test email** mails you. Cairn can now email new users a sign-in link, tell you when your deploy fails, and send alerts to project members. Each person picks what they get under **Profile > Email me when**. Saving or turning off email needs a recent two-factor confirmation. Settings from `SMTP_*` environment variables take precedence over the page and make it read-only. The page lists the SPF, DKIM, MAIL FROM and DMARC records to add. See [operations/email.md](operations/email.md).
+- **Domains and DNS.** Before a project domain change is saved, Cairn checks through public DNS that each new address points to this server. If one doesn't, it shows what each address points to now, with **Check again** and **Save anyway**. Each environment can have its own custom domain, and its **Domain and certificate** panel shows whether the HTTPS certificate is ready or why it is still pending. **Settings > DNS records** lists every record this install needs (apps, portal, email, backups) with a live check and copy buttons. Cairn never changes your DNS provider. See [guides/domains-and-dns.md](guides/domains-and-dns.md).
+- **Server capacity.** The dashboard shows how much CPU and memory is reserved on your servers and warns when pods are waiting for room. **Settings > Capacity** lists each server's allocatable, reserved and limits for administrators. Before a change that has no room, the deploy form, container resources and autoscaling say `Won't fit: needs X, Y free`. The check counts replicas and the rollout surge, and you can still go ahead. Pods stuck in *Pending* explain why in the pod status and the deploy history. See [guides/capacity.md](guides/capacity.md).
+- **Moving to Cairn-managed secrets.** If you made your own pull secret (such as `ghcr-pull`) or SDK secret before Cairn wrote `cairn-registry` and `cairn-sdk`, project settings now find it from your workloads, under **Secrets you made yourself**. A pull secret can be taken over by Cairn under the same name. For an SDK secret, you get the exact manifest lines to change. `sudo platformctl secrets migrate` replaces or removes the old Secrets on the server, and `platformctl upgrade` says when there are any. Your repository is never changed. See [guides/migrate-to-managed-secrets.md](guides/migrate-to-managed-secrets.md).
+- **Variables in a `cairn-env` Secret.** Each environment gets a `cairn-env` Secret holding its variables, updated on every deploy and a few seconds after a variable changes. Apps Cairn builds load it and restart when it changes; your own manifests can add `envFrom: [{ secretRef: { name: cairn-env } }]`. **Variables** marks a variable as *Overridden* when something else in the manifest wins over it, and says when a restart is needed. Names that can't be environment variables are skipped and listed. The Node SDK warns at startup when `process.env` disagrees with a Cairn variable. See [guides/secrets-management.md](guides/secrets-management.md).
 - **Deployed by CI.** Deploys from an agent or SDK token, and Argo CD syncs that change the running image, read *Deployed by CI* in the history with the commit and image.
 
 ### Fixed
-- **Skipped pushes filled the deploy history.** Pushes that start no build or deploy (for example with *Build from source on push* off because CI builds the image) no longer show in the history. **Show skipped pushes** brings them back. They stay in the audit log.
+- **Heatmaps with a consent banner.** Heatmaps now start when a visitor gives consent after the page has loaded: call `setConsent({ heatmaps: true })`, as for replay. The decision is remembered on the next visit. Revoking consent stops collection at once.
+- **Empty Heatmaps panel.** The panel now says why it is empty: the SDK has not reported heatmaps on, the project's privacy settings block analytics, no visitor has consented yet, or data is on its way. The Replays and Heatmaps panels show how many sessions replay records (1 in 10 by default).
+- **Dashboard warning after a failed deploy.** When the last deploy failed but Argo CD now reports the app healthy and in sync, the dashboard says *Healthy now* and drops it from *Needs attention*.
+- **Skipped pushes filled the deploy history.** Pushes that start no build or deploy no longer show in the history. This happens, for example, when *Build from source on push* is off because CI builds the image. **Show skipped pushes** brings them back, and they stay in the audit log.
 - **Raw error codes.** Messages like `step_up_required` now read as plain sentences, with a button where there is something to do (confirm it's you, open settings).
 - `platformctl harden --auto` prints a one-line summary when it succeeds.
+
+### Changed
+- **Audit log details** (from v2.0.8). Each entry lists its details as labelled values instead of raw JSON.
+- The old DevOps **Email** list under Settings is replaced by the admin-only **Settings > Email** page. Mail servers saved before keep working.
 
 ## v2.0.8 (2026-12-05)
 
