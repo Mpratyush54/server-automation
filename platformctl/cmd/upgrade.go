@@ -343,6 +343,8 @@ func runUpgrade(cmd *cobra.Command, _ []string) (runErr error) {
 		return fmt.Errorf("release is healthy; resume digest-refresh schedule: %w", e)
 	}
 	completed = true
+	// Hand-made pull/SDK secrets that Cairn manages now: one line, never fails the upgrade.
+	upgradeSecretsNotice(cmd.OutOrStdout())
 	return nil
 }
 
