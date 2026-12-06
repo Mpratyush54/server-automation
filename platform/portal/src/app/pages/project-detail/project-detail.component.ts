@@ -359,7 +359,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     } catch (err: any) {
       if (err?.error?.code === 'dns_not_ready' && err.error.dns) {
         this.domainDnsReport = err.error.dns;
-        this.domainDnsMessage = err.error.error || 'DNS for the new domain does not point to this server yet.';
+        this.domainDnsMessage = errorText(err, 'DNS for the new domain does not point to this server yet.');
       } else {
         this.toast.error('Project settings were not saved: ' + errorText(err));
       }

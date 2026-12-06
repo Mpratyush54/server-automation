@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
-import { ToastService } from '../../shared/feedback/feedback.service';
+import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 import { dnsStatusClass } from '../../shared/dns-check-table.component';
 
 export interface ChecklistRecord {
@@ -141,7 +141,7 @@ export class DnsRecordsComponent implements OnInit {
     try {
       this.list = await firstValueFrom(recheck ? this.api.recheckDnsRecords() : this.api.getDnsRecords());
     } catch (e: any) {
-      this.error = e?.error?.error || 'The records could not be checked. Try again.';
+      this.error = errorText(e, 'The records could not be checked. Try again.');
     } finally {
       this.loading = false;
     }

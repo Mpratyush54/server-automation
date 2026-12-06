@@ -71,6 +71,16 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
   host_conflict:
     { message: 'This address is already used by another environment.', useServerText: true },
 
+  // Domains and DNS
+  invalid_domain:
+    { message: 'Enter a domain such as example.com.' },
+  invalid_custom_domain:
+    { message: 'That custom domain is not valid. Enter a host such as app.example.com.', useServerText: true },
+  preview_custom_domain:
+    { message: 'Preview environments get one address per branch and cannot have a custom domain.' },
+  dns_not_ready:
+    { message: 'DNS does not point to this server yet. Add the records shown, or save anyway.', useServerText: true },
+
   // Server (host) operations and backups
   host_operations_disabled:
     { message: 'Portal actions on the server are off. Run the command on the server instead.', useServerText: true, action: SETTINGS },

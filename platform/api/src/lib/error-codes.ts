@@ -33,6 +33,11 @@ export const API_ERROR_CODES = [
   // Deploys and hosts
   'invalid_deploy_folder',
   'host_conflict',
+  // Domains and DNS
+  'invalid_domain',
+  'invalid_custom_domain',
+  'preview_custom_domain',
+  'dns_not_ready',
   // Server (host) operations and backups
   'host_operations_disabled',
   'HOST_OPERATION_RUNNING',

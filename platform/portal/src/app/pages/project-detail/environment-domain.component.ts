@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import { errorText } from '../../shared/feedback/feedback.service';
 import { DnsCheckReport, DnsCheckTableComponent, dnsStatusLabel } from '../../shared/dns-check-table.component';
 
 export interface CertificateRow {
@@ -168,9 +169,9 @@ export class EnvironmentDomainComponent {
       const body = e?.error || {};
       if (body.code === 'dns_not_ready' && body.dns) {
         this.pending = body.dns;
-        this.pendingText = body.error || 'DNS does not point to this server yet.';
+        this.pendingText = errorText(e, 'DNS does not point to this server yet.');
       } else {
-        this.error = body.error || 'The domain was not saved. Try again.';
+        this.error = errorText(e, 'The domain was not saved. Try again.');
       }
     } finally {
       this.busy = false;
@@ -185,7 +186,7 @@ export class EnvironmentDomainComponent {
       this.certificates = r?.certificates || [];
       this.certNote = r?.dnsNote || (r?.readError ? 'Certificate status is not available on this server.' : '');
     } catch (e: any) {
-      this.certError = e?.error?.error || 'Certificate status is unavailable. Try again.';
+      this.certError = errorText(e, 'Certificate status is unavailable. Try again.');
     } finally {
       this.certLoading = false;
     }

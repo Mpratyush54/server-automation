@@ -310,7 +310,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
     this.adoptPlan = null;
     const calls = this.environments.map((env) => this.api.getSecretMigration(this.project.id, env.id).pipe(
       map((r: any) => ({ ...r, environmentId: env.id, environment: env.name })),
-      catchError((e: any) => of({ environmentId: env.id, environment: env.name, error: e?.error?.error || 'Could not check this environment.' })),
+      catchError((e: any) => of({ environmentId: env.id, environment: env.name, error: errorText(e, 'Could not check this environment.') })),
     ));
     forkJoin(calls).subscribe({
       next: (results) => { this.migration = results; this.migrationChecked = true; this.migrationBusy = ''; },
@@ -332,7 +332,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
           text: `Cairn adds ${secret} to "Also create as" (${names}) and writes it in every environment from the saved credential. Where your own ${secret} still exists, Cairn leaves it until you replace it on the server.`,
         };
       },
-      error: (e: any) => { this.migrationBusy = ''; this.migrationError = e?.error?.error || 'Could not prepare the change. Try again.'; },
+      error: (e: any) => { this.migrationBusy = ''; this.migrationError = errorText(e, 'Could not prepare the change. Try again.'); },
     });
   }
 
@@ -351,7 +351,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
           for (const item of res.items || []) if (item.kind === 'registry' && item.secret === plan.secret) item.status = 'listed';
         }
       },
-      error: (e: any) => { this.migrationBusy = ''; this.migrationError = e?.error?.error || 'Could not adopt the name. Try again.'; },
+      error: (e: any) => { this.migrationBusy = ''; this.migrationError = errorText(e, 'Could not adopt the name. Try again.'); },
     });
   }
 
