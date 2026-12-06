@@ -7,7 +7,7 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from './alerting-api.service';
 import { internalUrlTree } from '../../shared/internal-link';
-import { DialogService } from '../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../shared/feedback/feedback.service';
 
 type Tab = 'incidents' | 'monitors' | 'slos' | 'silences' | 'channels' | 'oncall';
 
@@ -135,7 +135,7 @@ export class AlertingComponent implements OnInit {
   }
 
   private fail(err: any) {
-    this.error = err?.error?.error || err?.message || 'Request failed';
+    this.error = errorText(err, 'Request failed');
   }
 
   async reload() {

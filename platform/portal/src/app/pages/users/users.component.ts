@@ -77,7 +77,7 @@ export class UsersComponent implements OnInit {
     try {
       this.users = await firstValueFrom(this.api.getUsers());
     } catch (err: any) {
-      this.loadError = err.error?.error || err.message || 'Failed to load users';
+      this.loadError = errorText(err, 'Failed to load users');
       this.users = [];
     }
   }

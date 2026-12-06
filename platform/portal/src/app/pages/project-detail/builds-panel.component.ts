@@ -125,7 +125,7 @@ export class BuildsPanelComponent implements OnChanges, OnDestroy {
   async selectBuild(id: string) {
     this.selectedBuildId = id; this.logs = '';
     try { await this.loadLogs(id, this.generation); }
-    catch (error) { this.toast.error(errorText(error, 'Could not load build logs')); }
+    catch (error) { this.toast.apiError(error, 'Could not load build logs'); }
   }
   private async loadLogs(id: string, generation: number) {
     const result: any = await firstValueFrom(this.http.get(`${this.url}/${encodeURIComponent(id)}/logs`));
@@ -136,7 +136,7 @@ export class BuildsPanelComponent implements OnChanges, OnDestroy {
     try {
       await firstValueFrom(this.http.post(this.url, { environmentId: this.environmentId, branch: this.branch }));
       if (generation === this.generation) { this.toast.ok('Build queued'); await this.refresh(); }
-    } catch (error) { this.toast.error(errorText(error, 'Could not queue build')); }
+    } catch (error) { this.toast.apiError(error, 'Could not queue build'); }
     finally { if (generation === this.generation) this.busy = false; }
   }
   async approveRepository() {
@@ -144,7 +144,7 @@ export class BuildsPanelComponent implements OnChanges, OnDestroy {
     try {
       await firstValueFrom(this.http.post(`${this.url}/repository-approval`, { repositoryUrl: this.repository?.url }));
       if (generation === this.generation) { this.toast.ok('Repository approved for builds'); await this.refresh(); }
-    } catch (error) { this.toast.error(errorText(error, 'Could not approve the repository')); }
+    } catch (error) { this.toast.apiError(error, 'Could not approve the repository'); }
     finally { if (generation === this.generation) this.busy = false; }
   }
   async saveSettings(env: any) {
@@ -152,7 +152,7 @@ export class BuildsPanelComponent implements OnChanges, OnDestroy {
     try {
       await firstValueFrom(this.http.patch(`${this.url}/settings`, { environmentId: env.id, buildOnPush: env.buildOnPush, branch: env.buildBranch }));
       if (generation === this.generation) this.toast.ok('Build settings saved');
-    } catch (error) { this.toast.error(errorText(error, 'Could not save build settings')); }
+    } catch (error) { this.toast.apiError(error, 'Could not save build settings'); }
     finally { if (generation === this.generation) this.busy = false; }
   }
   duration(build: any): string {

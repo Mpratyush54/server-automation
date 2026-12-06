@@ -1,4 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, Injector, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { StepUpService } from '../../services/step-up.service';
+import { describeApiError } from '../error-messages';
 
 export type ToastTone = 'ok' | 'info' | 'warn' | 'down';
 
@@ -47,6 +50,7 @@ interface OpenDialog {
 export class ToastService {
   readonly toasts = signal<Toast[]>([]);
   private next = 1;
+  private injector = inject(Injector);
 
   show(text: string, tone: ToastTone = 'info', action?: Toast['action'], ms?: number): number {
     const id = this.next++;
@@ -61,6 +65,22 @@ export class ToastService {
   warn(text: string) { return this.show(text, 'warn'); }
   /** Errors: say what failed and, when known, what to do. */
   error(text: string) { return this.show(text, 'down'); }
+
+  /**
+   * An API error as a plain sentence (shared/error-messages.ts), never a bare code. Adds the
+   * action that fixes it when there is one: confirm with a second factor, or open a page.
+   */
+  apiError(err: any, fallback?: string) {
+    const d = describeApiError(err, fallback);
+    if (d.action === 'step-up') {
+      return this.show(d.text, 'down', { label: 'Confirm', run: () => { void this.injector.get(StepUpService).request(); } });
+    }
+    if (d.action) {
+      const { label, link } = d.action;
+      return this.show(d.text, 'down', { label, run: () => { void this.injector.get(Router).navigateByUrl(link); } });
+    }
+    return this.show(d.text, 'down');
+  }
 
   dismiss(id: number) {
     this.toasts.update((list) => list.filter((t) => t.id !== id));
@@ -98,7 +118,7 @@ export class DialogService {
   }
 }
 
-/** Plain error text from an HttpErrorResponse or Error. */
+/** Plain error text from an HttpErrorResponse or Error; API codes become sentences (shared/error-messages.ts). */
 export function errorText(err: any, fallback = 'Something went wrong'): string {
-  return err?.error?.error || err?.error?.message || (typeof err?.error === 'string' ? err.error : '') || err?.message || fallback;
+  return describeApiError(err, fallback).text;
 }

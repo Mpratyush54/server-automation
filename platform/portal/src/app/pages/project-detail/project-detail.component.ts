@@ -268,7 +268,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       this.newMember = { email: '', role: 'developer' };
       await this.loadMembers();
     } catch (err: any) {
-      this.memberError = err.error?.error || err.message || 'Failed to grant access';
+      this.memberError = errorText(err, 'Failed to grant access');
     } finally {
       this.memberBusy = false;
     }
@@ -399,7 +399,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         this.gitReleases = [];
       }
     } catch (err: any) {
-      this.gitError = err.error?.error || err.message || 'Failed to load branches from Git';
+      this.gitError = errorText(err, 'Failed to load branches from Git');
       if (!this.deployDto.branch) this.deployDto.branch = this.project?.gitRevision || this.project?.defaultBranch || 'HEAD';
     } finally {
       this.gitLoading = false;

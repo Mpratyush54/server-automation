@@ -656,7 +656,7 @@ export class SettingsComponent implements OnInit {
       this.mfaPolicySource = p.source;
       this.mfaPolicyMessage = 'Policy saved. It applies at each user\'s next sign-in.';
     } catch (err: any) {
-      this.mfaPolicyMessage = err?.error?.error || err?.message || 'Failed to save policy';
+      this.mfaPolicyMessage = errorText(err, 'Failed to save policy');
     } finally {
       this.savingMfaPolicy = false;
     }
@@ -759,7 +759,7 @@ export class SettingsComponent implements OnInit {
     try {
       const res = await firstValueFrom(this.api.testSmtpConfig(s.id, s.fromEmail));
       this.testResults[s.id] = res;
-    } catch (err: any) { this.testResults[s.id] = { success: false, error: err.error?.error || err.message }; }
+    } catch (err: any) { this.testResults[s.id] = { success: false, error: errorText(err) }; }
   }
 
   async deleteSmtp(id: string) {
@@ -787,7 +787,7 @@ export class SettingsComponent implements OnInit {
     try {
       const res = await firstValueFrom(this.api.testStorageProvider(s.id));
       this.storageTestResults[s.id] = res;
-    } catch (err: any) { this.storageTestResults[s.id] = { success: false, message: err.error?.error || err.message }; }
+    } catch (err: any) { this.storageTestResults[s.id] = { success: false, message: errorText(err) }; }
   }
 
   async setDefaultStorage(id: string) {
@@ -822,7 +822,7 @@ export class SettingsComponent implements OnInit {
       await this.loadIntegrations();
     } catch (err: any) {
       this.saveOk = false;
-      this.saveMessage = err.error?.error || err.message || 'Save failed';
+      this.saveMessage = errorText(err, 'Save failed');
       this.toast.error('Settings were not saved: ' + this.saveMessage);
     } finally {
       this.savingIntegrations = false;
@@ -886,7 +886,7 @@ export class SettingsComponent implements OnInit {
     } catch (err: any) {
       this.rotateError = err.status === 409
         ? 'Another secret rotation is already in progress.'
-        : err.error?.error || err.message || 'Rotation failed';
+        : errorText(err, 'Rotation failed');
       this.rotateAnswerLost = !err.status || err.status >= 500;
       // The API may have restarted mid-rotation: show the (resumed) operation.
       void this.loadLatestRotation();

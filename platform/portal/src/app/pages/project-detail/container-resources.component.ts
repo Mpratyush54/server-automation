@@ -2,7 +2,7 @@ import { Component, Input, OnChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
-import { ToastService } from '../../shared/feedback/feedback.service';
+import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 
 interface Values { requests: { cpu: string; memory: string }; limits: { cpu: string; memory: string } }
 
@@ -41,7 +41,7 @@ export class ContainerResourcesComponent implements OnChanges {
     this.loading = true;
     this.error = '';
     try { this.accept(await firstValueFrom(this.api.getEnvironmentResources(this.projectId, this.environmentId))); }
-    catch (e: any) { this.error = e.error?.error || 'Container resources are unavailable. Try refreshing.'; }
+    catch (e: any) { this.error = errorText(e, 'Container resources are unavailable. Try refreshing.'); }
     finally { this.loading = false; }
   }
 
@@ -71,7 +71,7 @@ export class ContainerResourcesComponent implements OnChanges {
       this.accept(result);
       this.toast.ok(result.updatedWorkloads ? 'Container resources saved. Pods are restarting with the new values.' : 'Container resources saved');
     } catch (e: any) {
-      this.error = e.error?.error || 'Container resources were not saved. Try again.';
+      this.error = errorText(e, 'Container resources were not saved. Try again.');
       this.toast.error(this.error);
     } finally { this.saving = false; }
   }
@@ -84,7 +84,7 @@ export class ContainerResourcesComponent implements OnChanges {
       this.accept(await firstValueFrom(this.api.resetEnvironmentResources(this.projectId, this.environmentId)));
       this.toast.ok('Container resources reset');
     } catch (e: any) {
-      this.error = e.error?.error || 'Container resources were not reset. Try again.';
+      this.error = errorText(e, 'Container resources were not reset. Try again.');
       this.toast.error(this.error);
     } finally { this.saving = false; }
   }
