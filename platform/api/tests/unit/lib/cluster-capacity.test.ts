@@ -4,8 +4,10 @@
  */
 import {
   capacityDetail, capacitySummary, checkFit, clusterCapacity, demand, fitDemand, freeOnNodes, limitRangeDefaults,
-  peakReplicas, podAmount, readClusterCapacity, shortResources, unschedulableMessage,
+  peakReplicas, podAmount, readClusterCapacity, resetCapacityCacheForTests, shortResources, unschedulableMessage, CAPACITY_CACHE_MS,
 } from '../../../src/lib/cluster-capacity';
+
+beforeEach(() => resetCapacityCacheForTests());
 
 const GI = 1024 ** 3;
 const MI = 1024 ** 2;
@@ -142,5 +144,34 @@ describe('fit', () => {
     const c = await readClusterCapacity(core);
     expect(c.percent.cpu).toBe(25);
     expect(core.listPodForAllNamespaces).toHaveBeenCalledWith({ fieldSelector: 'status.phase!=Succeeded,status.phase!=Failed' });
+  });
+});
+
+describe('snapshot cache', () => {
+  const api = () => ({
+    listNode: jest.fn(async () => ({ items: [node('node-1', '4', '16Gi')] })),
+    listPodForAllNamespaces: jest.fn(async () => ({ items: [pod('api', 'node-1', { cpu: '1' })] })),
+  });
+
+  it('lists the cluster once per window, shared by concurrent callers', async () => {
+    const core: any = api();
+    const t0 = 1_000_000;
+    const [a, b] = await Promise.all([readClusterCapacity(core, t0), readClusterCapacity(core, t0)]);
+    expect(a.percent.cpu).toBe(25);
+    expect(b.percent.cpu).toBe(25);
+    await readClusterCapacity(core, t0 + CAPACITY_CACHE_MS - 1);
+    expect(core.listPodForAllNamespaces).toHaveBeenCalledTimes(1);
+    expect(core.listNode).toHaveBeenCalledTimes(1);
+    // After the window the cluster is read again.
+    await readClusterCapacity(core, t0 + CAPACITY_CACHE_MS);
+    expect(core.listPodForAllNamespaces).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not keep a failed listing', async () => {
+    const core: any = api();
+    core.listPodForAllNamespaces.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(readClusterCapacity(core, 5_000)).rejects.toThrow('unavailable');
+    expect((await readClusterCapacity(core, 5_001)).percent.cpu).toBe(25);
+    expect(core.listPodForAllNamespaces).toHaveBeenCalledTimes(2);
   });
 });

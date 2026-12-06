@@ -63,4 +63,4 @@ The two `validate` endpoints under an environment take the same body as the `PUT
 
 Others get `{ "detail": false, "level", "percent", "nodes": <count>, "pendingCount" }`. `level` is `ok`, `high` (75% or more reserved) or `full` (90% or more, or pods waiting).
 
-Cairn reads nodes and pods with the list rights it already has for the Infrastructure page; no new permissions are needed.
+Cairn reads nodes and pods with the list rights it already has for the Infrastructure page; no new permissions are needed. Each API replica reuses one listing for 15 seconds, so the numbers can be that old.

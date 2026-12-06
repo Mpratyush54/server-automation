@@ -298,14 +298,46 @@ export async function capacityClient(): Promise<Pick<k8s.CoreV1Api, 'listNode' |
   return kc.makeApiClient(lib.CoreV1Api);
 }
 
-/** Lists nodes and pods (all namespaces) and computes the capacity. Throws when the API is unreachable. */
-export async function readClusterCapacity(client?: Pick<k8s.CoreV1Api, 'listNode' | 'listPodForAllNamespaces'>): Promise<ClusterCapacity> {
-  const core = client || await capacityClient();
-  const [nodes, pods] = await Promise.all([
-    core.listNode().then(items),
-    // Running and pending pods only: completed Jobs do not hold requests.
-    core.listPodForAllNamespaces({ fieldSelector: 'status.phase!=Succeeded,status.phase!=Failed' }).then(items),
-  ]);
+/**
+ * How long one node/pod listing is reused. Every validate call (typing in the resources form,
+ * opening the deploy form) and every dashboard refresh needs it, and listing every pod in the
+ * cluster is the expensive part.
+ */
+export const CAPACITY_CACHE_MS = 15_000;
+
+interface Snapshot { nodes: any[]; pods: any[] }
+
+/**
+ * One cached listing per API process, shared by concurrent callers while it loads.
+ *
+ * Per-process on purpose (like the database-insights cache): it holds derived, read-only cluster
+ * data, never auth, session or rate-limit state, so replicas may each keep their own copy and
+ * disagree for at most CAPACITY_CACHE_MS. A failed listing is not kept, so the next call retries.
+ * One slot, no Map: there is a single cluster.
+ */
+let cached: { at: number; snapshot: Promise<Snapshot> } | null = null;
+
+export function resetCapacityCacheForTests(): void { cached = null; }
+
+export async function cachedSnapshot(load: () => Promise<Snapshot>, now: number = Date.now(), ttlMs: number = CAPACITY_CACHE_MS): Promise<Snapshot> {
+  if (cached && now - cached.at < ttlMs) return cached.snapshot;
+  const entry = { at: now, snapshot: load() };
+  cached = entry;
+  entry.snapshot.catch(() => { if (cached === entry) cached = null; });
+  return entry.snapshot;
+}
+
+/** Lists nodes and pods (all namespaces), reused for CAPACITY_CACHE_MS, and computes the capacity. Throws when the API is unreachable. */
+export async function readClusterCapacity(client?: Pick<k8s.CoreV1Api, 'listNode' | 'listPodForAllNamespaces'>, now: number = Date.now()): Promise<ClusterCapacity> {
+  const { nodes, pods } = await cachedSnapshot(async () => {
+    const core = client || await capacityClient();
+    const [nodeList, podList] = await Promise.all([
+      core.listNode().then(items),
+      // Running and pending pods only: completed Jobs do not hold requests.
+      core.listPodForAllNamespaces({ fieldSelector: 'status.phase!=Succeeded,status.phase!=Failed' }).then(items),
+    ]);
+    return { nodes: nodeList, pods: podList };
+  }, now);
   return clusterCapacity(nodes, pods);
 }
 
