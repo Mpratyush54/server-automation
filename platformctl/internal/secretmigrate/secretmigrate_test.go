@@ -1,0 +1,486 @@
+package secretmigrate
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"text/template"
+)
+
+const (
+	projectID = "11111111-2222-3333-4444-555555555555"
+	ns        = "shop-production"
+	userToken = "sdk_live_0123456789abcdef0123456789abcdef"
+)
+
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func dockerConfig(hosts ...string) string {
+	auths := map[string]any{}
+	for _, h := range hosts {
+		auths[h] = map[string]string{"username": "u", "password": "hunter2-secret", "auth": b64("u:hunter2-secret")}
+	}
+	b, _ := json.Marshal(map[string]any{"auths": auths})
+	return b64(string(b))
+}
+
+type call struct {
+	stdin string
+	args  []string
+}
+
+// fakeKube answers kubectl calls from canned data and records every call.
+type fakeKube struct {
+	calls     []call
+	secrets   string            // SecretTemplate output
+	workloads string            // workload list JSON
+	values    map[string]string // "name/jsonpath" -> output
+	objects   map[string]string // name -> full JSON
+	fail      map[string]bool   // "verb" or "verb name" -> error
+	dbOut     map[string]string // SQL prefix -> output
+}
+
+func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
+	f.calls = append(f.calls, call{stdin, append([]string(nil), args...)})
+	j := strings.Join(args, " ")
+	switch {
+	case strings.Contains(j, " exec -i "):
+		for prefix, out := range f.dbOut {
+			if strings.Contains(stdin, prefix) {
+				return out, nil
+			}
+		}
+		return "", nil
+	case strings.Contains(j, "-n databases get pods"):
+		return "postgresql-0", nil
+	case strings.Contains(j, "secret platform-env"):
+		return b64("platform"), nil
+	case strings.HasPrefix(j, "get namespaces"):
+		return ns + "\t" + projectID + "\tproduction\n", nil
+	case strings.Contains(j, "get secrets -o go-template"):
+		return f.secrets, nil
+	case strings.Contains(j, "get "+WorkloadKinds):
+		return f.workloads, nil
+	case strings.Contains(j, "get secret ") && strings.Contains(j, "jsonpath="):
+		secret := args[4]
+		path := strings.TrimPrefix(args[len(args)-1], "jsonpath=")
+		return f.values[secret+"/"+path], nil
+	case strings.Contains(j, "get secret ") && strings.HasSuffix(j, "-o json"):
+		return f.objects[args[4]], nil
+	case len(args) > 0 && (args[0] == "replace" || args[0] == "create"):
+		if f.fail[args[0]] {
+			if args[0] == "create" && strings.Contains(stdin, `"registry-alias":"true"`) == false && strings.Contains(stdin, AliasLabel) == false {
+				return "", nil // the rollback create succeeds
+			}
+			return "", errors.New(args[0] + " refused")
+		}
+		return "", nil
+	case strings.Contains(j, " delete secret "):
+		if f.fail["delete"] {
+			return "", errors.New("delete refused")
+		}
+		return "", nil
+	}
+	return "", errors.New("unexpected kubectl " + j)
+}
+
+func (f *fakeKube) count(sub string) int {
+	n := 0
+	for _, c := range f.calls {
+		if strings.Contains(strings.Join(c.args, " "), sub) {
+			n++
+		}
+	}
+	return n
+}
+
+const workloadsJSON = `{"items":[
+ {"kind":"Deployment","metadata":{"name":"web"},"spec":{"template":{"spec":{
+   "imagePullSecrets":[{"name":"ghcr-pull"}],
+   "containers":[{"name":"app","image":"ghcr.io/acme/web:1","envFrom":[{"secretRef":{"name":"app-sdk"}}],
+     "env":[{"name":"DB_URL","valueFrom":{"secretKeyRef":{"name":"db","key":"url"}}}]}]}}}},
+ {"kind":"CronJob","metadata":{"name":"nightly"},"spec":{"jobTemplate":{"spec":{"template":{"spec":{
+   "containers":[{"name":"job","image":"ghcr.io/acme/job:1","env":[{"name":"PLATFORM_SDK_TOKEN","valueFrom":{"secretKeyRef":{"name":"job-sdk","key":"PLATFORM_SDK_TOKEN"}}}]}]}}}}}},
+ {"kind":"Pod","metadata":{"name":"web-abc","ownerReferences":[{"kind":"ReplicaSet","name":"web-1"}]},"spec":{
+   "containers":[{"name":"app","envFrom":[{"secretRef":{"name":"old-sdk"}}]}]}}
+]}`
+
+func secretLine(name, typ, managed, alias, keys string) string {
+	return strings.Join([]string{name, typ, managed, alias, keys}, "\t") + "\n"
+}
+
+func scenario() *fakeKube {
+	return &fakeKube{
+		secrets: secretLine("cairn-registry", typeDockerConfigJSON, "platform", "<no value>", ".dockerconfigjson,") +
+			secretLine("cairn-sdk", typeOpaque, "platform", "<no value>", "PLATFORM_ENVIRONMENT,PLATFORM_PROJECT_NAME,PLATFORM_SDK_TOKEN,PLATFORM_URL,") +
+			secretLine("ghcr-pull", typeDockerConfigJSON, "<no value>", "<no value>", ".dockerconfigjson,") +
+			secretLine("hub-pull", typeDockerConfigJSON, "", "", ".dockerconfigjson,") +
+			secretLine("multi-pull", typeDockerConfigJSON, "", "", ".dockerconfigjson,") +
+			secretLine("legacy-pull", typeDockerCfg, "", "", ".dockercfg,") +
+			secretLine("already-alias", typeDockerConfigJSON, "platform", "true", ".dockerconfigjson,") +
+			secretLine("app-sdk", typeOpaque, "", "", "PLATFORM_SDK_TOKEN,PLATFORM_URL,STRIPE_KEY,") +
+			secretLine("job-sdk", typeOpaque, "", "", "PLATFORM_SDK_TOKEN,") +
+			secretLine("old-sdk", typeOpaque, "", "", "PLATFORM_SDK_TOKEN,PLATFORM_URL,") +
+			secretLine("mixed-sdk", typeOpaque, "", "", "PLATFORM_URL,SMTP_PASSWORD,") +
+			secretLine("db", typeOpaque, "", "", "url,"),
+		workloads: workloadsJSON,
+		values: map[string]string{
+			`cairn-registry/{.data.\.dockerconfigjson}`: dockerConfig("ghcr.io"),
+			`ghcr-pull/{.data.\.dockerconfigjson}`:      dockerConfig("https://GHCR.io/v1/"),
+			`hub-pull/{.data.\.dockerconfigjson}`:       dockerConfig("https://index.docker.io/v1/"),
+			`multi-pull/{.data.\.dockerconfigjson}`:     dockerConfig("ghcr.io", "quay.io"),
+			`legacy-pull/{.data.\.dockercfg}`:           b64(`{"ghcr.io":{"auth":"eDp5"}}`),
+			`old-sdk/{.data.PLATFORM_SDK_TOKEN}`:        b64(userToken),
+		},
+		objects: map[string]string{
+			"ghcr-pull":   `{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockerconfigjson","metadata":{"name":"ghcr-pull","namespace":"` + ns + `","resourceVersion":"42","uid":"u-1"},"data":{".dockerconfigjson":"b2xk"}}`,
+			"legacy-pull": `{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockercfg","metadata":{"name":"legacy-pull","namespace":"` + ns + `","resourceVersion":"7","uid":"u-2","creationTimestamp":"2026-01-01T00:00:00Z","labels":{"team":"a"}},"data":{".dockercfg":"b2xk"}}`,
+		},
+		fail:  map[string]bool{},
+		dbOut: map[string]string{"SELECT 'ok=1'": "ok=1\n", "UPDATE project_registry_credentials": "listed=1\n", "UPDATE sdk_credentials": "revoked=99999999-0000-0000-0000-000000000001\n"},
+	}
+}
+
+func byName(t *testing.T, rep Report) map[string]Finding {
+	t.Helper()
+	m := map[string]Finding{}
+	for _, f := range rep.Findings {
+		m[f.Secret] = f
+	}
+	return m
+}
+
+func TestTemplatesPrintNoValues(t *testing.T) {
+	fixtureValue := b64("fixture-" + "value") // built at runtime: not a credential
+	list := map[string]any{"items": []any{
+		map[string]any{"metadata": map[string]any{"name": "ghcr-pull"}, "type": typeDockerConfigJSON,
+			"data": map[string]any{".dockerconfigjson": fixtureValue}},
+		map[string]any{"metadata": map[string]any{"name": "cairn-sdk", "labels": map[string]any{ManagedByLabel: "platform"}}, "type": typeOpaque,
+			"data": map[string]any{"PLATFORM_SDK_TOKEN": fixtureValue, "PLATFORM_URL": "aHR0cA=="}},
+	}}
+	var buf bytes.Buffer
+	if err := template.Must(template.New("s").Parse(SecretTemplate)).Execute(&buf, list); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if strings.Contains(out, fixtureValue) || strings.Contains(out, "aHR0cA==") {
+		t.Fatalf("template printed a value: %q", out)
+	}
+	got := ParseSecrets(out)
+	if len(got) != 2 || got[0].Name != "ghcr-pull" || got[0].Managed || got[1].Name != "cairn-sdk" || !got[1].Managed ||
+		strings.Join(got[1].Keys, ",") != "PLATFORM_SDK_TOKEN,PLATFORM_URL" {
+		t.Fatalf("parsed %+v from %q", got, out)
+	}
+	nsList := map[string]any{"items": []any{map[string]any{"metadata": map[string]any{"name": ns, "labels": map[string]any{ProjectLabel: projectID, EnvLabel: "production"}}}}}
+	buf.Reset()
+	if err := template.Must(template.New("n").Parse(NamespaceTemplate)).Execute(&buf, nsList); err != nil {
+		t.Fatal(err)
+	}
+	if n := ParseNamespaces(buf.String()); len(n) != 1 || n[0] != (Namespace{ns, projectID, "production"}) {
+		t.Fatalf("namespaces %+v", n)
+	}
+}
+
+func TestDetectClassifiesHandMadeSecrets(t *testing.T) {
+	f := scenario()
+	rep, err := Detect(f.run, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := byName(t, rep)
+	want := map[string]Action{
+		"ghcr-pull": ActionAdopt, "legacy-pull": ActionAdopt, "multi-pull": ActionKeep,
+		"app-sdk": ActionChangeManifests, "job-sdk": ActionChangeManifests, "old-sdk": ActionDelete, "mixed-sdk": ActionKeep,
+	}
+	if len(m) != len(want) {
+		t.Fatalf("findings %v", m)
+	}
+	for name, a := range want {
+		if m[name].Action != a {
+			t.Errorf("%s: action %s, want %s (%s)", name, m[name].Action, a, m[name].Reason)
+		}
+	}
+	for _, skip := range []string{"hub-pull", "already-alias", "cairn-sdk", "cairn-registry", "db"} {
+		if _, ok := m[skip]; ok {
+			t.Errorf("%s must not be a finding", skip)
+		}
+	}
+	if got := m["ghcr-pull"].Hosts; len(got) != 1 || got[0] != "ghcr.io" {
+		t.Errorf("hosts %v", got)
+	}
+	if len(m["app-sdk"].ExtraKeys) != 1 || !strings.Contains(strings.Join(m["app-sdk"].Manifest, "\n"), "add `envFrom: [{ secretRef: { name: cairn-sdk } }]`") {
+		t.Errorf("app-sdk manifest %v", m["app-sdk"].Manifest)
+	}
+	if !strings.Contains(strings.Join(m["job-sdk"].Manifest, "\n"), "CronJob/nightly, container job: `secretKeyRef: { name: job-sdk, key: PLATFORM_SDK_TOKEN }` -> `secretKeyRef: { name: cairn-sdk") {
+		t.Errorf("job-sdk manifest %v", m["job-sdk"].Manifest)
+	}
+	// The owned pod's reference to old-sdk does not count: its owner's template is what matters.
+	if len(m["old-sdk"].Uses) != 0 {
+		t.Errorf("old-sdk uses %v", m["old-sdk"].Uses)
+	}
+	// Detection never reads an SDK token and never runs a write.
+	if f.count("PLATFORM_SDK_TOKEN}") != 0 || f.count("replace") != 0 || f.count("delete") != 0 || f.count("create") != 0 {
+		t.Fatalf("detection made unexpected calls: %+v", f.calls)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(strings.Join(c.args, " "), "get secrets -o json") {
+			t.Fatal("detection listed Secret values")
+		}
+	}
+}
+
+func TestDetectWithoutCairnRegistryOffersNoPullAdoption(t *testing.T) {
+	f := scenario()
+	f.secrets = strings.Replace(f.secrets, secretLine("cairn-registry", typeDockerConfigJSON, "platform", "<no value>", ".dockerconfigjson,"), "", 1)
+	rep, err := Detect(f.run, ns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range rep.Findings {
+		if x.Kind == KindRegistry {
+			t.Fatalf("pull secret %s offered without a stored credential", x.Secret)
+		}
+	}
+	if _, err := Detect(f.run, "other-ns"); err == nil {
+		t.Fatal("unknown namespace must be refused")
+	}
+}
+
+func applyWith(t *testing.T, f *fakeKube, only ...string) []Outcome {
+	t.Helper()
+	rep, err := Detect(f.run, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := map[string]bool{}
+	for _, n := range only {
+		keep[n] = true
+	}
+	var sel Report
+	for _, x := range rep.Findings {
+		if keep[x.Secret] {
+			sel.Findings = append(sel.Findings, x)
+		}
+	}
+	db, err := OpenDB(f.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	return Apply(f.run, sel, Options{Host: "node-1", DB: db})
+}
+
+func TestAdoptReplacesInPlaceWithResourceVersion(t *testing.T) {
+	f := scenario()
+	out := applyWith(t, f, "ghcr-pull")
+	if len(out) != 1 || out[0].Result != "adopted" {
+		t.Fatalf("outcome %+v", out)
+	}
+	var replaced *call
+	for i, c := range f.calls {
+		if c.args[0] == "replace" {
+			replaced = &f.calls[i]
+		}
+		if strings.Contains(strings.Join(c.args, " "), "delete") {
+			t.Fatal("same-type adoption must not delete")
+		}
+	}
+	if replaced == nil {
+		t.Fatal("no replace")
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(replaced.stdin), &body); err != nil {
+		t.Fatal(err)
+	}
+	md := body["metadata"].(map[string]any)
+	labels := md["labels"].(map[string]any)
+	if md["resourceVersion"] != "42" || labels[AliasLabel] != "true" || labels[ManagedByLabel] != "platform" || labels[ProjectLabel] != projectID || labels[EnvLabel] != "production" {
+		t.Fatalf("alias body %v", body)
+	}
+	if body["data"].(map[string]any)[".dockerconfigjson"] != dockerConfig("ghcr.io") {
+		t.Fatal("alias must carry cairn-registry's data")
+	}
+	// Listed in the project's aliases before the swap; audit-logged after it.
+	sqls := dbStdins(f)
+	if len(sqls) != 2 || !strings.Contains(sqls[0], "project_registry_credentials") || !strings.Contains(sqls[1], "INSERT INTO audit_logs") {
+		t.Fatalf("db calls %v", sqls)
+	}
+	if !strings.Contains(strings.Join(lastExecArgs(f), " "), "action=secret_migration.alias_adopted") {
+		t.Fatalf("audit args %v", lastExecArgs(f))
+	}
+}
+
+func TestAdoptLegacyTypeRollsBackWhenCreateFails(t *testing.T) {
+	f := scenario()
+	f.fail["create"] = true
+	out := applyWith(t, f, "legacy-pull")
+	if len(out) != 1 || out[0].Result != "rolled-back" {
+		t.Fatalf("outcome %+v", out)
+	}
+	var creates []call
+	deleted := false
+	for _, c := range f.calls {
+		if c.args[0] == "create" {
+			creates = append(creates, c)
+		}
+		if strings.Contains(strings.Join(c.args, " "), "delete secret legacy-pull") {
+			deleted = true
+		}
+	}
+	if !deleted || len(creates) != 2 {
+		t.Fatalf("want delete + alias create + restore, got %+v", f.calls)
+	}
+	var restored map[string]any
+	if err := json.Unmarshal([]byte(creates[1].stdin), &restored); err != nil {
+		t.Fatal(err)
+	}
+	md := restored["metadata"].(map[string]any)
+	if restored["type"] != typeDockerCfg || md["labels"].(map[string]any)["team"] != "a" || md["resourceVersion"] != nil || md["uid"] != nil || md["creationTimestamp"] != nil {
+		t.Fatalf("restored body %v", restored)
+	}
+	if !strings.Contains(strings.Join(lastExecArgs(f), " "), "action=secret_migration.alias_rolled_back") {
+		t.Fatalf("rollback not audited: %v", lastExecArgs(f))
+	}
+}
+
+func TestAdoptSkipsWhenAliasCannotBeListed(t *testing.T) {
+	f := scenario()
+	f.dbOut["UPDATE project_registry_credentials"] = "listed=0\n"
+	out := applyWith(t, f, "ghcr-pull")
+	if out[0].Result != "skipped" || f.count("replace") != 0 {
+		t.Fatalf("outcome %+v calls %+v", out, f.calls)
+	}
+}
+
+func TestDeleteRefusedWhileReferenced(t *testing.T) {
+	f := scenario()
+	rep, _ := Detect(f.run, "")
+	var sel Report
+	for _, x := range rep.Findings {
+		if x.Secret == "old-sdk" {
+			sel.Findings = append(sel.Findings, x)
+		}
+	}
+	// A workload started using it between the dry run and --apply.
+	f.workloads = `{"items":[{"kind":"Deployment","metadata":{"name":"api"},"spec":{"template":{"spec":{"containers":[{"name":"c","envFrom":[{"secretRef":{"name":"old-sdk"}}]}]}}}}]}`
+	db, _ := OpenDB(f.run)
+	out := Apply(f.run, sel, Options{DB: db})
+	if out[0].Result != "skipped" || !strings.Contains(out[0].Detail, "Deployment/api") || f.count("delete") != 0 {
+		t.Fatalf("outcome %+v", out)
+	}
+	// And a referenced SDK secret is never planned for deletion in the first place.
+	for _, x := range rep.Findings {
+		if x.Action == ActionDelete && len(x.Uses) > 0 {
+			t.Fatalf("%s planned for deletion while referenced", x.Secret)
+		}
+	}
+}
+
+func TestDeleteRevokesTokenByHashOnly(t *testing.T) {
+	f := scenario()
+	out := applyWith(t, f, "old-sdk")
+	if len(out) != 1 || out[0].Result != "deleted" || len(out[0].RevokedTokens) != 1 {
+		t.Fatalf("outcome %+v", out)
+	}
+	sum := sha256.Sum256([]byte(userToken))
+	hash := hex.EncodeToString(sum[:])
+	found := false
+	for _, c := range f.calls {
+		all := c.stdin + strings.Join(c.args, " ")
+		if strings.Contains(all, userToken) || strings.Contains(all, b64(userToken)) && !strings.Contains(strings.Join(c.args, " "), "jsonpath") {
+			t.Fatalf("token value sent in %+v", c)
+		}
+		if strings.Contains(c.stdin, "UPDATE sdk_credentials") && strings.Contains(strings.Join(c.args, " "), "hash="+hash) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no revoke by hash in %+v", f.calls)
+	}
+}
+
+func TestKeepTokensSkipsRevocation(t *testing.T) {
+	f := scenario()
+	rep, _ := Detect(f.run, "")
+	var sel Report
+	for _, x := range rep.Findings {
+		if x.Secret == "old-sdk" {
+			sel.Findings = append(sel.Findings, x)
+		}
+	}
+	db, _ := OpenDB(f.run)
+	out := Apply(f.run, sel, Options{DB: db, KeepTokens: true})
+	if out[0].Result != "deleted" || f.count("PLATFORM_SDK_TOKEN}") != 0 {
+		t.Fatalf("outcome %+v", out)
+	}
+	for _, s := range dbStdins(f) {
+		if strings.Contains(s, "sdk_credentials") {
+			t.Fatal("revoked despite --keep-tokens")
+		}
+	}
+}
+
+func TestPrintDryRunAndNotice(t *testing.T) {
+	f := scenario()
+	rep, _ := Detect(f.run, "")
+	var buf bytes.Buffer
+	Print(&buf, rep, true)
+	out := buf.String()
+	for _, want := range []string{
+		"dry run: nothing was changed",
+		"ghcr-pull: pull secret for ghcr.io, used by Deployment/web",
+		"would replace with cairn-registry under the name ghcr-pull",
+		"old-sdk: SDK secret (PLATFORM_SDK_TOKEN, PLATFORM_URL), used by no workload",
+		"would delete; replaced by cairn-sdk",
+		"change manifests to use cairn-sdk",
+		"platformctl secrets migrate --apply",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dry run output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "hunter2") {
+		t.Fatal("output carries a credential")
+	}
+	n := Notice(rep)
+	if !strings.HasPrefix(n, "Notice: 7 hand-made Secret(s)") || !strings.HasSuffix(n, CommandDryRun) || strings.Contains(n, "\n") {
+		t.Fatalf("notice %q", n)
+	}
+	if Notice(Report{}) != "" {
+		t.Fatal("empty report must print no notice")
+	}
+}
+
+func TestConfigHostsAndNormalize(t *testing.T) {
+	h, err := ConfigHosts(dockerConfig("https://index.docker.io/v1/", "GHCR.IO", "registry.example.com:5000/path"), false)
+	if err != nil || strings.Join(h, ",") != "docker.io,ghcr.io,registry.example.com:5000" {
+		t.Fatalf("%v %v", h, err)
+	}
+	if _, err := ConfigHosts("!!", false); err == nil {
+		t.Fatal("bad base64 must fail")
+	}
+}
+
+func dbStdins(f *fakeKube) []string {
+	var out []string
+	for _, c := range f.calls {
+		if strings.Contains(strings.Join(c.args, " "), " exec -i ") {
+			out = append(out, c.stdin)
+		}
+	}
+	return out
+}
+
+func lastExecArgs(f *fakeKube) []string {
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if strings.Contains(strings.Join(f.calls[i].args, " "), " exec -i ") {
+			return f.calls[i].args
+		}
+	}
+	return nil
+}

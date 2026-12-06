@@ -79,6 +79,7 @@
   <url><loc>https://cairnpaas.dev/docs/guides/heatmaps</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/host-hardening</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/mfa</loc></url>
+  <url><loc>https://cairnpaas.dev/docs/guides/migrate-to-managed-secrets</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/monitoring</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/namespace-isolation</loc></url>
   <url><loc>https://cairnpaas.dev/docs/guides/observability</loc></url>
