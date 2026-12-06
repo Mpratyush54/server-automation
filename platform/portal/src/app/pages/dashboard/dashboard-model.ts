@@ -150,7 +150,7 @@ export const RECOVERED_STATUS = 'The last deploy failed, but the app is healthy 
  * failed, but the app is healthy now" and no longer shows in "Needs attention".
  */
 export function applyLiveHealth(apps: AppRow[], health: Record<string, EnvHealth | null | undefined>): AppRow[] {
-  return apps.map((a) => {
+  return apps.map((a): AppRow => {
     let changed = false;
     const envs = a.envs.map((e) => {
       if (e.tone !== 'down' || !isHealthyNow(health[healthKey(a.id, e.name)])) return e;
