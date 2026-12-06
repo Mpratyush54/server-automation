@@ -43,6 +43,7 @@ type fakeKube struct {
 	objects   map[string]string // name -> full JSON
 	fail      map[string]bool   // "verb" or "verb name" -> error
 	dbOut     map[string]string // SQL prefix -> output
+	nsList    string            // NamespaceTemplate output (default: ns only)
 }
 
 func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
@@ -61,6 +62,9 @@ func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
 	case strings.Contains(j, "secret platform-env"):
 		return b64("platform"), nil
 	case strings.HasPrefix(j, "get namespaces"):
+		if f.nsList != "" {
+			return f.nsList, nil
+		}
 		return ns + "\t" + projectID + "\tproduction\n", nil
 	case strings.Contains(j, "get secrets -o go-template"):
 		return f.secrets, nil
@@ -69,6 +73,9 @@ func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
 	case strings.Contains(j, "get secret ") && strings.Contains(j, "jsonpath="):
 		secret := args[4]
 		path := strings.TrimPrefix(args[len(args)-1], "jsonpath=")
+		if v, ok := f.values[args[1]+"/"+secret+"/"+path]; ok && args[0] == "-n" {
+			return v, nil // namespace-specific answer
+		}
 		return f.values[secret+"/"+path], nil
 	case strings.Contains(j, "get secret ") && strings.HasSuffix(j, "-o json"):
 		return f.objects[args[4]], nil
@@ -354,6 +361,97 @@ func TestAdoptSkipsWhenAliasCannotBeListed(t *testing.T) {
 	out := applyWith(t, f, "ghcr-pull")
 	if out[0].Result != "skipped" || f.count("replace") != 0 {
 		t.Fatalf("outcome %+v calls %+v", out, f.calls)
+	}
+}
+
+func TestAdoptWritesAliasInOtherEnvironments(t *testing.T) {
+	const other = "99999999-8888-7777-6666-555555555555"
+	f := scenario()
+	f.nsList = "shop-development\t" + projectID + "\tdevelopment\n" +
+		"shop-preview\t" + projectID + "\tpreview\n" +
+		ns + "\t" + projectID + "\tproduction\n" +
+		"shop-qa\t" + projectID + "\tqa\n" +
+		"shop-staging\t" + projectID + "\tstaging\n" +
+		"elsewhere\t" + other + "\tproduction\n"
+	cfgPath := `{.data.\.dockerconfigjson}`
+	f.values["shop-staging/cairn-registry/"+cfgPath] = dockerConfig("ghcr.io", "staging")
+	f.values["shop-preview/cairn-registry/"+cfgPath] = "" // not deployed yet: skipped
+	f.values["shop-development/ghcr-pull/"+aliasStatePath] = "9|platform|true"
+	f.values["shop-qa/ghcr-pull/"+aliasStatePath] = "5||" // the user's own Secret
+	rep, err := Detect(f.run, ns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sel Report
+	for _, x := range rep.Findings {
+		if x.Secret == "ghcr-pull" {
+			sel.Findings = append(sel.Findings, x)
+		}
+	}
+	db, err := OpenDB(f.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	out := Apply(f.run, sel, Options{Host: "node-1", DB: db})
+	if len(out) != 1 || out[0].Result != "adopted" {
+		t.Fatalf("outcome %+v", out)
+	}
+	if !strings.Contains(out[0].Detail, "also written in development, staging") || !strings.Contains(out[0].Detail, "not written in qa") {
+		t.Fatalf("detail %q", out[0].Detail)
+	}
+	writes := map[string]map[string]any{} // namespace -> body
+	verbs := map[string]string{}
+	for _, c := range f.calls {
+		if c.args[0] != "replace" && c.args[0] != "create" {
+			continue
+		}
+		var body map[string]any
+		if err := json.Unmarshal([]byte(c.stdin), &body); err != nil {
+			t.Fatal(err)
+		}
+		n := body["metadata"].(map[string]any)["namespace"].(string)
+		writes[n], verbs[n] = body, c.args[0]
+	}
+	if len(writes) != 3 || verbs[ns] != "replace" || verbs["shop-development"] != "replace" || verbs["shop-staging"] != "create" {
+		t.Fatalf("writes %v", verbs)
+	}
+	st := writes["shop-staging"]
+	md := st["metadata"].(map[string]any)
+	labels := md["labels"].(map[string]any)
+	if md["name"] != "ghcr-pull" || md["resourceVersion"] != nil || labels[EnvLabel] != "staging" || labels[AliasLabel] != "true" || labels[ProjectLabel] != projectID {
+		t.Fatalf("staging alias %v", st)
+	}
+	if st["data"].(map[string]any)[".dockerconfigjson"] != dockerConfig("ghcr.io", "staging") {
+		t.Fatal("the alias must carry that namespace's cairn-registry data")
+	}
+	if writes["shop-development"]["metadata"].(map[string]any)["resourceVersion"] != "9" {
+		t.Fatal("an existing alias is replaced guarded by its resourceVersion")
+	}
+	audit := strings.Join(lastExecArgs(f), " ")
+	if !strings.Contains(audit, `"alsoWritten":["development","staging"]`) || !strings.Contains(audit, `"leftAlone":["qa"]`) {
+		t.Fatalf("audit %s", audit)
+	}
+	// In other namespaces only labels and resourceVersions are read, never a Secret's data.
+	for _, c := range f.calls {
+		j := strings.Join(c.args, " ")
+		if strings.Contains(j, "get secret ghcr-pull") && !strings.Contains(j, "-n "+ns+" ") && !strings.Contains(j, aliasStatePath) {
+			t.Fatalf("read another namespace's Secret: %s", j)
+		}
+	}
+}
+
+func TestDBExecNamesTheCNPGContainer(t *testing.T) {
+	f := scenario()
+	db, err := OpenDB(f.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db.Container != "postgres" {
+		t.Fatalf("container %q", db.Container)
+	}
+	if !strings.Contains(strings.Join(lastExecArgs(f), " "), "exec -i postgresql-0 -c postgres -- bash") {
+		t.Fatalf("exec args %v", lastExecArgs(f))
 	}
 }
 

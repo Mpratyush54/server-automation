@@ -19,6 +19,9 @@ type DB struct {
 	Run      Runner
 	Pod      string
 	Database string
+	// Container is passed to kubectl exec -c when known: "postgres" for a CloudNativePG pod, whose
+	// init container otherwise makes kubectl print "Defaulted container" on every statement.
+	Container string
 }
 
 // inPodScript: $1 is the database, the rest are psql -v arguments.
@@ -34,8 +37,10 @@ var hashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // OpenDB finds the PostgreSQL pod (CloudNativePG primary first) and the platform database, and
 // checks that psql answers, before anything is changed.
 func OpenDB(run Runner) (*DB, error) {
+	container := "postgres" // CloudNativePG's database container
 	pod, err := run("", "kubectl", mfa.PrimaryPodArgs()...)
 	if pod = strings.TrimSpace(pod); err != nil || pod == "" {
+		container = "" // standalone chart: a single container, kubectl picks it
 		pod, err = run("", "kubectl", mfa.PodArgs()...)
 		pod = strings.TrimSpace(pod)
 	}
@@ -48,7 +53,7 @@ func OpenDB(run Runner) (*DB, error) {
 			db = strings.TrimSpace(string(raw))
 		}
 	}
-	d := &DB{Run: run, Pod: pod, Database: db}
+	d := &DB{Run: run, Pod: pod, Database: db, Container: container}
 	if out, err := d.exec("SELECT 'ok=1';\n", nil); err != nil || !strings.Contains(out, "ok=1") {
 		return nil, errors.New("the platform database does not answer")
 	}
@@ -56,7 +61,11 @@ func OpenDB(run Runner) (*DB, error) {
 }
 
 func (d *DB) exec(sql string, vars map[string]string) (string, error) {
-	args := []string{"-n", mfa.DatabaseNamespace, "exec", "-i", d.Pod, "--", "bash", "-ec", inPodScript, "platformctl-secrets", d.Database}
+	args := []string{"-n", mfa.DatabaseNamespace, "exec", "-i", d.Pod}
+	if d.Container != "" {
+		args = append(args, "-c", d.Container)
+	}
+	args = append(args, "--", "bash", "-ec", inPodScript, "platformctl-secrets", d.Database)
 	for _, k := range sortedKeys(vars) {
 		args = append(args, "-v", k+"="+vars[k])
 	}

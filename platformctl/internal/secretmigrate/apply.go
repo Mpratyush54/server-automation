@@ -169,8 +169,9 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 			return outcome(f, "failed", "replace refused; the Secret is unchanged")
 		}
 		meta["mode"] = "replace"
+		detail := withOtherEnvs("replaced in place with Cairn's alias", propagateAlias(run, f), meta)
 		opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
-		return outcome(f, "adopted", "replaced in place with Cairn's alias")
+		return outcome(f, "adopted", detail)
 	}
 	if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
 		return outcome(f, "failed", "delete refused; the Secret is unchanged")
@@ -187,8 +188,86 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 		return outcome(f, "rolled-back", "creating the alias failed; the original Secret was restored")
 	}
 	meta["mode"] = "recreate"
+	detail := withOtherEnvs("re-created as Cairn's alias", propagateAlias(run, f), meta)
 	opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
-	return outcome(f, "adopted", "re-created as Cairn's alias")
+	return outcome(f, "adopted", detail)
+}
+
+// aliasSpread is where propagateAlias wrote the alias, and where it left a Secret alone.
+type aliasSpread struct {
+	Written []string // environment names
+	Foreign []string // environment names with a Secret of that name Cairn did not create
+	Failed  []string // environment names where the write was refused
+}
+
+// withOtherEnvs adds the other environments to the outcome detail and the audit metadata.
+func withOtherEnvs(detail string, s aliasSpread, meta map[string]any) string {
+	if len(s.Written) > 0 {
+		meta["alsoWritten"] = s.Written
+		detail += "; also written in " + strings.Join(s.Written, ", ")
+	}
+	if len(s.Foreign) > 0 {
+		meta["leftAlone"] = s.Foreign
+		detail += "; not written in " + strings.Join(s.Foreign, ", ") + " (a Secret of that name exists there that Cairn did not create)"
+	}
+	if len(s.Failed) > 0 {
+		meta["writeFailed"] = s.Failed
+		detail += "; could not be written in " + strings.Join(s.Failed, ", ") + " (the next deploy there writes it)"
+	}
+	return detail
+}
+
+// aliasStatePath prints resourceVersion|managed-by|registry-alias of a Secret (no data).
+const aliasStatePath = `{.metadata.resourceVersion}{"|"}{.metadata.labels.app\.kubernetes\.io/managed-by}{"|"}{.metadata.labels.platform\.io/registry-alias}`
+
+// propagateAlias writes the adopted alias in the project's other environment namespaces, next to
+// their cairn-registry, as the API does when the credential is saved (lib/env-secrets.ts
+// applyRegistrySecret). Without it, the alias reached the other environments only on their next
+// deploy or credential save: the API's namespace-baseline reconcile cannot see aliases, because
+// its RBAC reads only cairn-sdk, cairn-registry and cairn-env. A Secret of that name that Cairn
+// did not create is left alone; an environment without cairn-registry gets the alias with it on
+// its first deploy. Only names, labels and resourceVersions are read, never another Secret's data.
+func propagateAlias(run Runner, f Finding) aliasSpread {
+	var s aliasSpread
+	out, err := kubectl(run, "get", "namespaces", "-l", ProjectLabel+"="+f.ProjectID+","+EnvLabel, "-o", "go-template="+NamespaceTemplate)
+	if err != nil {
+		return s
+	}
+	for _, ns := range ParseNamespaces(out) {
+		if ns.Name == f.Namespace || ns.ProjectID != f.ProjectID {
+			continue
+		}
+		cfg, err := kubectl(run, "-n", ns.Name, "get", "secret", RegistrySecret, "--ignore-not-found", "-o", `jsonpath={.data.\.dockerconfigjson}`)
+		if cfg = strings.TrimSpace(cfg); err != nil || cfg == "" {
+			continue
+		}
+		g := f
+		g.Namespace, g.Env = ns.Name, ns.Env
+		env := ns.Env
+		if env == "" {
+			env = ns.Name
+		}
+		cur, err := kubectl(run, "-n", ns.Name, "get", "secret", f.Secret, "--ignore-not-found", "-o", "jsonpath="+aliasStatePath)
+		if err != nil {
+			s.Failed = append(s.Failed, env)
+			continue
+		}
+		verb, rv := "create", ""
+		if cur = strings.TrimSpace(cur); cur != "" {
+			parts := strings.Split(cur, "|")
+			if len(parts) < 3 || parts[1] != "platform" || parts[2] != "true" {
+				s.Foreign = append(s.Foreign, env)
+				continue
+			}
+			verb, rv = "replace", parts[0]
+		}
+		if _, err := run(toJSON(AliasBody(g, cfg, rv)), "kubectl", verb, "-f", "-"); err != nil {
+			s.Failed = append(s.Failed, env)
+			continue
+		}
+		s.Written = append(s.Written, env)
+	}
+	return s
 }
 
 // tokenHash reads PLATFORM_SDK_TOKEN of a Secret and returns its SHA-256 (hex); the value is
