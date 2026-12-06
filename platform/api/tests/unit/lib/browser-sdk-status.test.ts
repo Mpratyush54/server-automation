@@ -68,8 +68,8 @@ describe('status report parsing', () => {
 describe('storage', () => {
   it('upserts per project with a throttle in SQL and reads the row back', async () => {
     const calls: Array<{ sql: string; params: unknown[] }> = [];
-    const db = {
-      query: jest.fn(async (sql: string, params: unknown[]) => {
+    const db: { query: jest.Mock } = {
+      query: jest.fn(async (sql: string, params: unknown[]): Promise<any> => {
         calls.push({ sql, params });
         if (sql.startsWith('SELECT')) {
           return [{ heatmaps_reported_at: '2026-12-06T11:59:00Z', heatmaps_granted_at: null, heatmaps_pending_at: '2026-12-06T11:59:00Z',
