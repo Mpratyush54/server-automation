@@ -96,6 +96,7 @@ export const DOC_GROUPS: DocGroup[] = [
           p('Two-factor sign-in', 'guides/mfa'),
           p('App secrets and settings', 'guides/secrets-management'),
           p('Environment secrets and private images', 'guides/environment-secrets'),
+          p('Moving to Cairn-managed secrets', 'guides/migrate-to-managed-secrets'),
           p('Rotate passwords', 'deployment/update-secrets'),
           p('Secure the server', 'guides/host-hardening'),
           p('Project isolation', 'guides/namespace-isolation'),

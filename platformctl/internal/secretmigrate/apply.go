@@ -1,0 +1,260 @@
+package secretmigrate
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Options of an --apply run.
+type Options struct {
+	// Host is recorded in the audit entries.
+	Host string
+	// KeepTokens skips revoking the SDK token of a deleted SDK secret.
+	KeepTokens bool
+	// DB runs the database statements (alias list, token revocation, audit).
+	DB *DB
+}
+
+// Outcome of one finding after --apply.
+type Outcome struct {
+	Namespace string `json:"namespace"`
+	Secret    string `json:"secret"`
+	Kind      Kind   `json:"kind"`
+	// Result: adopted | deleted | skipped | failed | rolled-back
+	Result string `json:"result"`
+	Detail string `json:"detail,omitempty"`
+	// RevokedTokens are ids of SDK credentials revoked with the secret.
+	RevokedTokens []string `json:"revokedTokens,omitempty"`
+}
+
+// Apply carries out the adopt and delete actions of the report. Every change is audit-logged;
+// a failure in one finding does not stop the others.
+func Apply(run Runner, rep Report, opt Options) []Outcome {
+	var out []Outcome
+	tokenUsers := map[string][]string{} // token hash -> secrets (ns/name) that keep it
+	deleting := map[string]bool{}
+	for _, f := range rep.Findings {
+		if f.Kind == KindSDK && f.Action == ActionDelete {
+			deleting[f.Namespace+"/"+f.Secret] = true
+		}
+	}
+	if !opt.KeepTokens {
+		// A token that another remaining Secret still carries is not revoked.
+		for _, f := range rep.Findings {
+			if f.Kind != KindSDK || deleting[f.Namespace+"/"+f.Secret] || !hasKey(f.Keys, "PLATFORM_SDK_TOKEN") {
+				continue
+			}
+			if h, err := tokenHash(run, f.Namespace, f.Secret); err == nil && h != "" {
+				tokenUsers[h] = append(tokenUsers[h], f.Namespace+"/"+f.Secret)
+			}
+		}
+	}
+	for _, f := range rep.Findings {
+		switch {
+		case f.Kind == KindRegistry && f.Action == ActionAdopt:
+			out = append(out, adopt(run, f, opt))
+		case f.Kind == KindSDK && f.Action == ActionDelete:
+			out = append(out, deleteSDK(run, f, opt, tokenUsers))
+		}
+	}
+	return out
+}
+
+func outcome(f Finding, result, detail string) Outcome {
+	return Outcome{Namespace: f.Namespace, Secret: f.Secret, Kind: f.Kind, Result: result, Detail: detail}
+}
+
+// serverFields are dropped from a Secret read back for re-creation.
+var serverFields = []string{"resourceVersion", "uid", "creationTimestamp", "managedFields", "selfLink", "generation", "deletionTimestamp", "deletionGracePeriodSeconds"}
+
+func readObject(run Runner, ns, name string) (map[string]any, error) {
+	raw, err := kubectl(run, "-n", ns, "get", "secret", name, "-o", "json")
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return nil, errors.New("secret is not JSON")
+	}
+	return obj, nil
+}
+
+func forCreate(obj map[string]any) map[string]any {
+	c := map[string]any{}
+	for k, v := range obj {
+		if k != "status" {
+			c[k] = v
+		}
+	}
+	if md, ok := obj["metadata"].(map[string]any); ok {
+		m := map[string]any{}
+		for k, v := range md {
+			m[k] = v
+		}
+		for _, f := range serverFields {
+			delete(m, f)
+		}
+		c["metadata"] = m
+	}
+	return c
+}
+
+// AliasBody is the Secret Cairn's API writes for an alias (lib/env-secrets.ts buildRegistrySecret).
+func AliasBody(f Finding, configB64, resourceVersion string) map[string]any {
+	md := map[string]any{
+		"name":      f.Secret,
+		"namespace": f.Namespace,
+		"labels": map[string]any{
+			ManagedByLabel: "platform",
+			ProjectLabel:   f.ProjectID,
+			EnvLabel:       f.Env,
+			AliasLabel:     "true",
+		},
+	}
+	if resourceVersion != "" {
+		md["resourceVersion"] = resourceVersion
+	}
+	return map[string]any{
+		"apiVersion": "v1", "kind": "Secret", "type": typeDockerConfigJSON,
+		"metadata": md,
+		"data":     map[string]any{".dockerconfigjson": configB64},
+	}
+}
+
+func toJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// adopt replaces the user's pull secret with Cairn's alias of the same name. The name is listed
+// in the project's "Also create as" first, so the API keeps the alias current afterwards.
+//
+//   - same type (dockerconfigjson): one `kubectl replace` guarded by the resourceVersion that was
+//     read, so the swap is atomic and a concurrent edit makes it fail without a change;
+//   - legacy dockercfg (the type is immutable): delete, then create; if the create fails the
+//     user's Secret is created again from the copy held in memory.
+func adopt(run Runner, f Finding, opt Options) Outcome {
+	if opt.DB == nil {
+		return outcome(f, "skipped", "database not reachable")
+	}
+	listed, err := opt.DB.ListAlias(f.ProjectID, f.Secret)
+	if err != nil {
+		return outcome(f, "failed", "could not add the name to the project's registry aliases: "+err.Error())
+	}
+	if !listed {
+		return outcome(f, "skipped", "the project has no registry credential, or already lists 5 extra names; nothing changed")
+	}
+	cfg, err := kubectl(run, "-n", f.Namespace, "get", "secret", RegistrySecret, "-o", `jsonpath={.data.\.dockerconfigjson}`)
+	cfg = strings.TrimSpace(cfg)
+	if err != nil || cfg == "" {
+		return outcome(f, "failed", RegistrySecret+" could not be read; nothing changed")
+	}
+	orig, err := readObject(run, f.Namespace, f.Secret)
+	if err != nil {
+		return outcome(f, "failed", "could not read the Secret; nothing changed")
+	}
+	defer clear(orig)
+	meta := map[string]any{"namespace": f.Namespace, "secret": f.Secret, "environment": f.Env, "via": "platformctl secrets migrate", "host": opt.Host}
+	if t, _ := orig["type"].(string); t == typeDockerConfigJSON {
+		rv := ""
+		if md, ok := orig["metadata"].(map[string]any); ok {
+			rv, _ = md["resourceVersion"].(string)
+		}
+		if _, err := run(toJSON(AliasBody(f, cfg, rv)), "kubectl", "replace", "-f", "-"); err != nil {
+			return outcome(f, "failed", "replace refused; the Secret is unchanged")
+		}
+		meta["mode"] = "replace"
+		opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
+		return outcome(f, "adopted", "replaced in place with Cairn's alias")
+	}
+	if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
+		return outcome(f, "failed", "delete refused; the Secret is unchanged")
+	}
+	if _, err := run(toJSON(AliasBody(f, cfg, "")), "kubectl", "create", "-f", "-"); err != nil {
+		meta["mode"] = "recreate"
+		if _, rerr := run(toJSON(forCreate(orig)), "kubectl", "create", "-f", "-"); rerr != nil {
+			meta["rollback"] = "failed"
+			opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)
+			return outcome(f, "failed", "creating the alias failed and the original Secret could not be restored; re-create it from your manifests")
+		}
+		meta["rollback"] = "restored"
+		opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta)
+		return outcome(f, "rolled-back", "creating the alias failed; the original Secret was restored")
+	}
+	meta["mode"] = "recreate"
+	opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
+	return outcome(f, "adopted", "re-created as Cairn's alias")
+}
+
+// tokenHash reads PLATFORM_SDK_TOKEN of a Secret and returns its SHA-256 (hex); the value is
+// cleared at once. "" when the Secret has no token.
+func tokenHash(run Runner, ns, name string) (string, error) {
+	out, err := kubectl(run, "-n", ns, "get", "secret", name, "-o", "jsonpath={.data.PLATFORM_SDK_TOKEN}")
+	if err != nil {
+		return "", err
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(out))
+	if err != nil {
+		return "", errors.New("token is not base64")
+	}
+	defer clear(raw)
+	tok := []byte(strings.TrimSpace(string(raw)))
+	defer clear(tok)
+	if len(tok) == 0 {
+		return "", nil
+	}
+	sum := sha256.Sum256(tok)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// deleteSDK deletes an SDK secret after checking again that no workload references it, then
+// revokes the token it carried if Cairn issued it for this project (not a managed cairn-sdk token).
+func deleteSDK(run Runner, f Finding, opt Options, tokenUsers map[string][]string) Outcome {
+	if opt.DB == nil {
+		return outcome(f, "skipped", "database not reachable")
+	}
+	raw, err := kubectl(run, "-n", f.Namespace, "get", WorkloadKinds, "-o", "json")
+	if err != nil {
+		return outcome(f, "failed", "could not re-check the workloads; nothing changed")
+	}
+	uses, err := ParseUses(raw)
+	if err != nil {
+		return outcome(f, "failed", "could not re-check the workloads; nothing changed")
+	}
+	if n := len(uses[f.Secret]); n > 0 {
+		return outcome(f, "skipped", fmt.Sprintf("now referenced by %s; not deleted", uses[f.Secret][0].Workload))
+	}
+	hash := ""
+	if !opt.KeepTokens && hasKey(f.Keys, "PLATFORM_SDK_TOKEN") {
+		hash, _ = tokenHash(run, f.Namespace, f.Secret)
+	}
+	if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
+		return outcome(f, "failed", "delete refused; the Secret is unchanged")
+	}
+	meta := map[string]any{"namespace": f.Namespace, "secret": f.Secret, "environment": f.Env, "replacement": SDKSecret, "via": "platformctl secrets migrate", "host": opt.Host}
+	opt.DB.Audit("secret_migration.sdk_secret_deleted", "Project", f.ProjectID, meta)
+	o := outcome(f, "deleted", "")
+	switch {
+	case opt.KeepTokens || hash == "":
+		o.Detail = "token left as it is"
+	case len(tokenUsers[hash]) > 0:
+		o.Detail = "token not revoked: still in " + strings.Join(tokenUsers[hash], ", ")
+	default:
+		ids, err := opt.DB.RevokeToken(f.ProjectID, hash, meta)
+		switch {
+		case err != nil:
+			o.Detail = "token could not be revoked: " + err.Error()
+		case len(ids) == 0:
+			o.Detail = "its token is not an active Cairn SDK token of this project; nothing revoked"
+		default:
+			o.RevokedTokens = ids
+			o.Detail = fmt.Sprintf("revoked %d SDK token(s)", len(ids))
+		}
+	}
+	return o
+}

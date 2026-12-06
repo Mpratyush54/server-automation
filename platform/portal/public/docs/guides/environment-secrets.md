@@ -9,6 +9,8 @@ Every environment of a project runs in its own Kubernetes namespace. Cairn creat
 
 `cairn-registry` is only written after you save a registry credential for the project (see below).
 
+If you made pull or SDK secrets of your own before Cairn wrote these, see [Moving to Cairn-managed secrets](migrate-to-managed-secrets.md).
+
 ## cairn-sdk: the SDK token for the environment
 
 `PLATFORM_SDK_TOKEN` is a server SDK token that only works for **this project and this environment**. SDK endpoints use the token's environment: when the app names no environment, it gets its own, and requests that name another environment are refused. The token stops working when its environment is removed. `PLATFORM_URL` is the API's address inside the cluster (`http://platform-api.platform.svc.cluster.local:3000`). The namespace network rules already allow apps to reach it. An administrator can point it somewhere else by setting `PLATFORM_SDK_URL` on the API.
