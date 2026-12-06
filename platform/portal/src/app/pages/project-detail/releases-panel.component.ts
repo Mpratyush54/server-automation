@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
+import { errorText } from '../../shared/feedback/feedback.service';
 @Component({
   selector: 'app-releases-panel', standalone: true,
   imports: [CommonModule, FormsModule, OperationProgressComponent],
@@ -84,12 +85,12 @@ export class ReleasesPanelComponent implements OnChanges, OnDestroy {
     try { this.releases = await firstValueFrom(this.http.get<any[]>(`/api/projects/${this.projectId}/releases`));
       if (!this.selected && this.releases.length) this.selected = this.releases[0].id;
       await this.compare();
-    } catch (e: any) { this.message = e.error?.error || 'Could not load deployments. Try Refresh.'; }
+    } catch (e: any) { this.message = errorText(e, 'Could not load deployments. Try Refresh.'); }
   }
   async compare() {
     if (!this.selected) return;
     try { this.comparison = await firstValueFrom(this.http.get(`/api/projects/${this.projectId}/releases/${this.selected}/comparison`, { params: { minutes: this.minutes } })); this.message = ''; }
-    catch (e: any) { this.comparison = null; this.message = e.error?.error || 'No comparison for this deployment yet.'; }
+    catch (e: any) { this.comparison = null; this.message = errorText(e, 'No comparison for this deployment yet.'); }
   }
   value(v: number | null) { return v == null ? 'No data' : v.toFixed(2); }
   bar(v: number | null) { return v == null ? 0 : 110 * v / Math.max(1, this.comparison?.before.p95LatencyMs || 0, this.comparison?.after.p95LatencyMs || 0); }
@@ -99,7 +100,7 @@ export class ReleasesPanelComponent implements OnChanges, OnDestroy {
     try {
       const result = await firstValueFrom(this.http.post<any>('/api/rollback', { deploymentId: this.selected, reason: this.reason.trim() }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }));
       this.operationId = result.operationId; this.message = 'Rolling back. It shows in the list once it finishes.';
-    } catch (e: any) { this.message = e.error?.error || 'Rollback did not start. Try again.'; }
+    } catch (e: any) { this.message = errorText(e, 'Rollback did not start. Try again.'); }
     finally { this.busy = false; }
   }
 }

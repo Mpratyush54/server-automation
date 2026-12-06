@@ -13,6 +13,7 @@ import {
   snapshotToHtml,
   viewportWidth,
 } from './heatmap-render';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 export interface HeatmapPage {
   page: string;
@@ -119,7 +120,7 @@ export class HeatmapsComponent implements OnInit {
       if (!this.page || !this.pages.some((p) => p.page === this.page)) this.page = this.pages[0]?.page || this.page;
       if (this.page) await this.loadPage();
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Could not load heatmap pages';
+      this.error = errorText(e, 'Could not load heatmap pages');
     }
     this.cdr.markForCheck();
   }
@@ -141,7 +142,7 @@ export class HeatmapsComponent implements OnInit {
       this.bars = scrollBars(scroll.reach || []);
       await this.loadBackground(seq);
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Could not load heatmap';
+      this.error = errorText(e, 'Could not load heatmap');
     } finally {
       if (seq === this.loadSeq) this.loading = false;
       this.cdr.markForCheck();

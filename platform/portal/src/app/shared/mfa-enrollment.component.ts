@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { MfaEnrollment, MfaService, downloadRecoveryCodes } from '../services/mfa.service';
 import { AuthService } from '../services/auth.service';
+import { errorText } from './feedback/feedback.service';
 
 /**
  * TOTP enrolment (#24): QR code from the otpauth URI, verify step, then the recovery codes
@@ -83,7 +84,7 @@ export class MfaEnrollmentComponent {
       this.enrollment = await firstValueFrom(this.mfa.enroll());
       this.step = 'scan';
     } catch (err: any) {
-      this.error = err?.error?.message || err?.error?.error || 'Could not start enrolment.';
+      this.error = errorText(err, 'Could not start enrolment.');
     } finally {
       this.busy = false;
     }
