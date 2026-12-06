@@ -32,6 +32,7 @@ import { SyntheticsComponent } from '../synthetics/synthetics.component';
 import { StatusPageEditorComponent } from '../status-page/status-page-editor.component';
 import { ProjectAgentsComponent } from './project-agents.component';
 import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel, historyRows } from './deploy-checks';
+import { fitWarning } from '../../shared/capacity/capacity-view';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 
@@ -113,6 +114,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: '' };
   /** Problems the deploy pre-check found (deploy folder, host owned by another environment). */
   deployCheckErrors: string[] = [];
+  /** "Won't fit: needs X, Y free" for the deploy's rollout (a warning; the deploy still starts). */
+  deployFitWarning = '';
   deployInProgress = false;
   /** Operation id of the last deploy started here (GET /api/operations/:id progress). */
   deployOperationId: string | null = null;
@@ -916,6 +919,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     const env = this.project?.environments?.find((e: any) => e.id === this.deployDto.environmentId);
     this.deployDto.gitPath = env?.deployFolder || '';
     this.deployCheckErrors = [];
+    this.deployFitWarning = '';
     if (check) void this.checkDeploy();
   }
 
@@ -929,9 +933,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         environmentId: this.deployDto.environmentId, gitPath: this.deployDto.gitPath.trim() || undefined,
       }));
       this.deployCheckErrors = deployCheckErrors(result);
+      this.deployFitWarning = fitWarning(result) || '';
       return this.deployCheckErrors.length === 0;
     } catch {
       this.deployCheckErrors = [];
+      this.deployFitWarning = '';
       return true; // POST /deploy checks again
     }
   }

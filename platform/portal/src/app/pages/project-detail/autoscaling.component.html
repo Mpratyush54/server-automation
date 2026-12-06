@@ -5,7 +5,7 @@
       <p>Adjust replicas as demand changes. Limits apply to each workload in this environment.</p>
     </div>
     <div class="cfg-field">
-      <label><input type="checkbox" [id]="environmentId + '-autoscaling'" name="enabled" [(ngModel)]="settings.enabled" [disabled]="!canEdit || loading || saving"> Enable autoscaling</label>
+      <label><input type="checkbox" [id]="environmentId + '-autoscaling'" name="enabled" [(ngModel)]="settings.enabled" (ngModelChange)="scheduleCheck()" [disabled]="!canEdit || loading || saving"> Enable autoscaling</label>
       @if (loading) { <p class="hint">Loading scaling status…</p> }
       @if (namespace) { <p class="hint">Workload namespace: {{ namespace }}</p> }
       @for (workload of workloads; track workload.name) {
@@ -28,9 +28,11 @@
       <div class="cfg-label"><label [for]="environmentId + '-min'">Replica range</label><p>Reserve room for the maximum and deployment rollouts within your resource quota.</p></div>
       <div class="cfg-field">
         <label [for]="environmentId + '-min'">Minimum replicas</label>
-        <input type="number" [id]="environmentId + '-min'" name="minReplicas" [(ngModel)]="settings.minReplicas" [min]="preview && capabilities.scaleToZero ? 0 : 1" [max]="settings.maxReplicas" required>
+        <input type="number" [id]="environmentId + '-min'" name="minReplicas" [(ngModel)]="settings.minReplicas" (ngModelChange)="scheduleCheck()" [min]="preview && capabilities.scaleToZero ? 0 : 1" [max]="settings.maxReplicas" required>
         <label [for]="environmentId + '-max'">Maximum replicas</label>
-        <input type="number" [id]="environmentId + '-max'" name="maxReplicas" [(ngModel)]="settings.maxReplicas" min="1" max="1000" required>
+        <input type="number" [id]="environmentId + '-max'" name="maxReplicas" [(ngModel)]="settings.maxReplicas" (ngModelChange)="scheduleCheck()" min="1" max="1000" required>
+        @if (quotaWarning) { <span class="error" role="status">{{ quotaWarning }}</span> }
+        @if (fitWarning) { <span class="warn" role="status">At {{ settings.maxReplicas }} replicas: {{ fitWarning }}</span> }
         @if (preview) {
           <span class="form-hint">A minimum of zero sleeps after five idle minutes. The first request can wait up to 60 seconds for startup.</span>
           @if (!capabilities.scaleToZero) { <span class="form-hint">Scale-to-zero needs the full profile with KEDA and its HTTP add-on enabled.</span> }

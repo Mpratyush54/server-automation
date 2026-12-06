@@ -166,6 +166,9 @@
           @for (problem of deployCheckErrors; track $index) {
             <p class="error" role="alert" data-testid="deploy-check-error">{{ problem }}</p>
           }
+          @if (deployFitWarning) {
+            <p class="warn" role="status" data-testid="deploy-fit-warning">{{ deployFitWarning }} The deploy can start, but new pods may wait in Pending.</p>
+          }
           @if (deployOperationId) {
             <app-operation-progress [operationId]="deployOperationId" title="Deploy"
               (finished)="loadDeployments()"></app-operation-progress>
