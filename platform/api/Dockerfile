@@ -41,7 +41,7 @@ RUN if [ -f package-lock.json ]; then \
 # sum.golang.org. When a kubectl release already carries fixed versions, the
 # GO_X_* pins are no-ops (go get never downgrades below kubectl's own needs).
 # Cross-compiled on the build platform: no emulation for arm64.
-FROM --platform=$BUILDPLATFORM golang:1.26.11 AS kubectl
+FROM --platform=$BUILDPLATFORM golang:1.27.0 AS kubectl
 ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.37.3
 ARG GO_X_NET_VERSION=v0.62.0
