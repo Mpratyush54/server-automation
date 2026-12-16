@@ -2,7 +2,7 @@
 # Node 22 LTS, pinned in every FROM (literal tags so Dependabot can bump them).
 
 # ── build: full dependency tree (incl. devDependencies) + tsc ───────────────
-FROM node:22.23.5-alpine3.24 AS build
+FROM node:22.24.0-alpine3.24 AS build
 WORKDIR /app
 COPY package*.json ./
 # Reproducible install when a lockfile is committed; fall back until it is.
@@ -17,7 +17,7 @@ COPY src ./src
 RUN npm run build
 
 # ── deps: production dependencies only ──────────────────────────────────────
-FROM node:22.23.5-alpine3.24 AS deps
+FROM node:22.24.0-alpine3.24 AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN if [ -f package-lock.json ]; then \
@@ -93,7 +93,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     if [ "${TARGETARCH:-amd64}" = "$(go env GOHOSTARCH)" ]; then /out/kubectl version --client; fi
 
 # ── runtime: non-root, compiled output + prod deps only ─────────────────────
-FROM node:22.23.5-alpine3.24 AS runtime
+FROM node:22.24.0-alpine3.24 AS runtime
 ENV NODE_ENV=production
 # Apply Alpine security fixes released after the base image was built, and
 # drop npm/npx/corepack: the runtime only runs `node` (server and migrate
