@@ -53,7 +53,7 @@
   <url><loc>https://cairnpaas.dev/docs/contribution-guide</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/deployment/backup-and-restore</loc><lastmod>2026-11-15</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/deployment/bootstrap</loc><lastmod>2026-12-05</lastmod></url>
-  <url><loc>https://cairnpaas.dev/docs/deployment/rebuild-and-deploy</loc><lastmod>2026-11-15</lastmod></url>
+  <url><loc>https://cairnpaas.dev/docs/deployment/rebuild-and-deploy</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/deployment/scaling</loc><lastmod>2026-11-19</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/deployment/ssl-certificates</loc><lastmod>2026-11-15</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/deployment/update-secrets</loc><lastmod>2026-11-15</lastmod></url>
@@ -97,7 +97,7 @@
   <url><loc>https://cairnpaas.dev/docs/observability/error-tracking</loc><lastmod>2026-11-15</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/observability/releases</loc><lastmod>2026-11-15</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/operations/alerting</loc><lastmod>2026-11-15</lastmod></url>
-  <url><loc>https://cairnpaas.dev/docs/operations/backups</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://cairnpaas.dev/docs/operations/backups</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/operations/database-monitoring</loc><lastmod>2026-11-15</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/operations/e2e-ci</loc><lastmod>2026-11-15</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/operations/ha</loc><lastmod>2026-12-05</lastmod></url>
@@ -114,7 +114,7 @@
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/angular-template-at-symbol</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/api-seed-failure</loc><lastmod>2026-07-02</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/apt-lock</loc><lastmod>2026-11-15</lastmod></url>
-  <url><loc>https://cairnpaas.dev/docs/troubleshooting/argocd-oidc-redirect</loc><lastmod>2026-11-15</lastmod></url>
+  <url><loc>https://cairnpaas.dev/docs/troubleshooting/argocd-oidc-redirect</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/argocd-subpath-404</loc><lastmod>2026-07-02</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/cert-manager-timeout</loc><lastmod>2026-07-02</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/db-wrongpass-after-rotate</loc><lastmod>2026-11-19</lastmod></url>
@@ -124,7 +124,7 @@
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/general-dns-resolution</loc><lastmod>2026-12-05</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/github-releases-outage</loc><lastmod>2026-11-08</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/grafana-subpath-redirect</loc><lastmod>2026-07-02</lastmod></url>
-  <url><loc>https://cairnpaas.dev/docs/troubleshooting/helm-name-reuse</loc><lastmod>2026-07-02</lastmod></url>
+  <url><loc>https://cairnpaas.dev/docs/troubleshooting/helm-name-reuse</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/image-pull-backoff</loc><lastmod>2026-07-25</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/ingress-ownership</loc><lastmod>2026-07-02</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/k3s-port-conflict</loc><lastmod>2026-07-04</lastmod></url>
@@ -133,7 +133,7 @@
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/mongodb-validation</loc><lastmod>2026-07-02</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/pod-dns</loc><lastmod>2026-12-05</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/portainer-oidc-ssl</loc><lastmod>2026-07-02</lastmod></url>
-  <url><loc>https://cairnpaas.dev/docs/troubleshooting/portainer-setup-token</loc><lastmod>2026-07-31</lastmod></url>
+  <url><loc>https://cairnpaas.dev/docs/troubleshooting/portainer-setup-token</loc><lastmod>2026-12-18</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/sslip-io-dns</loc><lastmod>2026-12-05</lastmod></url>
   <url><loc>https://cairnpaas.dev/docs/troubleshooting/typescript-build-errors</loc><lastmod>2026-07-02</lastmod></url>
 </urlset>
