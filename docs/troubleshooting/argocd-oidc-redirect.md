@@ -1,4 +1,6 @@
-# ArgoCD login → `Invalid redirect URL`
+# Fix ArgoCD SSO 'Invalid redirect URL' (OIDC)
+
+ArgoCD SSO fails with "Invalid redirect URL: the protocol and host (including port) must match" when its `url` setting differs from your address.
 
 ## Symptom
 

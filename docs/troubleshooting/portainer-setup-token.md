@@ -1,4 +1,6 @@
-# Portainer — "Administrator initialization timeout"
+# Fix Portainer 'Administrator initialization timeout'
+
+Portainer shows "Administrator initialization timeout" when no admin account is created soon after it starts. Reinstall it with `platformctl` to set it up with SSO.
 
 ## Symptom
 

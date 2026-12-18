@@ -1,6 +1,6 @@
-# Ship a change to the Cairn API or portal
+# Rebuild and deploy Cairn from source with GitHub Actions
 
-This page is for people who change Cairn's own code (the API or the portal) and want that change running on a server. You build the images in GitHub Actions and roll them out on the server with `platformctl`; nothing is compiled on the server.
+Changed Cairn's API or portal code? Build the images in GitHub Actions and roll them out on your server with `platformctl`. Nothing is compiled on the server.
 
 To move a server to a published release instead, use [Upgrade Cairn to a new release](../operations/upgrades.md).
 

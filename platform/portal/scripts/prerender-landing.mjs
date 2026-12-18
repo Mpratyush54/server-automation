@@ -68,8 +68,8 @@ const PAGES = {
     module: 'landing/landing.component.ts',
     component: 'LandingComponent',
     state: LANDING_INITIAL_STATE,
-    title: 'Cairn — a self-hosted platform for your apps, on your own servers',
-    description: 'Cairn installs Git deployments, databases, logs, metrics and traces, off-site backups and high availability on Ubuntu servers you control.',
+    title: 'Cairn: Self-Hosted PaaS to Deploy From Git on Your Servers',
+    description: 'Cairn is a self-hosted PaaS: deploy apps from Git to your own Ubuntu servers, with databases, backups, monitoring and failover. Free for personal use.',
     extraHead: '',
     jsonLd: [{
       '@context': 'https://schema.org',

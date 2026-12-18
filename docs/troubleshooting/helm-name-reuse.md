@@ -1,4 +1,6 @@
-# Helm — "cannot re-use a name that is still in use"
+# Fix Helm 'cannot re-use a name that is still in use'
+
+Helm says "cannot re-use a name that is still in use" when a release with that name already exists. Upgrade it in place, or remove it first.
 
 ## Symptom
 
