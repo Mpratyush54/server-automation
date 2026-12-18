@@ -104,17 +104,26 @@ export const TOOL_GROUPS: { label: string; tools: string }[] = [
 
 /**
  * Cairn next to other ways to run apps. Competitor cells come from their
- * public docs (November 2026). "—" means we could not confirm it: never
- * guess a cell; leave it as "—" instead.
+ * public docs (December 2026). "—" means we could not confirm it: never
+ * guess a cell; leave it as "—" instead. "Not documented"
+ * means their MCP docs describe no step where a person approves a risky
+ * action before it runs (checked: coolify.io/docs/integrations/mcp,
+ * docs.dokploy.com/docs/core/mcp, devcenter.heroku.com/articles/heroku-mcp-server,
+ * render.com/docs/mcp-server). Dokploy's MCP tools carry hints so an AI app
+ * can ask first, but the server does not enforce it.
  */
 export const COMPARISON = {
-  columns: ['Cairn', 'Coolify', 'CapRover', 'Dokku', 'Heroku, Render'],
+  columns: ['Cairn', 'Coolify', 'Dokploy', 'CapRover', 'Dokku', 'Heroku, Render'],
   rows: [
-    { label: 'Runs on your own servers', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
-    { label: 'Several servers, with database failover', cells: ['Yes', 'Partial', 'Partial', '—', 'Paid plans'] },
-    { label: 'Metrics, logs and traces built in', cells: ['Yes', 'Partial', 'Partial', 'Logs', 'Partial'] },
-    { label: 'Encrypted off-site backups, with a restore test', cells: ['Yes', 'Partial', '—', 'Via plugins', '—'] },
-    { label: 'AI assistant access, with a person approving risky actions', cells: ['Yes', '—', '—', '—', '—'] },
-    { label: 'Free to use', cells: ['Personal use', 'Yes', 'Yes', 'Yes', 'Render, limited'] },
+    { label: 'Runs on your own servers', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'No'] },
+    { label: 'Several servers, with database failover', cells: ['Yes', 'Partial', 'Partial', 'Partial', '—', 'Paid plans'] },
+    { label: 'Metrics, logs and traces built in', cells: ['Yes', 'Partial', 'Partial', 'Partial', 'Logs', 'Partial'] },
+    { label: 'Encrypted off-site backups, with a restore test', cells: ['Yes', 'Partial', 'Partial', '—', 'Via plugins', '—'] },
+    { label: 'AI assistant access (MCP)', cells: ['Yes', 'Yes', 'Yes', '—', '—', 'Yes'] },
+    {
+      label: 'A person approves risky AI actions before they run',
+      cells: ['Yes', 'Not documented', 'Not documented', '—', '—', 'Not documented'],
+    },
+    { label: 'Free to use', cells: ['Personal use', 'Yes', 'Yes', 'Yes', 'Yes', 'Render, limited'] },
   ],
 };

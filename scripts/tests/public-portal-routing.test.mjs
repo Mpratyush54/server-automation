@@ -276,7 +276,7 @@ test('the homepage explains the product and links to real docs without JavaScrip
   assert.match(document, /Free for personal use/);
   assert.match(document, /Built on open-source tools/);
   assert.match(document, /How Cairn compares\./);
-  assert.match(document, /Based on public docs, November 2026/);
+  assert.match(document, /Based on public docs, December 2026/);
   assert.doesNotMatch(bodyOf(document), angularSyntax);
   // The hero story at its first step, playing, with nothing copied yet.
   assert.match(document, /<figcaption[^>]*>Three servers share the work\. Your app is served from all of them\.<\/figcaption>/);

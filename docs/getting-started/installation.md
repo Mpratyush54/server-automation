@@ -206,6 +206,7 @@ You need Node.js 18 or later, npm 9 or later, and Docker 24 or later.
    REDIS_HOST=localhost
    REDIS_PASSWORD=<REDIS_PASSWORD from .env>
    JWT_SECRET=<JWT_SECRET from .env>
+   ADMIN_EMAIL=admin@example.com
    ADMIN_PASSWORD=<ADMIN_PASSWORD from .env>
    ```
 
@@ -216,7 +217,7 @@ You need Node.js 18 or later, npm 9 or later, and Docker 24 or later.
    npm run start
    ```
 
-6. Open <http://localhost:4200> and sign in as `admin@pratyushes.dev` with your `ADMIN_PASSWORD`.
+6. Open <http://localhost:4200> and sign in with your `ADMIN_EMAIL` (here `admin@example.com`) and `ADMIN_PASSWORD`.
 
 The API runs on port 3000. On first start it creates its tables and demo users. If sign-in says the user was not found, run `npm --prefix platform/api run seed:db`. It is safe to run more than once.
 
