@@ -1,6 +1,8 @@
-# Back up and restore your server
+# Back up and restore Postgres to S3, R2 or B2
 
-Keep a copy of everything outside your Cairn server, so you can get your data back after a mistake, or rebuild everything on a new server if the old one is lost. Cairn sends backups to one S3-compatible bucket that you choose: AWS S3, Cloudflare R2, Backblaze B2 or a MinIO on another machine.
+Cairn backs up PostgreSQL, MongoDB, Redis, files and settings to one S3-compatible bucket you choose: AWS S3, Cloudflare R2, Backblaze B2 or MinIO.
+
+Keep a copy of everything outside your Cairn server, so you can get your data back after a mistake, or rebuild everything on a new server if the old one is lost.
 
 What goes there:
 

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,36 @@ import { sanitizeDocsHtml } from '../src/app/pages/docs/docs-sanitize.mjs';
 import { applyHead, escapeHtml as escape, origin, PUBLIC_PAGES } from './prerender-head.mjs';
 
 const portal = fileURLToPath(new URL('../', import.meta.url));
+const repo = fileURLToPath(new URL('../../../', import.meta.url));
+
+/**
+ * Last-changed date (YYYY-MM-DD) of each docs page, keyed by sitemap URL. Taken
+ * from the last commit that touched docs/<file>; where git history is missing
+ * or shallow (the Docker build, CI checkouts), from the committed sitemap,
+ * which `--sitemap-only` regenerates with full history.
+ */
+async function docDates(files) {
+  const dates = new Map();
+  try {
+    if (execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'false') {
+      const log = execFileSync('git', ['log', '--format=%x00%cs', '--name-only', '--', 'docs'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+      const wanted = new Set(files.map(file => `docs/${file}`));
+      for (const commit of log.split('\0').slice(1)) {
+        const [date, ...names] = commit.trim().split('\n');
+        for (const name of names) {
+          const url = origin + pathFor(name.slice(5));
+          if (wanted.has(name) && !dates.has(url)) dates.set(url, date);
+        }
+      }
+      if (dates.size) return dates;
+    }
+  } catch { /* No git here: use the committed sitemap. */ }
+  try {
+    const committed = await readFile(join(portal, 'public/sitemap.xml'), 'utf8');
+    for (const [, loc, date] of committed.matchAll(/<loc>([^<]+)<\/loc><lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)) dates.set(loc, date);
+  } catch { /* No sitemap yet. */ }
+  return dates;
+}
 
 async function markdownFiles(directory, prefix = '') {
   const files = [];
@@ -31,7 +62,28 @@ export function docHeading(markdown) {
   return plain(markdown.match(/^#\s+(.+)$/m)?.[1] ?? '') || 'Documentation';
 }
 
-/** A meta description from the page's opening prose: its first plain paragraphs, cut at a word near 160 characters. */
+/** Words that leave a sentence unfinished when it ends in a colon. */
+const DANGLING = /\b(with|as|to|by|for|from|in|of|at|on|is|are|was|were|be|returns?|says|shows|prints|reads|like|following|this|these|below|errors?)\s*:$/i;
+
+/** Index just past each sentence end in `text`: ".", "!" or "?" before a space or the end, but not after "e.g." and the like. */
+function sentenceEnds(text) {
+  const ends = [];
+  for (let index = 0; index < text.length; index++) {
+    if (!'.!?'.includes(text[index])) continue;
+    if (index === text.length - 1) { ends.push(index + 1); continue; }
+    if (text[index + 1] !== ' ') continue;
+    const word = text.slice(0, index).split(' ').at(-1);
+    if (text[index] === '.' && (/^(e\.g|i\.e|etc|vs|approx|incl|cf|[A-Za-z])$/i.test(word) || /^[a-z]/.test(text[index + 2]) && /\./.test(word))) continue;
+    ends.push(index + 1);
+  }
+  return ends;
+}
+
+/**
+ * A meta description from the page's opening prose: its first plain
+ * paragraphs, ending on a whole sentence under `limit` characters. Only when
+ * the first sentence alone is too long is it cut at a word, with "…".
+ */
 export function docDescription(markdown, limit = 160) {
   const body = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/```[\s\S]*?```/g, '\n\n');
   let text = '';
@@ -42,13 +94,17 @@ export function docDescription(markdown, limit = 160) {
       continue;
     }
     let paragraph = plain(trimmed);
-    // A sentence ending in ":" introduces a code block or list; keep the
-    // sentences before it, and skip short ones ("Describe shows:") entirely.
+    // The rest of a sentence interrupted by a code block ("or similar ...").
+    if (/^(or|and|but|then|which)\b/.test(paragraph)) continue;
+    // A sentence ending in ":" introduces a code block, quote or list; keep the
+    // sentences before it. A lone sentence stands on its own with a full stop,
+    // unless it ends mid-thought ("fails with:", "returns:"); then skip it and
+    // use the next real paragraph.
     if (paragraph.endsWith(':')) {
-      const sentenceEnd = paragraph.lastIndexOf('. ');
-      if (sentenceEnd > 0) paragraph = paragraph.slice(0, sentenceEnd + 1);
-      else if (paragraph.length < 60) continue;
-      else paragraph = `${paragraph.slice(0, -1)}.`;
+      const ends = sentenceEnds(paragraph.slice(0, -1)).filter(end => end < paragraph.length - 1);
+      if (ends.length) paragraph = paragraph.slice(0, ends.at(-1));
+      else if (paragraph.length >= 60 && !DANGLING.test(paragraph)) paragraph = `${paragraph.slice(0, -1)}.`;
+      else continue;
     }
     text = `${text} ${paragraph}`.trim();
     if (text.length >= 80) break;
@@ -56,6 +112,12 @@ export function docDescription(markdown, limit = 160) {
   const heading = docHeading(markdown);
   if (text && text.length < 60 && heading !== 'Documentation') text = `${heading}. ${text}`;
   if (text.length <= limit) return text;
+  const fits = sentenceEnds(text).filter(end => end <= limit);
+  if (fits.length) {
+    const sentences = text.slice(0, fits.at(-1));
+    const named = `${heading}. ${sentences}`;
+    return sentences.length < 60 && heading !== 'Documentation' && named.length <= limit ? named : sentences;
+  }
   const cut = text.slice(0, limit - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), limit / 2)).replace(/[\s,;:.—-]+$/, '')}…`;
 }
@@ -129,9 +191,14 @@ export async function prerenderDocs({ docsDir = join(portal, 'public/docs'), out
       await writeFile(output, document);
     }
   }
-  // List the canonical HTML pages, omitting raw Markdown duplicates and
-  // fabricated modification dates. Regenerate whenever the docs change.
-  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...PUBLIC_PAGES.map(path => origin + path), ...pages].map(url => `  <url><loc>${escape(url)}</loc></url>`).join('\n')}\n</urlset>\n`;
+  // List the canonical HTML pages, omitting raw Markdown duplicates. Docs
+  // pages carry the date their source last changed in git; no date is made up
+  // for the others. Regenerate whenever the docs change.
+  const dates = await docDates(files);
+  const entry = url => dates.has(url)
+    ? `  <url><loc>${escape(url)}</loc><lastmod>${dates.get(url)}</lastmod></url>`
+    : `  <url><loc>${escape(url)}</loc></url>`;
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...PUBLIC_PAGES.map(path => origin + path), ...pages].map(entry).join('\n')}\n</urlset>\n`;
   await writeFile(join(outputDir, 'sitemap.xml'), sitemap);
   return pages;
 }

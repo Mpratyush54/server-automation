@@ -87,9 +87,12 @@ jobs:
           }
           EOF
           nginx -p "$run/" -e "$run/logs/error.log" -c nginx.conf
-          for path in / /about /docs/getting-started/installation; do
+          for path in / /about /pricing /docs/getting-started/installation /docs/faq /login /dashboard; do
             curl -fsS -o /dev/null "http://127.0.0.1:8080$path"
           done
+          # Unknown paths are real 404s, not the homepage with 200.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/zzz-not-a-page")
+          [ "$code" = 404 ] || { echo "::error::/zzz-not-a-page returned $code, expected 404"; exit 1; }
 
       - name: Run Lighthouse CI
         # Pinned CLI version, fetched only in CI.

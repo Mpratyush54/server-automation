@@ -1,6 +1,6 @@
-# Install
+# Install Cairn on Ubuntu with one command
 
-This page helps you install Cairn on a Linux server and sign in to the portal.
+Install Cairn on an Ubuntu 22.04 or later server with one `curl` command, then run `platformctl provision` to set up the platform and sign in to the portal.
 
 ## Before you start
 
