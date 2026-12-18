@@ -192,7 +192,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
 ```json
 {
   "id": "user-uuid",
-  "email": "admin@pratyushes.dev",
+  "email": "admin@example.com",
   "name": "Admin",
   "role": "admin",
   "iss": "https://{host}/api/oauth",
@@ -207,7 +207,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
   "sub": "user-uuid",
   "aud": "{client_id}",
   "name": "Admin",
-  "email": "admin@pratyushes.dev",
+  "email": "admin@example.com",
   "email_verified": true,
   "groups": ["admin"],
   "roles": ["admin"],

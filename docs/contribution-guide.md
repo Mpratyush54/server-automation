@@ -17,7 +17,7 @@
    npm install
    npm run start
    ```
-5. Open <http://localhost:4200> and sign in as `admin@pratyushes.dev` (no password).
+5. Open <http://localhost:4200> and sign in with the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set in `platform/api/.env` (for example `admin@example.com`). The [local development steps](getting-started/installation.md#run-cairn-on-your-laptop) show how to set them.
 
 Full walkthrough: [getting-started/installation.md](getting-started/installation.md).
 

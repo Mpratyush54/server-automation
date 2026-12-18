@@ -144,7 +144,7 @@ Seeds the database with four demo users if they do not already exist:
 
 | Name         | Email             | Role       |
 |--------------|-------------------|------------|
-| Admin        | admin@pratyushes.dev      | admin      |
+| Admin        | admin@example.com      | admin      |
 | John Dev     | john@pratyushes.dev       | developer  |
 | Sarah Lead   | sarah@pratyushes.dev      | tech_lead  |
 | DevOps Boss  | devops@pratyushes.dev     | devops     |
@@ -156,7 +156,7 @@ Seeds the database with four demo users if they do not already exist:
 {
   "message": "Created 4 new demo users",
   "users": [
-    { "id": "00000000-0000-0000-0000-000000000001", "name": "Admin", "email": "admin@pratyushes.dev", "role": "admin" }
+    { "id": "00000000-0000-0000-0000-000000000001", "name": "Admin", "email": "admin@example.com", "role": "admin" }
   ]
 }
 ```
@@ -173,7 +173,7 @@ Returns the currently authenticated user's profile, including the linked custom 
 ```json
 {
   "id": "00000000-0000-0000-0000-000000000001",
-  "email": "admin@pratyushes.dev",
+  "email": "admin@example.com",
   "name": "Admin",
   "role": "admin",
   "roleId": null,
@@ -208,7 +208,7 @@ Updates the current user's profile. Only `name` and `avatarUrl` can be modified.
 {
   "id": "...",
   "name": "New Name",
-  "email": "admin@pratyushes.dev",
+  "email": "admin@example.com",
   "role": "admin",
   "avatarUrl": "https://example.com/avatar.png"
 }
@@ -227,7 +227,7 @@ Lists all users. Requires DEVOPS or TECH_LEAD role.
 [
   {
     "id": "00000000-0000-0000-0000-000000000001",
-    "email": "admin@pratyushes.dev",
+    "email": "admin@example.com",
     "name": "Admin",
     "role": "admin"
   }

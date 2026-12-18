@@ -278,7 +278,7 @@
 .lp-compare { border-bottom: 1px solid rgb(var(--line)); }
 .lp-table-wrap { overflow-x: auto; border: 1px solid rgb(var(--line)); border-radius: 12px; background: rgb(var(--surface)); }
 .lp-table-wrap:focus-visible { outline: 2px solid rgb(var(--focus)); outline-offset: 2px; }
-.lp-table { width: 100%; min-width: 40rem; border-collapse: collapse; font-size: 0.875rem; }
+.lp-table { width: 100%; min-width: 46rem; border-collapse: collapse; font-size: 0.875rem; }
 .lp-table th, .lp-table td { padding: 0.7rem 0.9rem; border-bottom: 1px solid rgb(var(--line)); text-align: center; vertical-align: middle; }
 .lp-table tbody tr:last-child th, .lp-table tbody tr:last-child td { border-bottom: 0; }
 .lp-table thead th { font-weight: 600; font-size: 0.8125rem; color: rgb(var(--fg)); white-space: nowrap; }
