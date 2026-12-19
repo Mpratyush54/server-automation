@@ -1,0 +1,51 @@
+.cp-kicker { margin: 0 0 0.75rem; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: rgb(var(--accent-text)); }
+.cp-h2 { margin: 0 0 1rem; font-size: clamp(1.25rem, 2.2vw, 1.6rem); font-weight: 600; letter-spacing: -0.02em; }
+.cp a:not(.btn) { color: rgb(var(--accent-text)); text-decoration: underline; text-underline-offset: 2px; }
+.cp code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 0.875em; padding: 1px 5px; border: 1px solid rgb(var(--line)); border-radius: 4px; background: rgb(var(--raised)); }
+.cp-note { margin: 1rem 0 0; max-width: 72ch; line-height: 1.55; }
+
+.cp-table-wrap { overflow-x: auto; }
+.cp-table { width: 100%; border-collapse: collapse; }
+.cp-table caption { text-align: left; font-weight: 600; padding-bottom: 8px; }
+.cp-table th, .cp-table td { text-align: left; vertical-align: top; padding: 12px 14px; border-top: 1px solid rgb(var(--line)); line-height: 1.45; font-size: 0.9375rem; }
+.cp-table thead th, .cp-table thead td { border-top: 0; font-size: 0.8125rem; font-weight: 600; color: rgb(var(--fg-2)); }
+.cp-table tbody th { font-weight: 500; color: rgb(var(--fg-2)); font-size: 0.875rem; }
+.cp-table .cp-on { background: rgb(var(--accent) / 0.07); }
+.cp-table thead .cp-on { color: rgb(var(--fg)); }
+@media (min-width: 720px) { .cp-table tbody th { width: 26%; } }
+
+.cp-prices { display: grid; gap: 32px; margin-top: 1.5rem; }
+@media (min-width: 960px) { .cp-prices { grid-template-columns: 1fr 1fr; } }
+.cp-price-table td:nth-child(2) { white-space: nowrap; font-weight: 600; }
+.cp-price-table td:last-child { color: rgb(var(--fg-2)); font-size: 0.875rem; }
+
+.cp-cases { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .cp-cases { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1040px) { .cp-cases { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cp-case { border: 1px solid rgb(var(--line)); border-radius: 12px; background: rgb(var(--surface)); padding: 18px; }
+.cp-case-on { border-color: rgb(var(--accent) / 0.45); background: linear-gradient(135deg, rgb(var(--accent) / 0.08), transparent 60%), rgb(var(--surface)); }
+.cp-case h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+.cp-case p { margin: 0.5rem 0 0; color: rgb(var(--fg-2)); line-height: 1.5; font-size: 0.875rem; }
+.cp-case .cp-total { margin-top: 0.75rem; font-size: 1.5rem; font-weight: 600; color: rgb(var(--fg)); letter-spacing: -0.01em; }
+
+.cp-split { display: grid; gap: 8px; }
+@media (min-width: 900px) { .cp-split { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 48px; } }
+.cp-prose { display: grid; gap: 1rem; }
+
+.cp-choose { display: grid; gap: 16px; }
+@media (min-width: 760px) { .cp-choose { grid-template-columns: 1fr 1fr; } }
+.cp-choice { border: 1px solid rgb(var(--line)); border-radius: 12px; padding: 20px; background: rgb(var(--surface)); }
+.cp-choice-on { border-color: rgb(var(--accent) / 0.45); }
+.cp-choice h3 { margin: 0 0 1rem; font-size: 1.0625rem; font-weight: 600; }
+
+.cp-faq { border-top: 1px solid rgb(var(--line)); }
+.cp-faq details { border-bottom: 1px solid rgb(var(--line)); }
+.cp-faq summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 0; cursor: pointer; list-style: none; font-weight: 500; }
+.cp-faq summary::-webkit-details-marker { display: none; }
+.cp-faq summary::after { content: '+'; flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid rgb(var(--line-strong)); border-radius: 50%; color: rgb(var(--fg-2)); font-size: 1rem; line-height: 1; transition: transform 0.2s; }
+.cp-faq details[open] summary::after { transform: rotate(45deg); }
+.cp-faq summary:focus-visible { outline: 2px solid rgb(var(--focus)); outline-offset: 2px; border-radius: 4px; }
+.cp-faq details p { margin: 0 0 16px; color: rgb(var(--fg-2)); line-height: 1.6; max-width: 62ch; }
+@media (prefers-reduced-motion: reduce) { .cp-faq summary::after { transition: none; } }
+
+.cp-end { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }

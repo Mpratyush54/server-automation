@@ -31,6 +31,7 @@ export const routes: Routes = [
   { path: 'landing', canActivate: [marketingOnlyGuard, legacyLandingGuard], children: [] },
   { path: 'about', loadComponent: () => import('./pages/about/about.component').then(m => m.AboutComponent), canActivate: [marketingOnlyGuard], title: 'About Cairn' },
   { path: 'pricing', loadComponent: () => import('./pages/account/pricing.component').then(m => m.PricingComponent), canActivate: [marketingOnlyGuard], title: 'Pricing · Cairn' },
+  { path: 'compare/heroku', loadComponent: () => import('./pages/compare/compare-heroku.component').then(m => m.CompareHerokuComponent), canActivate: [marketingOnlyGuard], title: 'Cairn vs Heroku · Cairn' },
   { path: 'terms', loadComponent: () => import('./pages/legal/legal-pages.component').then(m => m.TermsComponent), canActivate: [marketingOnlyGuard], title: 'Terms of Service · Cairn' },
   { path: 'privacy', loadComponent: () => import('./pages/legal/legal-pages.component').then(m => m.PrivacyComponent), canActivate: [marketingOnlyGuard], title: 'Privacy Policy · Cairn' },
   { path: 'signup', loadComponent: () => import('./pages/account/signup.component').then(m => m.SignupComponent), canActivate: [marketingOnlyGuard], title: 'Get a free key · Cairn' },
