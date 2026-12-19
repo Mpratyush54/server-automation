@@ -424,3 +424,25 @@ test('robots.txt and the sitemap list the About, Pricing, comparison and legal p
     assert.deepEqual(urls.slice(6), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
   }
 });
+
+test('every public-site route renders without the dashboard shell', async () => {
+  // AppComponent picks the public layout by the URL's first segment. A marketing
+  // route whose first segment is missing from MARKETING_SEGMENTS shows the
+  // dashboard sidebar on the left of the public page (it happened to /compare/heroku).
+  const portal = join(repo, 'platform/portal/src/app');
+  const routes = await readFile(join(portal, 'app.routes.ts'), 'utf8');
+  const shell = await readFile(join(portal, 'app.component.ts'), 'utf8');
+  const set = shell.match(/MARKETING_SEGMENTS = new Set\(\[([^\]]*)\]\)/);
+  assert.ok(set, 'MARKETING_SEGMENTS not found in app.component.ts');
+  const segments = new Set([...set[1].matchAll(/'([^']*)'/g)].map(m => m[1]));
+  const marketing = routes.split('\n')
+    .filter(line => /canActivate:\s*\[[^\]]*marketingOnlyGuard/.test(line))
+    .map(line => line.match(/path:\s*'([^']*)'/)?.[1])
+    .filter(path => path !== undefined);
+  assert.ok(marketing.length > 5, `expected the public routes, found ${marketing.length}`);
+  for (const path of marketing) {
+    assert.ok(segments.has(path.split('/')[0]), `/${path} is a public page but '${path.split('/')[0]}' is not in MARKETING_SEGMENTS (app.component.ts)`);
+  }
+  // Every prerendered public page is a marketing route too.
+  for (const page of PUBLIC_PAGES) assert.ok(segments.has(page.split('/')[1] ?? ''), `${page} is prerendered but not in MARKETING_SEGMENTS`);
+});
