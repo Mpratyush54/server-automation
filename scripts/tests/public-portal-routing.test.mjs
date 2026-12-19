@@ -163,7 +163,7 @@ httpTest('app routes and prerendered pages still load', async () => {
     assert.equal(response.status, 200, path);
     assert.equal(await response.text(), home, path);
   }
-  for (const path of ['/pricing', '/terms', '/privacy', '/docs/faq']) {
+  for (const path of ['/pricing', '/compare/heroku', '/terms', '/privacy', '/docs/faq']) {
     assert.equal((await fetch(baseUrl + path, { redirect: 'manual' })).status, 200, path);
   }
 });
@@ -174,7 +174,8 @@ test('nginx sends every top-level app route to the app shell', async () => {
   const allowed = new Set(conf.match(/location ~ \^\/\(([^)]+)\)\(\/\|\$\)/)[1].split('|'));
   const top = [...routes.matchAll(/path: '([^'*:]+)/g)].map(match => match[1].split('/')[0]).filter(Boolean);
   // /landing redirects in nginx; the prerendered pages are files.
-  const missing = [...new Set(top)].filter(segment => !allowed.has(segment) && !['landing', 'about', 'pricing', 'terms', 'privacy'].includes(segment));
+  const prerendered = PUBLIC_PAGES.map(path => path.split('/')[1]).filter(Boolean);
+  const missing = [...new Set(top)].filter(segment => !allowed.has(segment) && !['landing', ...prerendered].includes(segment));
   assert.deepEqual(missing, [], 'Add these routes to the app-shell location in nginx.public.conf');
 });
 
@@ -409,16 +410,17 @@ test('every docs page in the sitemaps says when it last changed', async () => {
   }
 });
 
-test('robots.txt and the sitemap list the About, Pricing and legal pages', async () => {
+test('robots.txt and the sitemap list the About, Pricing, comparison and legal pages', async () => {
   const robots = await readFile(join(root, 'robots.txt'), 'utf8');
   assert.match(robots, /^Allow: \/about$/m);
   assert.match(robots, /^Allow: \/pricing$/m);
+  assert.match(robots, /^Allow: \/compare\/$/m);
   assert.match(robots, /^Allow: \/terms$/m);
   assert.match(robots, /^Allow: \/privacy$/m);
   assert.match(robots, /^Sitemap: https:\/\/cairnpaas.dev\/sitemap\.xml$/m);
   for (const sitemap of [await readFile(join(root, 'sitemap.xml'), 'utf8'), await readFile(join(repo, 'platform/portal/public/sitemap.xml'), 'utf8')]) {
     const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-    assert.deepEqual(urls.slice(0, 5), ['https://cairnpaas.dev/', 'https://cairnpaas.dev/about', 'https://cairnpaas.dev/pricing', 'https://cairnpaas.dev/terms', 'https://cairnpaas.dev/privacy']);
-    assert.deepEqual(urls.slice(5), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
+    assert.deepEqual(urls.slice(0, 6), ['https://cairnpaas.dev/', 'https://cairnpaas.dev/about', 'https://cairnpaas.dev/pricing', 'https://cairnpaas.dev/compare/heroku', 'https://cairnpaas.dev/terms', 'https://cairnpaas.dev/privacy']);
+    assert.deepEqual(urls.slice(6), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
   }
 });
