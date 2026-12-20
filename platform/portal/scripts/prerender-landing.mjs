@@ -1,4 +1,4 @@
-// Prerenders the public landing page (/), About (/about), Pricing (/pricing), Cairn vs Heroku (/compare/heroku), Terms (/terms) and Privacy (/privacy) from their
+// Prerenders the public landing page (/), About (/about), Pricing (/pricing), Cairn vs Heroku (/compare/heroku), Cairn vs Coolify (/compare/coolify), Terms (/terms) and Privacy (/privacy) from their
 // Angular components, so crawlers, link previews and visitors without
 // JavaScript get the real content. Angular replaces it when it boots.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -137,6 +137,17 @@ const PAGES = {
     jsonLd: [webPage('/compare/heroku', 'Cairn vs Heroku')],
     faq: true,
   },
+  compareCoolify: {
+    path: '/compare/coolify',
+    module: 'compare/compare-coolify.component.ts',
+    component: 'CompareCoolifyComponent',
+    state: {},
+    title: 'Coolify Alternative with Failover: Cairn vs Coolify',
+    description: 'Cairn vs Coolify, checked 20 December 2026: price, server size, builds, databases, multi-server failover, backups and AI approvals, and when to choose each.',
+    extraHead: '',
+    jsonLd: [webPage('/compare/coolify', 'Cairn vs Coolify')],
+    faq: true,
+  },
   terms: {
     path: '/terms',
     module: 'legal/legal-pages.component.ts',
@@ -179,19 +190,20 @@ export async function prerenderPublicPages({ outputDir = join(portal, 'dist/port
   const about = renderPublicPage('about', shell);
   const pricing = renderPublicPage('pricing', shell);
   const compareHeroku = renderPublicPage('compareHeroku', shell);
+  const compareCoolify = renderPublicPage('compareCoolify', shell);
   const terms = renderPublicPage('terms', shell);
   const privacy = renderPublicPage('privacy', shell);
   // nginx serves the other public pages from /prerender/<page>/index.html, like docs pages.
-  for (const [name, html] of [['about', about], ['pricing', pricing], ['compare/heroku', compareHeroku], ['terms', terms], ['privacy', privacy]]) {
+  for (const [name, html] of [['about', about], ['pricing', pricing], ['compare/heroku', compareHeroku], ['compare/coolify', compareCoolify], ['terms', terms], ['privacy', privacy]]) {
     const file = join(outputDir, 'prerender', name, 'index.html');
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, html);
   }
   await writeFile(join(outputDir, 'index.html'), home);
-  return { home, about, pricing, compareHeroku, terms, privacy };
+  return { home, about, pricing, compareHeroku, compareCoolify, terms, privacy };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await prerenderPublicPages();
-  console.log('Prerendered /, /about, /pricing, /compare/heroku, /terms and /privacy from their Angular components with per-page metadata.');
+  console.log('Prerendered /, /about, /pricing, /compare/heroku, /compare/coolify, /terms and /privacy from their Angular components with per-page metadata.');
 }
