@@ -163,7 +163,7 @@ httpTest('app routes and prerendered pages still load', async () => {
     assert.equal(response.status, 200, path);
     assert.equal(await response.text(), home, path);
   }
-  for (const path of ['/pricing', '/compare/heroku', '/terms', '/privacy', '/docs/faq']) {
+  for (const path of ['/pricing', '/compare/heroku', '/compare/coolify', '/terms', '/privacy', '/docs/faq']) {
     assert.equal((await fetch(baseUrl + path, { redirect: 'manual' })).status, 200, path);
   }
 });
@@ -420,8 +420,8 @@ test('robots.txt and the sitemap list the About, Pricing, comparison and legal p
   assert.match(robots, /^Sitemap: https:\/\/cairnpaas.dev\/sitemap\.xml$/m);
   for (const sitemap of [await readFile(join(root, 'sitemap.xml'), 'utf8'), await readFile(join(repo, 'platform/portal/public/sitemap.xml'), 'utf8')]) {
     const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-    assert.deepEqual(urls.slice(0, 6), ['https://cairnpaas.dev/', 'https://cairnpaas.dev/about', 'https://cairnpaas.dev/pricing', 'https://cairnpaas.dev/compare/heroku', 'https://cairnpaas.dev/terms', 'https://cairnpaas.dev/privacy']);
-    assert.deepEqual(urls.slice(6), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
+    assert.deepEqual(urls.slice(0, 7), ['https://cairnpaas.dev/', 'https://cairnpaas.dev/about', 'https://cairnpaas.dev/pricing', 'https://cairnpaas.dev/compare/heroku', 'https://cairnpaas.dev/compare/coolify', 'https://cairnpaas.dev/terms', 'https://cairnpaas.dev/privacy']);
+    assert.deepEqual(urls.slice(7), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
   }
 });
 

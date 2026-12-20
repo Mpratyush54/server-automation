@@ -27,6 +27,7 @@ const pages = {
   '/about': new JSDOM(renderPublicPage('about', shell)).window.document,
   '/pricing': new JSDOM(renderPublicPage('pricing', shell)).window.document,
   '/compare/heroku': new JSDOM(renderPublicPage('compareHeroku', shell)).window.document,
+  '/compare/coolify': new JSDOM(renderPublicPage('compareCoolify', shell)).window.document,
   '/terms': new JSDOM(renderPublicPage('terms', shell)).window.document,
   '/privacy': new JSDOM(renderPublicPage('privacy', shell)).window.document,
 };
