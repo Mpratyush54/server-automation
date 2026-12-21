@@ -181,7 +181,7 @@ export const COOLIFY_VS_CAIRN = [
 
       <section class="sp-section">
         <div class="sp-frame cp-end">
-          <p class="sp-text"><b>Try it on one server.</b> Free for personal use; companies can evaluate Cairn for 60 days. Also see <a routerLink="/compare/heroku">Cairn vs Heroku</a>.</p>
+          <p class="sp-text"><b>Try it on one server.</b> Free for personal use; companies can evaluate Cairn for 60 days. Also see <a routerLink="/compare/heroku">Cairn vs Heroku</a> and <a routerLink="/compare/dokku">Cairn vs Dokku</a>.</p>
           <div class="sp-actions">
             <a class="btn btn-primary" routerLink="/docs/getting-started/installation">Install on Ubuntu</a>
             <a class="btn" routerLink="/pricing">Pricing</a>
