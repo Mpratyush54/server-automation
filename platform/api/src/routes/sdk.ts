@@ -12,6 +12,7 @@ import { Secret } from '../entities/Secret';
 import { sdkTokenAuth, allowBrowserSdkToken, expressAuthenticate, sdkProjectMatches, sdkEnvironmentMatches, AuthenticatedRequest } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
 import { decryptValue } from '../lib/secrets-encryption';
+import { isPlatformSecretValue } from '../lib/env-secrets';
 import { ingestTelemetry, TelemetryBackpressureError, TelemetryPayloadTooLargeError } from '../lib/telemetry-queue';
 import type { ApiMetricDoc, HeartbeatEvent, LogDoc, TelemetryKind } from '../lib/telemetry-processors';
 import { buildTelemetryBlock } from '../lib/telemetry-sdk-config';
@@ -68,23 +69,6 @@ function rejectForeignEnvironment(req: Request, res: Response, ref: unknown): bo
     return true;
   }
   return false;
-}
-
-/**
- * True when a value is one of the platform's own secrets. project-db-ensure copies e.g. the
- * shared REDIS_PASSWORD into project secrets, so /sdk/config must filter by value, not key.
- */
-function isPlatformSecretValue(value: unknown): boolean {
-  if (typeof value !== 'string' || value.length < 4) return false;
-  const platformValues = [
-    process.env.POSTGRES_PASSWORD,
-    process.env.REDIS_PASSWORD,
-    process.env.MONGODB_URI,
-    process.env.MONGO_URI,
-    process.env.JWT_SECRET,
-    process.env.SECRETS_ENCRYPTION_KEY,
-  ].filter((v): v is string => !!v && v.length >= 4);
-  return platformValues.includes(value);
 }
 
 /**

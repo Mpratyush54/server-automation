@@ -33,6 +33,88 @@ const stripeKey = platform.config('STRIPE_API_KEY');
 
 The SDK loads all variables at startup and refreshes them every 30 seconds, so a changed value reaches the app without a restart. The app gets the global variables plus the ones for its own environment.
 
+## Which value your app gets
+
+Cairn variables reach your app in two ways:
+
+- **`platform.config('KEY')`** reads them from Cairn while the app runs. It always returns Cairn's value, and a change arrives within 30 seconds without a restart.
+- **The process environment** (`process.env.KEY` in Node, `os.environ['KEY']` in Python) gets them from the `cairn-env` Secret. Cairn writes it into each environment's namespace on every deploy and a few seconds after you change a variable. It holds the same values `platform.config()` returns: shared variables, then the environment's own, plain and secret. Kubernetes reads it only when a container starts.
+
+Workloads Cairn creates (source builds and previews) load `cairn-env` already, and restart on their own when it changes.
+
+### Load variables into the container environment
+
+For your own manifests, add `cairn-env` to the container's `envFrom`:
+
+```yaml
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/acme/shop:1.4.2
+          envFrom:
+            - secretRef:
+                name: cairn-env
+                optional: true
+            - secretRef:
+                name: cairn-sdk
+```
+
+`optional: true` lets the pod start before the first deploy writes the Secret.
+
+Your own workloads do not restart when a variable changes. Restart them to apply the change:
+
+```bash
+kubectl rollout restart deployment/<name> -n <namespace>
+```
+
+**Variables** shows **Restart needed** with this command when a running pod started before the last change.
+
+Names that are not valid environment variable names (letters, digits and `_`, not starting with a digit), such as `database.pool_size`, are left out of `cairn-env`. **Variables** lists them. Read them with `platform.config()`, or rename them.
+
+### Which source wins
+
+Inside the container, Kubernetes picks the value of a name in this order:
+
+1. An `env` entry in your Deployment or StatefulSet (`value` or `valueFrom`).
+2. A Secret or ConfigMap loaded with `envFrom` **after** `cairn-env`. Among `envFrom` sources, the last one that has the name wins.
+3. `cairn-env`.
+4. Sources loaded with `envFrom` before `cairn-env`.
+
+An `ENV` line in your image's Dockerfile loses to all of these.
+
+Workloads Cairn creates list `cairn-sdk` after `cairn-env`, so `PLATFORM_URL` and the other `PLATFORM_*` keys always come from `cairn-sdk`.
+
+For example, if your manifest sets `EMAIL_PROVIDER=brevo` in `env` and Cairn has `EMAIL_PROVIDER=ses`, then `process.env.EMAIL_PROVIDER` is `brevo` and `platform.config('EMAIL_PROVIDER')` is `ses`.
+
+### See it in the portal
+
+Pick an environment in **Variables**. Cairn checks the running Deployments and StatefulSets of that environment. A variable that another source sets, where that source wins over `cairn-env`, gets an **Overridden** badge. Under it you see which workload sets it, how (`env` or `envFrom`), and how to fix it. `cairn-env` itself is Cairn's value and is never flagged.
+
+- For a plain variable, you see the value the container uses when it comes from a literal `env` value or a ConfigMap. You need permission to read plain values (developer or higher).
+- For a secret, you only see whether the container's value is different. The value is never shown.
+- Cairn does not read your own Secrets. When a workload loads one with `envFrom`, the list says so once: Cairn can't tell which names it sets.
+- `ENV` lines baked into the image are not checked.
+
+The **Shared** and **All** views don't run the check. Pick an environment.
+
+### Fix it
+
+Keep each setting in one place:
+
+- Remove the name from the Deployment's `env`, or from the Secret or ConfigMap it loads.
+- Or move that `envFrom` source before `cairn-env`.
+- Or keep it in the manifest and delete it from Cairn, or give one of them another name.
+
+The Node SDK logs one warning at startup that lists the Cairn variables the process environment sets with another value (names only):
+
+```text
+[platform] This Cairn variable is also set in the process environment with a different value: EMAIL_PROVIDER. ...
+```
+
+The SDK does not change which value wins: `platform.config()` always returns Cairn's value.
+
 ## See, change or undo a secret
 
 - **See a value:** choose **Reveal** on the row. You are asked for a fresh two-factor code. See [Two-factor sign-in](mfa.md).
@@ -67,7 +149,7 @@ Viewers see keys and types only. See [Permissions](../api-reference/configuratio
 - Deleting a secret is a soft delete: it is marked inactive.
 - A global secret (no environment) is returned for every environment. A secret scoped to an environment is returned only for that environment.
 - Only **server** SDK tokens can read variables. Browser tokens cannot. A token can only read its own project. Cairn's own credentials are never sent to the SDK, even if they were copied into a project.
-- Secret values are not added to the app's Kubernetes deployment. The app gets them from the SDK at run time.
+- Secret values are not added to the app's Deployment itself. The app gets them from the SDK at run time, or from the `cairn-env` Secret when the Deployment loads it with `envFrom`.
 - The SDK token is shown only once, when you create it.
 
 ### Audit log

@@ -1,13 +1,14 @@
 # Secrets Cairn adds to each environment
 
-Every environment of a project runs in its own Kubernetes namespace. Cairn creates that namespace, with its [isolation rules](namespace-isolation.md), as soon as the environment exists: development, staging and production when you create the project, before anything is deployed. It then writes two Secrets into the namespace, and writes them again on each deploy, so you don't have to create them by hand in each environment:
+Every environment of a project runs in its own Kubernetes namespace. Cairn creates that namespace, with its [isolation rules](namespace-isolation.md), as soon as the environment exists: development, staging and production when you create the project, before anything is deployed. It then writes three Secrets into the namespace, and writes them again on each deploy, so you don't have to create them by hand in each environment:
 
 | Secret | Type | Contents | Used for |
 |---|---|---|---|
 | `cairn-sdk` | Opaque | `PLATFORM_URL`, `PLATFORM_SDK_TOKEN`, `PLATFORM_PROJECT_NAME`, `PLATFORM_ENVIRONMENT` | The Cairn SDKs in your app |
 | `cairn-registry` | `kubernetes.io/dockerconfigjson` | Your registry login | Pulling private images |
+| `cairn-env` | Opaque | The environment's variables, plain and secret | Reading variables from the process environment |
 
-`cairn-registry` is only written after you save a registry credential for the project (see below).
+`cairn-registry` is only written after you save a registry credential for the project (see below). `cairn-env` is also rewritten a few seconds after you change a variable. See [Which value your app gets](secrets-management.md#which-value-your-app-gets).
 
 ## cairn-sdk: the SDK token for the environment
 

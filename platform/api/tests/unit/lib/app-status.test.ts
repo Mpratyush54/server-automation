@@ -147,7 +147,7 @@ describe('environment variable status', () => {
     expect(ref('app-secrets')).toMatchObject({ exists: true, source: 'pods', keys: [] });
     expect(ref('api')).toMatchObject({ exists: false, source: 'pods', problem: 'Secret api does not exist' });
     expect(result.workloads[0].volumes[0]).toMatchObject({ kind: 'Secret', name: 'tls-certs', exists: true, source: 'pods' });
-    expect(c.core.readNamespacedSecret.mock.calls.map((call: any) => call[0].name)).toEqual(['cairn-sdk']);
+    expect(c.core.readNamespacedSecret.mock.calls.map((call: any) => call[0].name)).toEqual(['cairn-sdk', 'cairn-env']);
   });
 
   it('marks a Secret unknown when no pod has used it yet', () => {

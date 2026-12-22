@@ -43,8 +43,10 @@ The **Runtime** row of each environment shows what is running:
 - **Events**: the environment's Kubernetes events, newest first: scheduling, image pulls, failed probes, quota. Show warnings only, or events about one pod.
 - **Logs**: the last lines of one container. Choose **Previous container** to read the container that ran before the last restart; that is where a crash is logged. Output is capped at 512 KiB.
 - **Variables**: for each workload, the variable names and where each comes from, and every Secret and ConfigMap it references: whether it exists and which referenced keys are missing.
+- **Overrides** (`overrides` in the API answer): the Cairn variables the containers also set themselves, with the workload, the source (`env` or `envFrom`) and a fix. See [Which value your app gets](secrets-management.md#which-value-your-app-gets).
+- **cairn-env** (`cairnEnv`): whether the Secret exists, its key names, names left out of it, and which workloads load it and need a restart to apply the latest variables.
 
-Variables never show values. ConfigMaps are read to list their key names. Cairn does not read your own Secrets: a Secret shows as **missing** when a pod could not start because of it, **present** when a running pod uses it, and **unknown** otherwise. The Secrets Cairn writes itself (`cairn-sdk`, `cairn-registry`) show their key names.
+Variables never show values. The one exception is the override check: for a plain Cairn variable, it shows the value the container uses when that is a literal `env` value or a ConfigMap value, and only to people who may read plain values. ConfigMaps are read to list their key names. Cairn does not read your own Secrets: a Secret shows as **missing** when a pod could not start because of it, **present** when a running pod uses it, and **unknown** otherwise. The Secrets Cairn writes itself (`cairn-sdk`, `cairn-registry`, `cairn-env`) show their key names.
 
 Any project member can see this. An assistant using an agent token needs **Read every project**, and **Read logs** for logs.
 

@@ -160,6 +160,8 @@ export class PlatformClient {
     await this.telemetry?.shutdown();
     this.telemetry = undefined;
     await this.configClient.loadAll();
+    // Once per init: Cairn variables the container environment also sets (names only).
+    try { this.configClient.warnEnvConflicts(); } catch {}
     if (telemetryAllowed() && this.configClient.get('telemetry')?.enabled) {
       this.telemetry = new Telemetry(this.options, async () => {
         const { data } = await this.http.get('/api/sdk/config', {

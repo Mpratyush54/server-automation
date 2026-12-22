@@ -21,3 +21,5 @@ for (const [key, value] of Object.entries(sandbox)) {
   if (!process.env[key]) process.env[key] = value;
 }
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+// No cluster in unit tests: variable writes must not schedule a cairn-env sync (lib/env-secrets.ts).
+process.env.CAIRN_ENV_SECRET_SYNC = process.env.CAIRN_ENV_SECRET_SYNC || 'off';
