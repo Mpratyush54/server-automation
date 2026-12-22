@@ -595,6 +595,11 @@ rules:
 - apiGroups: ["cert-manager.io"]
   resources: ["certificates"]
   verbs: ["list"]
+# Certificate status per host (lib/certificate-status.ts): the ACME challenge
+# and its reason while a certificate is pending. Read-only.
+- apiGroups: ["acme.cert-manager.io"]
+  resources: ["challenges"]
+  verbs: ["list"]
 # Environment variable status (lib/app-status.ts): get (no list or watch) the
 # ConfigMaps a workload in this project namespace references, to report whether
 # each exists and its key names. Values are never returned. Secrets stay

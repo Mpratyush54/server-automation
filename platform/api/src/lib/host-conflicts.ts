@@ -32,6 +32,8 @@ export type EnvironmentRow = {
   id: string;
   name: string;
   domain: string | null;
+  /** Custom domain of the environment (lib/environment-domain.ts); wins over `domain`. */
+  customDomain?: string | null;
   namespace: string | null;
   projectId: string;
   projectName: string;
@@ -62,8 +64,8 @@ export function ingressHosts(ingress: any): string[] {
 }
 
 /** The host a deploy of `env` routes to (same rule as the deploy's Ingress step). */
-export function environmentHost(env: Pick<Environment, 'domain' | 'namespace'>, project: Pick<Project, 'domain'> | null): string | null {
-  return normalizeHost(env.domain) || (env.namespace ? normalizeHost(`${env.namespace}.${project?.domain || process.env.DOMAIN || 'sslip.io'}`) : null);
+export function environmentHost(env: Pick<Environment, 'domain' | 'namespace'> & { customDomain?: string | null }, project: Pick<Project, 'domain'> | null): string | null {
+  return normalizeHost(env.customDomain) || normalizeHost(env.domain) || (env.namespace ? normalizeHost(`${env.namespace}.${project?.domain || process.env.DOMAIN || 'sslip.io'}`) : null);
 }
 
 /** Message naming who owns the host, written for the person deploying. */
@@ -87,7 +89,7 @@ function defaultDeps(): HostConflictDeps {
       const ds = await getDb();
       return ds.getRepository(Environment).createQueryBuilder('e')
         .innerJoin(Project, 'p', 'p.id = e.project_id')
-        .select(['e.id AS id', 'e.name AS name', 'e.domain AS domain', 'e.namespace AS namespace', 'e.project_id AS "projectId"', 'p.name AS "projectName"'])
+        .select(['e.id AS id', 'e.name AS name', 'e.domain AS domain', 'e.custom_domain AS "customDomain"', 'e.namespace AS namespace', 'e.project_id AS "projectId"', 'p.name AS "projectName"'])
         .where('e.is_active = true')
         .andWhere('p.is_active = true')
         .andWhere('p.deleted_at IS NULL')
@@ -134,7 +136,8 @@ export async function findHostConflicts(
   const conflicts: HostOwner[] = [];
   for (const row of rows) {
     if (isSelf(row)) continue;
-    const host = normalizeHost(row.domain);
+    // The host the environment routes: its custom domain when set, else its assigned host.
+    const host = normalizeHost(row.customDomain) || normalizeHost(row.domain);
     if (host && hosts.includes(host)) {
       conflicts.push({ host, source: 'cairn', projectId: row.projectId, projectName: row.projectName,
         environmentId: row.id, environmentName: row.name, namespace: row.namespace || undefined });

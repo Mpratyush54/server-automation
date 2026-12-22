@@ -13,6 +13,8 @@ import envSecretRoutes from './env-secrets';
 import deploymentRoutes from './deployments';
 import autoscalingRoutes from './autoscaling';
 import environmentDeployRoutes from './environment-deploy';
+import domainRoutes from './domains';
+import dnsRecordRoutes from './dns-records';
 import appResourceRoutes from './app-resources';
 import appStatusRoutes from './app-status';
 import configRoutes from './config';
@@ -73,6 +75,8 @@ router.use('/', projectArgoRoutes);
 router.use('/', deploymentRoutes);
 router.use('/', autoscalingRoutes);
 router.use('/', environmentDeployRoutes); // deploy folder + deploy form validation
+router.use('/', domainRoutes); // custom domain per environment, DNS pre-checks, certificate status
+router.use('/', dnsRecordRoutes); // "Records to add" checklist
 router.use('/', appResourceRoutes); // container CPU/memory per environment
 router.use('/', appStatusRoutes); // pods, events, container logs, env var status per environment
 router.use('/', buildRoutes);

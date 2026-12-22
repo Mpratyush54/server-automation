@@ -76,6 +76,16 @@ export class ApiService {
   setEnvironmentDeployFolder(projectId: string, environmentId: string, deployFolder: string | null): Observable<any> {
     return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/deploy-folder`, { deployFolder });
   }
+  /** Custom domain per environment; 409 dns_not_ready until DNS points here, unless confirmDns. */
+  setEnvironmentDomain(projectId: string, environmentId: string, customDomain: string | null, confirmDns = false): Observable<any> {
+    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/domain`, { customDomain, ...(confirmDns ? { confirmDns: true } : {}) });
+  }
+  getEnvironmentCertificates(projectId: string, environmentId: string): Observable<any> {
+    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/certificates`);
+  }
+  /** "Records to add": every DNS record this install needs, with the last live check. */
+  getDnsRecords(): Observable<any> { return this.http.get(`${this.base}/dns/records`); }
+  recheckDnsRecords(): Observable<any> { return this.http.post(`${this.base}/dns/records/check`, {}); }
   rollback(data: any): Observable<any> { return this.http.post(`${this.base}/rollback`, { reason: 'Manual rollback from deployment view', ...data }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); }
   restartDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/restart`, {}); }
   // Run command: one-off commands in an app's container, with history

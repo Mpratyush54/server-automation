@@ -320,7 +320,7 @@
               </div>
               <dl class="facts">
                 <dt>Address</dt>
-                <dd>@if (env.domain) { <a class="mono" href="https://{{ env.domain }}" target="_blank" rel="noopener">{{ env.domain }}</a> } @else { <span class="muted">None. Set a domain in Configuration.</span> }</dd>
+                <dd>@if (env.domain) { <a class="mono" href="https://{{ env.domain }}" target="_blank" rel="noopener">{{ env.domain }}</a>@if (env.customDomain) { <span class="muted text-sm"> custom domain</span> } } @else { <span class="muted">None. Set a domain in Configuration.</span> }</dd>
                 <dt title="The isolated space this environment runs in on the server">Namespace</dt>
                 <dd class="mono">{{ env.namespace }}</dd>
               </dl>
@@ -329,6 +329,9 @@
               }
               <app-autoscaling [projectId]="project.id" [environmentId]="env.id" [preview]="env.name === 'preview'" [canEdit]="role === 'admin' || role === 'devops'" />
               <app-container-resources [projectId]="project.id" [environmentId]="env.id" [canEdit]="role === 'admin' || role === 'devops'" />
+              @if (env.name !== 'preview') {
+                <app-environment-domain [projectId]="project.id" [env]="env" [projectDomain]="project.domain" [canEdit]="role === 'admin' || role === 'devops'" />
+              }
               <app-environment-runtime [projectId]="project.id" [environmentId]="env.id" />
             </li>
           }
@@ -368,7 +371,7 @@
           </div>
           <div class="cfg-field">
             <input id="settings-domain" [(ngModel)]="projectSettings.domain" placeholder="example.com" autocomplete="off">
-            <span class="form-hint">No domain yet? Use <span class="mono">&lt;server-ip&gt;.sslip.io</span>, which works without DNS.</span>
+            <span class="form-hint">No domain yet? Use <span class="mono">&lt;server-ip&gt;.sslip.io</span>, which works without DNS. A change is checked against DNS before it is saved. Environments with a custom domain keep it.</span>
             @if ((project?.environments || []).length && project?.domain) {
               <ul class="cfg-hosts" aria-label="Environment addresses">
                 @for (e of project.environments; track e.id || e.name) {
@@ -391,6 +394,16 @@
           </div>
         </div>
       </div>
+      @if (domainDnsReport) {
+        <div class="panel-body" data-testid="domain-dns-check">
+          <div class="notice notice-warn" role="alert">{{ domainDnsMessage }}</div>
+          <app-dns-check-table [report]="domainDnsReport" />
+          <div class="actions">
+            <button type="button" class="btn btn-sm" (click)="saveProjectSettings()" [disabled]="savingSettings">Check again</button>
+            <button type="button" class="btn btn-sm btn-ghost" (click)="saveProjectSettings(true)" [disabled]="savingSettings">Save anyway</button>
+          </div>
+        </div>
+      }
       <div class="cfg-footer">
         @if (role === 'developer') { <span class="muted">Only owners and DevOps can change these.</span> }
         <button type="button" class="btn btn-primary" (click)="saveProjectSettings()" [disabled]="savingSettings || role === 'developer'">

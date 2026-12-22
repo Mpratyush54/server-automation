@@ -252,6 +252,8 @@ kubectl get certificate platform-tls -n platform -o json | \
 
 ## 5. Troubleshooting DNS Challenges
 
+In the portal, each environment's **Domain and certificate** panel shows the certificate status and, while it is pending, whether DNS points to the server. **Settings > DNS records** lists every record the install needs. See [Domains and DNS records](../guides/domains-and-dns.md).
+
 ### Symptom: Certificate stuck at "Issuing"
 
 ```bash

@@ -22,8 +22,13 @@ export class Environment {
   @Column({ type: 'varchar', length: 100 })
   namespace: string;
 
+  /** The host the environment is served at: the custom domain when set, else <namespace>.<project domain>. */
   @Column({ type: 'varchar', length: 200 })
   domain: string;
+
+  /** Custom host for this environment (e.g. app.example.com); null uses <namespace>.<project domain> (lib/environment-domain.ts). */
+  @Column({ type: 'varchar', length: 200, nullable: true, name: 'custom_domain' })
+  customDomain: string | null;
 
   @Column({ type: 'uuid', name: 'project_id' })
   projectId: string;

@@ -210,6 +210,8 @@ it('grants exactly the verbs the baseline uses, namespaced only, with no broad R
     { apiGroups: ['apps'], resources: ['deployments', 'replicasets'], verbs: ['list'] },
     { apiGroups: ['networking.k8s.io'], resources: ['ingresses'], verbs: ['list'] },
     { apiGroups: ['cert-manager.io'], resources: ['certificates'], verbs: ['list'] },
+    // Certificate status per host: ACME challenges and their reason (read-only).
+    { apiGroups: ['acme.cert-manager.io'], resources: ['challenges'], verbs: ['list'] },
     // Environment variable status: ConfigMap existence and key names (Secrets stay unreadable).
     { apiGroups: [''], resources: ['configmaps'], verbs: ['get'] },
     { apiGroups: ['autoscaling'], resources: ['horizontalpodautoscalers'], verbs: ['get', 'list', 'create', 'update', 'delete'] },
