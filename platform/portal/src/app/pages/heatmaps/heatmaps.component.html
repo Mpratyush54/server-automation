@@ -42,7 +42,25 @@
       @if (pages.length) { <span class="badge">{{ pages.length }}</span> }
     </div>
     @if (!pages.length) {
-      <p class="hm-empty">No clicks recorded in this range. To start collecting, set <code>heatmaps: true</code> in the browser SDK's <code>rum</code> options. <a href="https://cairnpaas.dev/docs/guides/heatmaps" target="_blank" rel="noopener">Learn more</a></p>
+      <div class="hm-empty" data-test="hm-empty" [attr.data-hint]="emptyHint">
+        <p>No clicks recorded in this range.</p>
+        @switch (emptyHint) {
+          @case ('privacy-blocked') {
+            <p>The browser SDK has heatmaps turned on, but this project's privacy setting <strong>Allow analytics by default</strong> is off, so the platform discards heatmap events from visitors who have not recorded consent. <a [routerLink]="['/projects', projectId]" [queryParams]="{ tab: 'privacy' }">Open privacy settings</a></p>
+          }
+          @case ('consent-missing') {
+            <p>The browser SDK has heatmaps turned on, but no visitor has given consent yet. Call <code>setConsent({{ '{' }} heatmaps: true {{ '}' }})</code> when a visitor accepts your consent banner.</p>
+          }
+          @case ('waiting-for-data') {
+            <p>A visitor gave consent a moment ago. Clicks show up here within a few minutes.</p>
+          }
+          @default {
+            <p>To start collecting, set <code>heatmaps: true</code> in the browser SDK's <code>rum</code> options.</p>
+          }
+        }
+        @if (samplingNote) { <p class="hm-note" data-test="hm-sampling">Session replay: {{ samplingNote }}</p> }
+        <p><a href="https://cairnpaas.dev/docs/guides/heatmaps" target="_blank" rel="noopener">Learn more</a></p>
+      </div>
     }
     <ul>
       @for (p of pages; track p.page) {

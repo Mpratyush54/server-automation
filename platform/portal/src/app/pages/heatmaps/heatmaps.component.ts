@@ -13,6 +13,7 @@ import {
   snapshotToHtml,
   viewportWidth,
 } from './heatmap-render';
+import { BrowserSdkStatus, HeatmapDiagnosis, heatmapEmptyHint, replaySamplingNote } from './sdk-status';
 
 export interface HeatmapPage {
   page: string;
@@ -80,6 +81,11 @@ export class HeatmapsComponent implements OnInit {
   scroll: ScrollResponse | null = null;
   bars: ReturnType<typeof scrollBars> = [];
 
+  /** Empty panel: what the browser SDK reported and the hint built from it. */
+  sdkStatus: BrowserSdkStatus | null = null;
+  emptyHint: HeatmapDiagnosis = 'sdk-not-reporting';
+  samplingNote: string | null = null;
+
   /** Background state: snapshot html loaded into the sandboxed frame, or the neutral grid. */
   background: 'grid' | 'snapshot' = 'grid';
   backgroundNote = '';
@@ -116,12 +122,28 @@ export class HeatmapsComponent implements OnInit {
     try {
       const r = await firstValueFrom(this.http.get<{ pages: HeatmapPage[] }>(`${this.base()}/pages`, { params: { ...this.range(), viewport: this.viewport } }));
       this.pages = r.pages || [];
+      if (!this.pages.length) await this.loadSdkStatus();
       if (!this.page || !this.pages.some((p) => p.page === this.page)) this.page = this.pages[0]?.page || this.page;
       if (this.page) await this.loadPage();
     } catch (e: any) {
       this.error = e?.error?.error || e?.message || 'Could not load heatmap pages';
     }
     this.cdr.markForCheck();
+  }
+
+  /**
+   * Why there is no data: `GET /api/projects/:id/browser-sdk/status` (what the browser SDK
+   * reported: heatmaps on, consent, replay sample rate). On failure (older API) the panel
+   * falls back to the "set heatmaps: true" hint.
+   */
+  async loadSdkStatus(): Promise<void> {
+    try {
+      this.sdkStatus = await firstValueFrom(this.http.get<BrowserSdkStatus>(`/api/projects/${encodeURIComponent(this.projectId)}/browser-sdk/status`));
+    } catch {
+      this.sdkStatus = null;
+    }
+    this.emptyHint = heatmapEmptyHint(this.sdkStatus);
+    this.samplingNote = replaySamplingNote(this.sdkStatus);
   }
 
   async loadPage(): Promise<void> {

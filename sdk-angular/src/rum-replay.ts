@@ -28,8 +28,13 @@ import {
 } from './rum';
 
 export interface PlatformReplayOptions {
-  /** Share of sessions recorded in full (0..1). Default 0.1. */
+  /**
+   * Share of sessions recorded in full (0..1). Default 0.1: only one visit in ten is
+   * recorded. Use 1 while testing so every visit records.
+   */
   sampleRate?: number;
+  /** Tell the platform the sample rates once per session (shown in the portal). Default true. */
+  reportStatus?: boolean;
   /**
    * Share of the remaining sessions that keep the last `bufferSeconds` in memory
    * (never uploaded) and upload them only when an error happens. Default 1.
@@ -843,6 +848,40 @@ async function askServer(c: Context, sessionId: string): Promise<boolean> {
   return !!(body && body.replayAllowed === true);
 }
 
+const STATUS_KEY = 'platform.replay.status';
+
+/**
+ * Tell the platform which share of sessions this app records (`sampleRate`,
+ * `onErrorSampleRate`), once per session: `POST <replay endpoint>/status`. Sent whether or
+ * not this session is sampled in, so the portal can say "Recording 10% of sessions" next to
+ * an empty list. No ids, page or recording data. `reportStatus: false` turns it off.
+ */
+function reportReplayStatus(c: Context): void {
+  if (c.options.reportStatus === false || !c.env.fetchImpl) return;
+  const sampleRate = clampNumber(c.options.sampleRate ?? 0.1, 0.1, 0, 1);
+  const onErrorSampleRate = clampNumber(c.options.onErrorSampleRate ?? 1, 1, 0, 1);
+  const stamp = `${sampleRate}|${onErrorSampleRate}`;
+  try {
+    if (c.env.session?.getItem(STATUS_KEY) === stamp) return;
+    c.env.session?.setItem(STATUS_KEY, stamp);
+  } catch {
+    /* storage blocked: once per page */
+  }
+  try {
+    void Promise.resolve(
+      c.env.fetchImpl(`${c.endpoint}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.token}` },
+        body: JSON.stringify({ replay: { sampleRate, onErrorSampleRate } }),
+        credentials: 'omit',
+        keepalive: true,
+      }),
+    ).catch(() => undefined);
+  } catch {
+    /* never break the host app */
+  }
+}
+
 /**
  * Start session replay for this page when configured, sampled in and consented.
  * Resolves to null otherwise (rrweb is then never downloaded). Never throws.
@@ -884,6 +923,7 @@ export function startReplay(
         load: deps.load ?? (() => import('./rum-replay-record') as Promise<ReplayRecorderModule>),
       };
       ctx = c;
+      reportReplayStatus(c);
       const session = loadReplaySession(options, env.session, env.now(), env.random);
       if (session.mode === 'off') return skip('not-sampled');
       const allowed = await resolveReplayConsent({

@@ -276,6 +276,28 @@ paths:
                 replayAllowed: { type: boolean }
       responses:
         '200': { description: Stored decision }
+  /sdk/replay/status:
+    post:
+      tags: [Replay]
+      summary: Browser SDK status ping - configured replay sample rates, once per session (shown in the portal)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replay]
+              properties:
+                replay:
+                  type: object
+                  required: [sampleRate]
+                  properties:
+                    sampleRate: { type: number, minimum: 0, maximum: 1 }
+                    onErrorSampleRate: { type: number, minimum: 0, maximum: 1 }
+      responses:
+        '202': { description: Recorded }
+        '400': { description: Invalid body }
   /projects/{projectId}/replays:
     get:
       tags: [Replay]
@@ -2432,6 +2454,46 @@ paths:
         - { name: viewport, in: query, schema: { type: string, enum: [all, mobile, tablet, desktop] } }
       responses:
         '200': { description: '{ from, to, viewport, pages: [{ page, clicks, views }] }' }
+  /sdk/heatmap/status:
+    post:
+      tags: [Heatmaps]
+      summary: Browser SDK status ping - heatmaps configured and the visitor's consent state (no visitor data)
+      description: >
+        Sent by the browser SDKs once per session and state. Feeds the empty Heatmaps panel
+        diagnosis. Same credentials and rate limits as /sdk/heatmap/events.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [heatmaps]
+              properties:
+                heatmaps:
+                  type: object
+                  required: [enabled, consent]
+                  properties:
+                    enabled: { type: boolean, enum: [true] }
+                    consent: { type: string, enum: [granted, pending, denied] }
+      responses:
+        '202': { description: Recorded }
+        '400': { description: Invalid body }
+        '401': { description: Missing or invalid token }
+  /projects/{projectId}/browser-sdk/status:
+    get:
+      tags: [Heatmaps]
+      summary: What the browser SDKs last reported (heatmaps, consent, replay sample rates) and why the Heatmaps panel would be empty
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: >
+            { heatmaps: { diagnosis: sdk-not-reporting|privacy-blocked|consent-missing|waiting-for-data,
+            reportedAt, consentGrantedAt, consentPendingAt }, replay: { sampleRate, onErrorSampleRate, reportedAt } | null,
+            privacy: { analyticsDefault, replayDefault } }
+        '403': { description: Not a project member }
   /deploy:
     post:
       tags: [Deployments]

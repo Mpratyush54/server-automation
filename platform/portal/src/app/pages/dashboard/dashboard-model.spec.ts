@@ -1,4 +1,4 @@
-import { buildActivity, buildApps, buildAttention, buildChecklist, timeAgo } from './dashboard-model';
+import { applyLiveHealth, buildActivity, buildApps, buildAttention, buildChecklist, failedEnvironments, healthKey, timeAgo } from './dashboard-model';
 
 describe('dashboard model', () => {
   const at = (min: number) => new Date(Date.now() - min * 60000).toISOString();
@@ -17,6 +17,53 @@ describe('dashboard model', () => {
     expect(apps[0].status).toBe('Needs attention');
     expect(apps[0].envs.map((e) => e.label)).toEqual(['Failed', 'Live']);
     expect(apps[0].url).toBe('https://shop.example.com');
+  });
+
+  it('clears a failed-deploy warning once the environment is healthy now', () => {
+    const apps = buildApps([project({ deployments: [
+      { status: 'failed', environmentId: 'e1', createdAt: at(30) },
+      { status: 'deployed', environmentId: 'e2', createdAt: at(10) },
+    ] })]);
+    expect(failedEnvironments(apps)).toEqual([{ projectId: 'p1', env: 'production' }]);
+    const warn = (rows: typeof apps) => buildAttention({ apps: rows, incidents: [], backups: null, k8sConnected: true, nodes: [], update: null });
+    expect(warn(apps).map((i) => i.text)).toEqual(['shop: the last production deployment failed.']);
+
+    // Still broken (Degraded / OutOfSync / Argo CD unreachable): the warning stays.
+    for (const h of [{ connected: true, healthStatus: 'Degraded', syncStatus: 'Synced' }, { connected: true, healthStatus: 'Healthy', syncStatus: 'OutOfSync' },
+      { connected: false, healthStatus: 'Healthy', syncStatus: 'Synced' }, null]) {
+      const rows = applyLiveHealth(apps, { [healthKey('p1', 'production')]: h });
+      expect(rows[0].tone).withContext(JSON.stringify(h)).toBe('down');
+      expect(warn(rows).length).toBe(1);
+    }
+
+    // Healthy and Synced now: no attention item, the app reads as recovered.
+    const healed = applyLiveHealth(apps, { [healthKey('p1', 'production')]: { connected: true, healthStatus: 'Healthy', syncStatus: 'Synced' } });
+    expect(healed[0].tone).toBe('ok');
+    expect(healed[0].status).toBe('The last deploy failed, but the app is healthy now');
+    expect(healed[0].envs.find((e) => e.name === 'production')).toEqual(jasmine.objectContaining({ tone: 'ok', label: 'Healthy now', recovered: true }));
+    expect(warn(healed)).toEqual([]);
+  });
+
+  it('keeps the warning for other failed environments and for a failed project', () => {
+    const both = buildApps([project({ deployments: [
+      { status: 'failed', environmentId: 'e1', createdAt: at(30) },
+      { status: 'failed', environmentId: 'e2', createdAt: at(20) },
+    ] })]);
+    const one = applyLiveHealth(both, { [healthKey('p1', 'production')]: { healthStatus: 'Healthy', syncStatus: 'Synced' } });
+    expect(one[0].tone).toBe('down');
+    expect(buildAttention({ apps: one, incidents: [], backups: null, k8sConnected: true, nodes: [], update: null })[0].text)
+      .toBe('shop: the last staging deployment failed.');
+    const degraded = buildApps([project({ status: 'degraded', deployments: [{ status: 'failed', environmentId: 'e1', createdAt: at(30) }] })]);
+    expect(applyLiveHealth(degraded, { [healthKey('p1', 'production')]: { healthStatus: 'Healthy', syncStatus: 'Synced' } })[0].tone).toBe('down');
+  });
+
+  it('a later successful Argo CD auto-sync replaces the failed deploy as the latest', () => {
+    const apps = buildApps([project({ deployments: [
+      { status: 'failed', environmentId: 'e1', createdAt: at(30) },
+      { status: 'deployed', environmentId: 'e1', createdAt: at(10), deployedAt: at(9), metadata: { source: 'argocd-sync' } },
+    ] })]);
+    expect(apps[0].tone).toBe('ok');
+    expect(failedEnvironments(apps)).toEqual([]);
   });
 
   it('orders apps with problems first', () => {

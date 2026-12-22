@@ -8,7 +8,7 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 
 jest.mock('../../../src/config/database', () => ({ getDb: jest.fn() }));
 jest.mock('../../../src/lib/project-access', () => ({ requireProjectAccess: jest.fn() }));
-jest.mock('../../../src/lib/privacy-consent', () => ({ resolveConsent: jest.fn() }));
+jest.mock('../../../src/lib/privacy-consent', () => ({ resolveConsent: jest.fn(), getProjectConsentDefaults: jest.fn() }));
 jest.mock('../../../src/lib/telemetry-tokens', () => ({
   looksLikeIngestToken: (t: string) => t.startsWith('plat_ingest_'),
   verifyIngestToken: jest.fn(),
@@ -30,7 +30,7 @@ jest.mock('../../../src/middleware/auth', () => ({
 import router from '../../../src/routes/heatmaps';
 import { getDb } from '../../../src/config/database';
 import { requireProjectAccess } from '../../../src/lib/project-access';
-import { resolveConsent } from '../../../src/lib/privacy-consent';
+import { getProjectConsentDefaults, resolveConsent } from '../../../src/lib/privacy-consent';
 import { verifyIngestToken, originAllowed } from '../../../src/lib/telemetry-tokens';
 import { resetHeatmapBufferForTests } from '../../../src/lib/heatmap-buffer';
 
@@ -165,5 +165,45 @@ describe('GET /projects/:projectId/heatmaps', () => {
     expect(r.status).toBe(200);
     expect(r.body.pages).toEqual([{ page: '/a', clicks: 3, views: 2 }]);
     expect(r.body.viewport).toBe('mobile');
+  });
+});
+
+describe('browser SDK status (empty-panel diagnosis)', () => {
+  it('POST /sdk/heatmap/status records the consent state for the token project only', async () => {
+    const r = await request(app).post('/sdk/heatmap/status').set('X-Forwarded-For', ip())
+      .set('Authorization', 'Bearer sdk_live_browser_token').send({ projectId: OTHER, heatmaps: { enabled: true, consent: 'pending' } });
+    expect(r.status).toBe(202);
+    const upsert = db.query.mock.calls.find(([sql]) => sql.includes('browser_sdk_status'))!;
+    expect(upsert[1]).toEqual([PROJECT, false]);
+    expect((await request(app).post('/sdk/heatmap/status').set('X-Forwarded-For', ip())
+      .set('Authorization', 'Bearer sdk_live_browser_token').send({ heatmaps: { enabled: true, consent: 'perhaps' } })).status).toBe(400);
+    expect((await request(app).post('/sdk/heatmap/status').set('X-Forwarded-For', ip()).send({ heatmaps: { enabled: true, consent: 'granted' } })).status).toBe(401);
+  });
+
+  it('GET /projects/:id/browser-sdk/status: set heatmaps: true hint only when the SDK never reported', async () => {
+    (getProjectConsentDefaults as jest.Mock).mockResolvedValue({ analytics: true, replay: false });
+    db.query.mockResolvedValue([]);
+    const none = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
+    expect(none.status).toBe(200);
+    expect(none.body.heatmaps.diagnosis).toBe('sdk-not-reporting');
+    expect(none.body.replay).toBeNull();
+
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    db.query.mockResolvedValue([{ heatmaps_reported_at: recent, heatmaps_granted_at: null, heatmaps_pending_at: recent,
+      replay_sample_rate: 0.1, replay_on_error_rate: 1, replay_reported_at: recent }]);
+    const pending = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
+    expect(pending.body.heatmaps.diagnosis).toBe('consent-missing');
+    expect(pending.body.replay).toMatchObject({ sampleRate: 0.1, onErrorSampleRate: 1 });
+
+    (getProjectConsentDefaults as jest.Mock).mockResolvedValue({ analytics: false, replay: false });
+    const blocked = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
+    expect(blocked.body.heatmaps.diagnosis).toBe('privacy-blocked');
+    expect(blocked.body.privacy).toEqual({ analyticsDefault: false, replayDefault: false });
+  });
+
+  it('GET /projects/:id/browser-sdk/status checks project access', async () => {
+    (requireProjectAccess as jest.Mock).mockResolvedValue({ ok: false, status: 403, error: 'no' });
+    expect((await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u')).status).toBe(403);
+    expect((await request(app).get('/projects/nope/browser-sdk/status').set('Authorization', 'Bearer u')).status).toBe(400);
   });
 });

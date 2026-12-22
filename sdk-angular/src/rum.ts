@@ -452,12 +452,28 @@ export function getReplayId(): string | undefined {
 }
 
 /**
- * Record the user's session-replay consent: `setConsent({ replay: true })` starts a
- * pending recording, `false` stops it at once. Stored on this device and sent to the
- * platform. Loads the small replay controller lazily (never rrweb by itself).
+ * Record the visitor's consent, for session replay and/or heatmaps, e.g. from your
+ * cookie banner: `setConsent({ replay: true, heatmaps: true })`.
+ *
+ * - `replay: true` starts a pending recording, `false` stops it at once. Stored on this
+ *   device and sent to the platform. Loads the small replay controller lazily (never rrweb
+ *   by itself).
+ * - `heatmaps: true` starts click/scroll capture on this page when `rum.heatmaps` is set
+ *   and it was waiting for consent; `false` stops it and drops events not yet sent. Stored
+ *   on this device; wins over the `heatmaps.consent` callback.
+ *
+ * Only the parts you pass are changed. Safe to call before RUM has started.
  */
-export function setConsent(consent: { replay?: boolean }): Promise<void> {
-  return import('./rum-replay').then((m) => m.setConsent(consent)).catch(() => undefined);
+export function setConsent(consent: { replay?: boolean; heatmaps?: boolean }): Promise<void> {
+  const tasks: Array<Promise<unknown>> = [];
+  if (consent && typeof consent.replay === 'boolean') {
+    tasks.push(import('./rum-replay').then((m) => m.setConsent({ replay: consent.replay })).catch(() => undefined));
+  }
+  if (consent && typeof consent.heatmaps === 'boolean') {
+    const allowed = consent.heatmaps;
+    tasks.push(import('./rum-heatmap').then((m) => m.setHeatmapConsent(allowed)).catch(() => undefined));
+  }
+  return Promise.all(tasks).then(() => undefined);
 }
 
 /** Stop session replay (logout, tests). Already uploaded chunks stay on the server. */

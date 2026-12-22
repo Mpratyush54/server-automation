@@ -87,26 +87,33 @@ The SDK loads nothing, not even its monitoring code, when:
 
 A session replay is a recording of what a visitor saw and did, so you can watch the steps that led to an error. It is off unless you add `replay`, and by default it records only after the visitor agrees.
 
+> [!IMPORTANT]
+> By default only **1 visit in 10** is recorded (`sampleRate: 0.1`). If you open your app a few times and see no replays, that is usually why, not a broken setup. While you test, record every visit with `sampleRate: 1`, then lower it again for production. The **Session replays** list shows the rate your app reports, for example "Recording 10% of sessions (sampleRate 0.1)".
+
 ```ts
 rum: {
   telemetryUrl: '/rum-config.json',
-  replay: { sampleRate: 0.1, onErrorSampleRate: 1 }, // the defaults
+  replay: { sampleRate: 0.1, onErrorSampleRate: 1 }, // the defaults: 10% of visits in full
+  // replay: { sampleRate: 1 },                       // while testing: every visit
 }
 // when the visitor agrees, for example in your consent banner:
 import { setConsent } from '@mpratyush54/sdk-react'; // or sdk-angular
 setConsent({ replay: true });   // setConsent({ replay: false }) stops recording at once
+setConsent({ replay: true, heatmaps: true }); // one banner for replay and heatmaps
 ```
+
+A visit that was not sampled stays unsampled for the whole browser session (the decision is kept in `sessionStorage`). Open a new private window to get a new decision.
 
 - **Consent.** Nothing is recorded until `setConsent({ replay: true })` is called, or consent was recorded for the visitor on the server (see [Privacy and data retention](../operations/telemetry-privacy.md)). A "no" always wins. Do Not Track and Global Privacy Control turn replay off.
 - **Masking.** All form field values are masked. Visible text has e-mails, tokens and credentials removed. Add the class `platform-mask` (or attribute `data-platform-mask`) to mask an element. Add `platform-block` (or `data-platform-block`) to leave it out entirely; it shows as a grey box. Canvas, fonts, images, cross-origin frames and scripts are never captured. URLs lose their query values.
-- **Sampling.** `sampleRate` is the share of sessions recorded in full. Of the rest, `onErrorSampleRate` keep the last 60 seconds in memory and upload them only when an error happens, then keep recording.
+- **Sampling.** `sampleRate` is the share of sessions recorded in full (default 0.1, so 10%). Of the rest, `onErrorSampleRate` keep the last 60 seconds in memory and upload them only when an error happens, then keep recording. The SDK tells the platform these two rates once per session (no visitor data) so the portal can show them; `reportStatus: false` turns that off.
 - **Watching.** Replays are listed under **Monitoring > Users**, **Session replays**. Filter by page, errors, duration or environment. The player shows errors, page changes and network calls on the timeline, with links to the error and the trace. An error links to its replay.
 - **Who can watch.** Project members only. Every view is written to the audit log.
 - **Retention.** Replays are kept 7 days by default. Change it under the project's **Settings > Privacy**.
 
 | Replay option | Default | Meaning |
 |---|---|---|
-| `sampleRate` | 0.1 | Share of sessions recorded in full |
+| `sampleRate` | 0.1 | Share of sessions recorded in full (use 1 while testing) |
 | `onErrorSampleRate` | 1 | Share of the rest that buffer and upload on error |
 | `bufferSeconds` | 60 | On-error buffer length (10–300) |
 | `requireConsent` | `true` | Record only after consent |
@@ -116,6 +123,7 @@ setConsent({ replay: true });   // setConsent({ replay: false }) stops recording
 | `captureNetwork` | `true` | Show network calls on the timeline |
 | `snapshotOnNavigation` | `true` | Take a page snapshot after route changes |
 | `endpoint`, `userId`, `flushIntervalMs`, `maxChunkBytes` | — / — / 5000 / 65536 | Upload target, user id, upload interval, chunk size |
+| `reportStatus` | `true` | Tell the platform the sample rates once per session (shown in the portal) |
 
 The demo apps in `examples/sdk-apps/react-web` and `examples/sdk-apps/angular-web` show replay with a consent banner. See [examples/sdk-apps/README.md](https://github.com/Mpratyush54/server-automation/blob/master/examples/sdk-apps/README.md#session-replay-40).
 

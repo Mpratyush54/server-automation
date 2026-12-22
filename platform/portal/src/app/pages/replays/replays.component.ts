@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { browserLabel, formatDuration, listParams, ReplayFilters, ReplaySessionRow } from './replay-utils';
+import { BrowserSdkStatus, replaySamplingNote } from '../heatmaps/sdk-status';
 
 /**
  * Session replay list for a project (#40): filters by page, errors and duration.
@@ -79,7 +80,12 @@ import { browserLabel, formatDuration, listParams, ReplayFilters, ReplaySessionR
         <button type="submit" class="btn btn-sm" [disabled]="busy">Filter</button>
       </form>
       @if (busy) { <p class="empty-state">Loading sessions…</p> }
-      @if (loaded && !busy && !sessions.length) { <p class="empty-state" data-test="empty">No sessions match. Recordings appear once the browser SDK has replay turned on.</p> }
+      @if (loaded && !busy && !sessions.length) {
+        <p class="empty-state" data-test="empty">No sessions match. Recordings appear once the browser SDK has replay turned on and a visitor has given consent.
+          @if (samplingNote) { <span data-test="sampling">{{ samplingNote }} Set <code>sampleRate: 1</code> while testing to record every visit.</span> }
+          @else { <span>By default only 10% of visits are recorded (<code>sampleRate: 0.1</code>); set <code>sampleRate: 1</code> while testing.</span> }
+        </p>
+      }
       @if (sessions.length) {
         <div class="table-scroll"><table>
           <thead><tr><th>Started</th><th>Duration</th><th>Pages</th><th>Errors</th><th>User</th><th>Browser</th><th class="rp-right"><span class="rp-sr">Actions</span></th></tr></thead>
@@ -126,6 +132,9 @@ export class ReplaysComponent implements OnInit {
   busy = false;
   error = '';
   offset = 0;
+  /** Replay sample rate the SDK reported, shown next to an empty list. */
+  samplingNote: string | null = null;
+  private statusRequested = false;
 
   ngOnInit(): void {
     this.projectId = this.projectId || this.route.snapshot.paramMap.get('id') || '';
@@ -144,6 +153,7 @@ export class ReplaysComponent implements OnInit {
         `/api/projects/${encodeURIComponent(this.projectId)}/replays`, { params: listParams(this.filters, this.offset) }));
       this.sessions = res.sessions || [];
       this.enabled = res.enabled !== false;
+      if (!this.sessions.length && !this.statusRequested) void this.loadSamplingNote();
     } catch (e: any) {
       this.sessions = [];
       this.error = e?.status === 403 ? 'You need access to this project to view its replays.' : 'Could not load session replays.';
@@ -152,6 +162,22 @@ export class ReplaysComponent implements OnInit {
       this.loaded = true;
       this.cdr.markForCheck();
     }
+  }
+
+  /**
+   * "Recording 10% of sessions (sampleRate 0.1)" from what the browser SDK reported
+   * (`GET /api/projects/:id/browser-sdk/status`), so an empty list is not mistaken for broken
+   * recording. Fetched once, only when the list is empty; silent on failure.
+   */
+  private async loadSamplingNote(): Promise<void> {
+    this.statusRequested = true;
+    try {
+      const status = await firstValueFrom(this.http.get<BrowserSdkStatus>(`/api/projects/${encodeURIComponent(this.projectId)}/browser-sdk/status`));
+      this.samplingNote = replaySamplingNote(status);
+    } catch {
+      this.samplingNote = null;
+    }
+    this.cdr.markForCheck();
   }
 
   page(direction: number): void {
