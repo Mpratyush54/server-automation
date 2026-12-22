@@ -205,5 +205,17 @@
         </dl>
       </section>
     }
+
+    @if (capacity) {
+      <section class="card card-flush" aria-labelledby="db-capacity" data-testid="dashboard-capacity">
+        <div class="card-header">
+          <h2 id="db-capacity">Capacity</h2>
+          <a routerLink="/settings" [queryParams]="{ tab: 'capacity' }" class="db-link">Details</a>
+        </div>
+        <div class="db-capacity">
+          <app-capacity-bar [capacity]="capacity" />
+        </div>
+      </section>
+    }
   </div>
 </div>

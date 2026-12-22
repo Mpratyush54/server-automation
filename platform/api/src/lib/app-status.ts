@@ -2,7 +2,7 @@ import * as k8s from '@kubernetes/client-node';
 import { loadKubeConfig } from './kube-config';
 import { isReservedNamespace } from './namespace-baseline';
 import { autoscalingNamespace } from './autoscaling';
-import { containerProblem } from './workload-diagnosis';
+import { containerProblem, schedulingProblem } from './workload-diagnosis';
 
 /**
  * What runs in one environment, read from Kubernetes for the portal and read-only MCP tools:
@@ -80,6 +80,8 @@ export function summarizePod(pod: any) {
     phase: pod.status?.phase || 'Unknown',
     reason: pod.status?.reason || unscheduled?.reason || null,
     message: pod.status?.message || unscheduled?.message || null,
+    /** Plain explanation when the pod waits for a node (FailedScheduling), e.g. not enough CPU. */
+    problem: schedulingProblem(pod),
     ready: containers.length > 0 && containers.every((c: any) => c.ready),
     restarts: [...containers, ...initContainers].reduce((n: number, c: any) => n + c.restartCount, 0),
     node: pod.spec?.nodeName || null,

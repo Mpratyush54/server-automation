@@ -7,7 +7,7 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { StepUpService } from '../../services/step-up.service';
 import { MARKETING_HOSTS, isPublicMarketingHost } from '../../guards/public-domain.guard';
-import { DialogService, ToastService } from '../../shared/feedback/feedback.service';
+import { DialogService, ToastService, errorText } from '../../shared/feedback/feedback.service';
 
 export interface AgentTokenView {
   id: string;
@@ -518,6 +518,6 @@ export class ProjectAgentsComponent implements OnChanges, OnInit {
   }
 
   private message(e: any, fallback: string): string {
-    return e?.error?.error || fallback;
+    return errorText(e, fallback);
   }
 }

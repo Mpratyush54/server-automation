@@ -2,6 +2,7 @@ import { Component, Input, OnChanges, SimpleChanges, inject } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 /**
  * Settings panel for the Secrets Cairn writes into every environment:
@@ -162,7 +163,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
 
   private fail(err: any): void {
     this.busy = '';
-    this.error = err?.error?.error || 'Something went wrong. Try again.';
+    this.error = errorText(err, 'Something went wrong. Try again.');
   }
 
   saveRegistry(): void {
@@ -217,7 +218,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
       },
       error: (e: any) => {
         this.busy = '';
-        this.rotateError = e?.error?.error || 'Could not rotate the token. Try again.';
+        this.rotateError = errorText(e, 'Could not rotate the token. Try again.');
       },
     });
   }

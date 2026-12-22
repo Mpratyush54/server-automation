@@ -36,7 +36,9 @@ describe('DeploymentsComponent', () => {
         id: 'p1', name: 'App',
         deployments: [
           { id: 'd1', status: 'deployed' },
-          { id: 'd2', status: 'pending' },
+          { id: 'd2', status: 'pending', environmentId: 'e1' },
+          // A push that started nothing: not listed.
+          { id: 'd3', status: 'terminated', metadata: { neverRan: true, skipped: true } },
         ],
       },
     ]));

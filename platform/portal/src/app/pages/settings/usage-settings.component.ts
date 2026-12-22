@@ -158,7 +158,7 @@ export class UsageSettingsComponent implements OnInit {
       this.prices = { ...prices };
       this.fleet = fleet;
     } catch (err: any) {
-      this.loadError = errorText(err) || 'Could not load usage settings';
+      this.loadError = errorText(err, 'Could not load usage settings');
     }
   }
 
@@ -169,7 +169,7 @@ export class UsageSettingsComponent implements OnInit {
       this.fleet = await firstValueFrom(this.api.getFleetUsage());
       this.toast.ok('Usage prices saved');
     } catch (err: any) {
-      this.toast.error(errorText(err) || 'Could not save prices');
+      this.toast.apiError(err, 'Could not save prices');
     } finally {
       this.busy = false;
     }
@@ -185,7 +185,7 @@ export class UsageSettingsComponent implements OnInit {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      this.toast.error(errorText(err) || 'Export failed');
+      this.toast.apiError(err, 'Export failed');
     }
   }
 }

@@ -396,7 +396,7 @@ export class EnvironmentTabComponent implements OnChanges {
       this.conflicts = res?.conflicts || 0;
     } catch (err: any) {
       this.rows = [];
-      this.error = 'Failed to load variables: ' + (err?.error?.error || err?.message || 'unknown error');
+      this.error = 'Failed to load variables: ' + (errorText(err, 'unknown error'));
     } finally {
       this.loading = false;
     }

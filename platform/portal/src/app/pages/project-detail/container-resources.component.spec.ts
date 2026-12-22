@@ -69,4 +69,16 @@ describe('Container resources', () => {
     await f.componentInstance.save();
     expect(api.putEnvironmentResources).not.toHaveBeenCalled();
   });
+
+  it('warns when the values will not fit on the server, without blocking save', async () => {
+    api.validateEnvironmentResources = jasmine.createSpy().and.returnValue(of({ ok: true, quotaError: null,
+      capacity: { fits: false, message: "Won't fit: needs 2 CPU more, 920m CPU free." } }));
+    const f = await render();
+    f.componentInstance.values.requests.cpu = '1';
+    await f.componentInstance.check();
+    f.detectChanges();
+    expect(api.validateEnvironmentResources).toHaveBeenCalledWith('project', 'env', { requests: { cpu: '1', memory: '128Mi' }, limits: { cpu: '1', memory: '512Mi' } });
+    expect(f.nativeElement.textContent).toContain("Won't fit: needs 2 CPU more, 920m CPU free.");
+    expect(f.nativeElement.querySelector('button[type="submit"]').disabled).toBeFalse();
+  });
 });

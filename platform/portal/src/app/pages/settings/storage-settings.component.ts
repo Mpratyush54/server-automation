@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 @Component({
   selector: 'app-storage-settings', standalone: true,
@@ -133,7 +134,7 @@ export class StorageSettingsComponent implements OnInit, OnDestroy {
       await firstValueFrom(this.http.post('/api/settings/storage', this.form));
       this.form = this.emptyForm(); this.showForm = false; this.message = 'Storage saved. Test the connection to make sure it works.';
       await this.load();
-    } catch (e: any) { this.message = e.error?.error || 'Storage was not saved. Check the details and try again.'; }
+    } catch (e: any) { this.message = errorText(e, 'Storage was not saved. Check the details and try again.'); }
     finally { this.busy = false; }
   }
   async action(p: any, action: string) {
@@ -144,7 +145,7 @@ export class StorageSettingsComponent implements OnInit, OnDestroy {
       if (action === 'migrate-local') this.operationId = result.id;
       this.message = result.message || (action === 'migrate-local' ? 'Local copy started' : 'Saved');
       await this.load();
-    } catch (e: any) { this.message = e.error?.error || 'Storage request failed'; }
+    } catch (e: any) { this.message = errorText(e, 'Storage request failed'); }
     finally { this.busy = false; }
   }
 }

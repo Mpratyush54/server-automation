@@ -170,7 +170,7 @@ export class UpgradePanelComponent implements OnInit, OnDestroy {
     } catch (err: any) {
       if (err?.status === 403 && err.error?.code === 'host_operations_disabled') {
         // Turned off on the server since this page loaded: show the server command instead.
-        this.toast.error(err.error.error || 'Portal actions on the server are off.');
+        this.toast.apiError(err, 'Portal actions on the server are off.');
         await this.load();
         return;
       }

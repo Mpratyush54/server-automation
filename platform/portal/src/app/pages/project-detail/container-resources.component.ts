@@ -2,7 +2,8 @@ import { Component, Input, OnChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
-import { ToastService } from '../../shared/feedback/feedback.service';
+import { fitWarning } from '../../shared/capacity/capacity-view';
+import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 
 interface Values { requests: { cpu: string; memory: string }; limits: { cpu: string; memory: string } }
 
@@ -29,6 +30,11 @@ export class ContainerResourcesComponent implements OnChanges {
   loading = true;
   saving = false;
   error = '';
+  /** "Won't fit: needs X, Y free" for the values in the form (a warning; saving still works). */
+  fitWarning = '';
+  /** The namespace quota would refuse these values (saving fails with this). */
+  quotaWarning = '';
+  private checkTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private api: ApiService, private toast: ToastService) {}
 
@@ -41,7 +47,7 @@ export class ContainerResourcesComponent implements OnChanges {
     this.loading = true;
     this.error = '';
     try { this.accept(await firstValueFrom(this.api.getEnvironmentResources(this.projectId, this.environmentId))); }
-    catch (e: any) { this.error = e.error?.error || 'Container resources are unavailable. Try refreshing.'; }
+    catch (e: any) { this.error = errorText(e, 'Container resources are unavailable. Try refreshing.'); }
     finally { this.loading = false; }
   }
 
@@ -52,6 +58,33 @@ export class ContainerResourcesComponent implements OnChanges {
     this.workloads = result.workloads || [];
     this.quota = result.quota || null;
     this.limitRange = result.limitRange || null;
+  }
+
+  private body() {
+    const trim = (s: string) => String(s ?? '').trim();
+    return { requests: { cpu: trim(this.values.requests.cpu), memory: trim(this.values.requests.memory) },
+      limits: { cpu: trim(this.values.limits.cpu), memory: trim(this.values.limits.memory) } };
+  }
+
+  /** Re-check the fit shortly after the values change. */
+  scheduleCheck() {
+    if (!this.canEdit) return;
+    if (this.checkTimer) clearTimeout(this.checkTimer);
+    this.checkTimer = setTimeout(() => void this.check(), 500);
+  }
+
+  async check() {
+    const body = this.body();
+    if (![body.requests.cpu, body.requests.memory, body.limits.cpu, body.limits.memory].every(Boolean)) return;
+    try {
+      const result = await firstValueFrom(this.api.validateEnvironmentResources(this.projectId, this.environmentId, body));
+      this.fitWarning = fitWarning(result) || '';
+      this.quotaWarning = result?.quotaError || '';
+    } catch {
+      // Invalid values are reported on save; an unreachable cluster just shows no warning.
+      this.fitWarning = '';
+      this.quotaWarning = '';
+    }
   }
 
   describe(c: any): string {
@@ -71,7 +104,7 @@ export class ContainerResourcesComponent implements OnChanges {
       this.accept(result);
       this.toast.ok(result.updatedWorkloads ? 'Container resources saved. Pods are restarting with the new values.' : 'Container resources saved');
     } catch (e: any) {
-      this.error = e.error?.error || 'Container resources were not saved. Try again.';
+      this.error = errorText(e, 'Container resources were not saved. Try again.');
       this.toast.error(this.error);
     } finally { this.saving = false; }
   }
@@ -84,7 +117,7 @@ export class ContainerResourcesComponent implements OnChanges {
       this.accept(await firstValueFrom(this.api.resetEnvironmentResources(this.projectId, this.environmentId)));
       this.toast.ok('Container resources reset');
     } catch (e: any) {
-      this.error = e.error?.error || 'Container resources were not reset. Try again.';
+      this.error = errorText(e, 'Container resources were not reset. Try again.');
       this.toast.error(this.error);
     } finally { this.saving = false; }
   }

@@ -122,3 +122,6 @@
 @media (max-width: 720px) { .cfg-row { grid-template-columns: 1fr; gap: 10px; } }
 
 .deleting-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.875rem; }
+
+.history-tools { display: flex; align-items: center; gap: 12px; }
+.history-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: rgb(var(--fg-3)); cursor: pointer; }

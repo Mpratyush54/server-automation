@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService, safeReturnUrl } from '../../services/auth.service';
 import { ApiService } from '../../services/api.service';
 import { CairnMarkComponent } from '../../shared/site/cairn-mark.component';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 @Component({
   selector: 'app-login',
@@ -138,7 +139,7 @@ export class LoginComponent implements OnInit {
       }
       this.goToApp();
     } catch (err: any) {
-      this.errorMessage = err.error?.error || 'Authentication failed. Please check your credentials.';
+      this.errorMessage = errorText(err, 'Authentication failed. Please check your credentials.');
     } finally {
       this.loading = false;
     }

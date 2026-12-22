@@ -96,6 +96,8 @@ HTTP 401
 
 The portal then asks for a code, calls `POST /api/auth/mfa/step-up` and retries. The new session has `auth_time` set to now and `mfa` in `amr`.
 
+The portal never shows error codes such as `step_up_required` as text. Each code the API sends has a plain message (here: "Confirm it's you to continue." with a **Confirm** button that opens the code prompt). The list of codes is in `platform/api/src/lib/error-codes.ts`; a test fails when a new code has no portal message.
+
 Sign-in for a user with two-factor turned on: `POST /api/auth/login` answers `mfa_required` with a challenge token. Finish with `POST /api/auth/mfa/challenge`. The GitHub/GitLab one-time code exchange answers the same way.
 
 | Method | Path | Notes |

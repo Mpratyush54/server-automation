@@ -152,6 +152,16 @@ export const COMMAND_HINTS: CommandHintRow[] = [
   },
   {
     hint: {
+      id: 'recursive-delete',
+      reason: 'Forced and recursive deletes (rm -f, rm -rf) are always refused: run against the server they could wipe it.',
+      suggestion: 'To remove an app, delete its environment or project in Cairn. To free disk space, ask an administrator to check the server; platform_health shows its state.',
+      tool: 'platform_health',
+    },
+    examples: ['rm -rf /', 'rm -rf /*'],
+    match: ({ validation }) => validation.matchedPolicy === 'deny-rm-rf-root' || validation.matchedPolicy === 'deny-recursive-wipe',
+  },
+  {
+    hint: {
       id: 'client-override-flags',
       reason: 'Flags that switch cluster, user or credentials are refused.',
       suggestion: 'Drop --kubeconfig, --server, --token, --as and similar flags; commands always run against this cluster as the API.',

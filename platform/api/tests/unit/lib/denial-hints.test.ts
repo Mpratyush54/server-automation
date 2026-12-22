@@ -59,6 +59,16 @@ describe('no hint when there is nothing to add', () => {
   });
 });
 
+describe('rm -rf / refusal', () => {
+  it('explains why and what to do instead', () => {
+    const v = validateCommand('rm -rf /');
+    expect(v.riskLevel).toBe('denied');
+    const hint = hintForCommand(v);
+    expect(hint?.id).toBe('recursive-delete');
+    expect(hint?.suggestion).toMatch(/Cairn/);
+  });
+});
+
 describe('scope and role hints', () => {
   it('falls back to a generic scope hint', () => {
     expect(hintForMissingScopes(['replays:read'])).toMatchObject({ id: 'scope-missing', scope: 'replays:read' });

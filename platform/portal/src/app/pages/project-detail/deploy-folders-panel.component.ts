@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { deployFolderError } from './deploy-checks';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 /**
  * Settings panel: the deploy folder of each environment, the path in the repository its Argo CD
@@ -86,7 +87,7 @@ export class DeployFoldersPanelComponent implements OnChanges {
       },
       error: (e: any) => {
         this.busy = '';
-        this.errors[env.id] = e?.error?.error || 'Could not save the deploy folder. Try again.';
+        this.errors[env.id] = errorText(e, 'Could not save the deploy folder. Try again.');
       },
     });
   }

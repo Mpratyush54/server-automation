@@ -15,6 +15,7 @@ import autoscalingRoutes from './autoscaling';
 import environmentDeployRoutes from './environment-deploy';
 import appResourceRoutes from './app-resources';
 import appStatusRoutes from './app-status';
+import capacityRoutes from './capacity';
 import configRoutes from './config';
 import secretRoutes from './secrets';
 import environmentRoutes from './environment';
@@ -75,6 +76,7 @@ router.use('/', autoscalingRoutes);
 router.use('/', environmentDeployRoutes); // deploy folder + deploy form validation
 router.use('/', appResourceRoutes); // container CPU/memory per environment
 router.use('/', appStatusRoutes); // pods, events, container logs, env var status per environment
+router.use('/', capacityRoutes); // cluster CPU/memory allocatable vs requested, pods waiting for room
 router.use('/', buildRoutes);
 router.use('/', appCommandRoutes); // Run command: one-off Jobs from the app's image, with history
 router.use('/', releaseRoutes);

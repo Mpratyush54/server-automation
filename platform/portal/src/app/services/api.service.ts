@@ -49,6 +49,16 @@ export class ApiService {
   resetEnvironmentResources(projectId: string, environmentId: string): Observable<any> {
     return this.http.delete(`${this.base}/projects/${projectId}/environments/${environmentId}/resources`);
   }
+  /** Checks CPU/memory without saving: `quotaError` and the cluster fit warning (`capacity`). */
+  validateEnvironmentResources(projectId: string, environmentId: string, resources: any): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/resources/validate`, resources);
+  }
+  /** Checks autoscaling without saving: `quotaError` and whether the maximum fits the cluster. */
+  validateEnvironmentAutoscaling(projectId: string, environmentId: string, settings: any): Observable<any> {
+    return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling/validate`, settings);
+  }
+  /** CPU/memory the servers can hand out vs reserved, and pods waiting for room. */
+  getClusterCapacity(): Observable<any> { return this.http.get(`${this.base}/cluster/capacity`); }
   getEnvironmentPods(projectId: string, environmentId: string): Observable<any> {
     return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods`);
   }
@@ -94,7 +104,12 @@ export class ApiService {
   cancelCommandRun(projectId: string, environmentId: string, runId: string): Observable<any> {
     return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}/cancel`, {});
   }
-  getProjectDeployments(projectId: string): Observable<any> { return this.http.get(`${this.base}/deployments/${projectId}`); }
+  /** Deploy history; `includeSkipped` adds the pushes that started nothing (hidden by default). */
+  getProjectDeployments(projectId: string, opts: { includeSkipped?: boolean } = {}): Observable<any> {
+    return opts.includeSkipped
+      ? this.http.get(`${this.base}/deployments/${projectId}`, { params: { includeSkipped: 'true' } })
+      : this.http.get(`${this.base}/deployments/${projectId}`);
+  }
   getDeployment(id: string): Observable<any> { return this.http.get(`${this.base}/deployments/${id}`); }
   terminateDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/terminate`, {}); }
 

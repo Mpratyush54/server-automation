@@ -3,6 +3,7 @@ import { DatePipe, NgStyle } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 export interface PublicDay {
   date: string;
@@ -115,7 +116,7 @@ export class PublicStatusComponent implements OnInit, OnDestroy {
         this.payload = null;
         this.error = err?.status === 404
           ? 'This status page is not published.'
-          : (err?.error?.error || err?.message || 'Unable to load status');
+          : (errorText(err, 'Unable to load status'));
       }
     } finally {
       this.loading = false;

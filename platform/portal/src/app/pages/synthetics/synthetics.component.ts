@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { DialogService } from '../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../shared/feedback/feedback.service';
 
 export type CheckType = 'http' | 'multistep' | 'browser' | 'ssl';
 
@@ -172,7 +172,7 @@ export class SyntheticsComponent implements OnInit, OnDestroy {
       this.capabilities = caps;
       this.templates = tpl?.templates ?? [];
     } catch (err: any) {
-      this.error = err?.error?.error || 'Failed to load checks';
+      this.error = errorText(err, 'Failed to load checks');
     }
     this.loading = false;
     this.cdr.markForCheck();
@@ -293,7 +293,7 @@ export class SyntheticsComponent implements OnInit, OnDestroy {
       const saved = this.checks.find((c) => c.id === res?.check?.id);
       if (saved) await this.select(saved);
     } catch (err: any) {
-      this.error = err?.error?.error || 'Save failed';
+      this.error = errorText(err, 'Save failed');
     }
     this.saving = false;
     this.cdr.markForCheck();
@@ -312,7 +312,7 @@ export class SyntheticsComponent implements OnInit, OnDestroy {
       if (this.selected?.id === c.id) { this.selected = null; this.results = []; this.bars = []; }
       await this.load();
     } catch (err: any) {
-      this.error = err?.error?.error || 'Delete failed';
+      this.error = errorText(err, 'Delete failed');
     }
   }
 
@@ -324,7 +324,7 @@ export class SyntheticsComponent implements OnInit, OnDestroy {
       await this.refresh();
       if (this.selected?.id !== c.id) await this.select(this.checks.find((x) => x.id === c.id) || c);
     } catch (err: any) {
-      this.error = err?.error?.error || 'Run failed';
+      this.error = errorText(err, 'Run failed');
     }
     this.cdr.markForCheck();
   }

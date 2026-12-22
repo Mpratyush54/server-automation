@@ -35,9 +35,20 @@ export function deploymentFailure(dep: any): { summary: string; reasons: string[
   return m.error ? { summary: String(m.error), reasons: [] } : null;
 }
 
-/** Label for history rows Cairn recorded from Argo CD's own syncs, else null. */
+/**
+ * Where a history row came from, else null (a deploy started in the portal): CI (an image change
+ * Argo CD rolled out from the repository, or a deploy through an agent or SDK token), an AI
+ * assistant, or Argo CD's own syncs.
+ */
 export function deploymentSourceLabel(dep: any): string | null {
   const m = dep?.metadata || {};
+  if (m.trigger === 'ci') return m.triggeredVia ? `Deployed by CI (${m.triggeredVia})` : 'Deployed by CI';
+  if (m.trigger === 'assistant') return m.triggeredVia ? `Deployed by assistant (${m.triggeredVia})` : 'Deployed by assistant';
   if (m.source !== 'argocd-sync') return null;
   return m.automated === true ? 'Argo CD auto-sync' : 'Argo CD sync';
+}
+
+/** Deploy history rows to show: rows that never ran only with "Show skipped pushes" on. */
+export function historyRows(deployments: any[], showSkipped: boolean, neverRan: (d: any) => boolean): any[] {
+  return showSkipped ? deployments || [] : (deployments || []).filter((d) => !neverRan(d));
 }

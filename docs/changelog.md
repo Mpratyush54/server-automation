@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Server capacity.** The dashboard shows how much CPU and memory is reserved on your servers and warns when pods are waiting for room. **Settings > Capacity** lists each server's allocatable, reserved and limits for administrators. The deploy form, container resources and autoscaling say `Won't fit: needs X, Y free` before a change that has no room, counting replicas and the rollout surge; you can still go ahead. Pods stuck in *Pending* explain why in the pod status and the deploy history. See [guides/capacity.md](guides/capacity.md).
+- **Deployed by CI.** Deploys from an agent or SDK token, and Argo CD syncs that change the running image, read *Deployed by CI* in the history with the commit and image.
+
+### Fixed
+- **Skipped pushes filled the deploy history.** Pushes that start no build or deploy (for example with *Build from source on push* off because CI builds the image) no longer show in the history. **Show skipped pushes** brings them back. They stay in the audit log.
+- **Raw error codes.** Messages like `step_up_required` now read as plain sentences, with a button where there is something to do (confirm it's you, open settings).
+- `platformctl harden --auto` prints a one-line summary when it succeeds.
+
 ## v2.0.8 (2026-12-05)
 
 ### Fixed

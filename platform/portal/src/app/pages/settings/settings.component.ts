@@ -3,6 +3,7 @@ import { UsageSettingsComponent } from './usage-settings.component';
 import { LicenseSettingsComponent } from './license-settings.component';
 import { BackupSetupComponent } from './backup-setup.component';
 import { UpgradePanelComponent } from './upgrade-panel.component';
+import { CapacitySettingsComponent } from './capacity-settings.component';
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -19,7 +20,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent],
+  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent, CapacitySettingsComponent],
   styleUrl: './settings.component.css',
   template: `
 <div class="page-header">
@@ -34,6 +35,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
     <button type="button" [class.active]="activeTab === 'login'" [attr.aria-current]="activeTab === 'login' ? 'page' : null" (click)="activeTab = 'login'">Sign-in</button>
   }
   <button type="button" [class.active]="activeTab === 'integrations'" [attr.aria-current]="activeTab === 'integrations' ? 'page' : null" (click)="activeTab = 'integrations'">Git linking</button>
+  <button type="button" [class.active]="activeTab === 'capacity'" [attr.aria-current]="activeTab === 'capacity' ? 'page' : null" (click)="activeTab = 'capacity'">Capacity</button>
   @if (isDevOps) {
     <button type="button" [class.active]="activeTab === 'smtp'" [attr.aria-current]="activeTab === 'smtp' ? 'page' : null" (click)="activeTab = 'smtp'">Email</button>
     <button type="button" [class.active]="activeTab === 'storage'" [attr.aria-current]="activeTab === 'storage' ? 'page' : null" (click)="activeTab = 'storage'">Storage</button>
@@ -260,6 +262,8 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @if (activeTab === 'storage' && isDevOps) { <app-storage-settings /> }
 
 @if (activeTab === 'usage' && isDevOps) { <app-usage-settings /> }
+
+@if (activeTab === 'capacity') { <app-capacity-settings /> }
 
 @if (activeTab === 'license' && isAdmin) { <app-license-settings /> }
 @if (activeTab === 'upgrade' && isAdmin) { <app-upgrade-panel /> }
@@ -656,7 +660,7 @@ export class SettingsComponent implements OnInit {
       this.mfaPolicySource = p.source;
       this.mfaPolicyMessage = 'Policy saved. It applies at each user\'s next sign-in.';
     } catch (err: any) {
-      this.mfaPolicyMessage = err?.error?.error || err?.message || 'Failed to save policy';
+      this.mfaPolicyMessage = errorText(err, 'Failed to save policy');
     } finally {
       this.savingMfaPolicy = false;
     }
@@ -680,7 +684,7 @@ export class SettingsComponent implements OnInit {
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
-      if (tab && (tab === 'integrations' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
+      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
         this.activeTab = tab;
       }
     });
@@ -759,7 +763,7 @@ export class SettingsComponent implements OnInit {
     try {
       const res = await firstValueFrom(this.api.testSmtpConfig(s.id, s.fromEmail));
       this.testResults[s.id] = res;
-    } catch (err: any) { this.testResults[s.id] = { success: false, error: err.error?.error || err.message }; }
+    } catch (err: any) { this.testResults[s.id] = { success: false, error: errorText(err) }; }
   }
 
   async deleteSmtp(id: string) {
@@ -787,7 +791,7 @@ export class SettingsComponent implements OnInit {
     try {
       const res = await firstValueFrom(this.api.testStorageProvider(s.id));
       this.storageTestResults[s.id] = res;
-    } catch (err: any) { this.storageTestResults[s.id] = { success: false, message: err.error?.error || err.message }; }
+    } catch (err: any) { this.storageTestResults[s.id] = { success: false, message: errorText(err) }; }
   }
 
   async setDefaultStorage(id: string) {
@@ -822,7 +826,7 @@ export class SettingsComponent implements OnInit {
       await this.loadIntegrations();
     } catch (err: any) {
       this.saveOk = false;
-      this.saveMessage = err.error?.error || err.message || 'Save failed';
+      this.saveMessage = errorText(err, 'Save failed');
       this.toast.error('Settings were not saved: ' + this.saveMessage);
     } finally {
       this.savingIntegrations = false;
@@ -886,7 +890,7 @@ export class SettingsComponent implements OnInit {
     } catch (err: any) {
       this.rotateError = err.status === 409
         ? 'Another secret rotation is already in progress.'
-        : err.error?.error || err.message || 'Rotation failed';
+        : errorText(err, 'Rotation failed');
       this.rotateAnswerLost = !err.status || err.status >= 500;
       // The API may have restarted mid-rotation: show the (resumed) operation.
       void this.loadLatestRotation();

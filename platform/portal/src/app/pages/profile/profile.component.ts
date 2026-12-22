@@ -6,7 +6,7 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { MfaService, MfaStatus, downloadRecoveryCodes } from '../../services/mfa.service';
 import { MfaEnrollmentComponent } from '../../shared/mfa-enrollment.component';
-import { DialogService } from '../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../shared/feedback/feedback.service';
 
 @Component({
   selector: 'app-profile',
@@ -248,7 +248,7 @@ export class ProfileComponent implements OnInit {
         avatarUrl: this.me.avatarUrl,
       });
     } catch (err: any) {
-      this.error = err.error?.error || err.message || 'Failed to load profile';
+      this.error = errorText(err, 'Failed to load profile');
     }
   }
 
@@ -261,7 +261,7 @@ export class ProfileComponent implements OnInit {
       this.auth.setUser({ name: this.me.name, avatarUrl: this.me.avatarUrl });
       this.success = 'Profile saved.';
     } catch (err: any) {
-      this.error = err.error?.error || err.message || 'Failed to save profile';
+      this.error = errorText(err, 'Failed to save profile');
     } finally {
       this.saving = false;
     }
@@ -285,7 +285,7 @@ export class ProfileComponent implements OnInit {
       this.me.hasPassword = true;
       this.success = 'Password updated.';
     } catch (err: any) {
-      this.error = err.error?.error || err.message || 'Failed to update password';
+      this.error = errorText(err, 'Failed to update password');
     } finally {
       this.savingPassword = false;
     }

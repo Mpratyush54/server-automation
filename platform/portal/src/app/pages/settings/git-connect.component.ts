@@ -5,7 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { StepUpService } from '../../services/step-up.service';
-import { DialogService } from '../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../shared/feedback/feedback.service';
 
 /**
  * One-click Git provider connect (#35): GitHub App via the App Manifest flow, GitLab OAuth
@@ -213,7 +213,7 @@ export class GitConnectComponent implements OnInit {
   }
 
   private errText(err: any): string {
-    return err?.error?.error || err?.message || 'Request failed';
+    return errorText(err, 'Request failed');
   }
 
   private async clearQuery() {

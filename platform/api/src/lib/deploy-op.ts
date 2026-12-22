@@ -136,7 +136,7 @@ export class ArgoSyncFailedError extends Error {}
  * because another Ingress has the host is explained first, naming the environment that owns it.
  */
 export async function argoDeployReasons(app: any, namespace: string | undefined, projectId: string,
-  diagnose: (namespace: string) => Promise<string | null> = (ns) => diagnoseWorkloads(ns)): Promise<string[]> {
+  diagnose: (namespace: string) => Promise<string | null> = (ns) => diagnoseWorkloads(ns, undefined, undefined, { pending: true })): Promise<string[]> {
   const argo = argoFailureReasons(app);
   const pod = namespace ? await diagnose(namespace) : null;
   const clash = argo.map(parseIngressHostClash).find(Boolean);
@@ -155,6 +155,28 @@ export async function argoDeployReasons(app: any, namespace: string | undefined,
     }
   }
   return combineReasons(owner, argo, pod);
+}
+
+/**
+ * A rollout marked deployed while some pods still wait for a node (FailedScheduling): the reason
+ * is kept on the row (`metadata.namespaceWarnings`, shown under the status in the history).
+ */
+export async function noteWaitingPods(deploymentId: string, namespace: string | undefined,
+  diagnose: (namespace: string) => Promise<string | null> = (ns) => diagnoseWorkloads(ns, undefined, undefined, { pending: true })): Promise<void> {
+  if (!namespace) return;
+  try {
+    const waiting = await diagnose(namespace);
+    if (!waiting || !waiting.startsWith('Waiting for room')) return;
+    const repo = (await getDb()).getRepository(Deployment);
+    const dep = await repo.findOne({ where: { id: deploymentId } });
+    if (!dep) return;
+    const current = Array.isArray(dep.metadata?.namespaceWarnings) ? (dep.metadata!.namespaceWarnings as string[]) : [];
+    if (current.includes(waiting)) return;
+    dep.metadata = { ...(dep.metadata || {}), namespaceWarnings: [...current, waiting] };
+    await repo.save(dep);
+  } catch (err: any) {
+    console.warn(`[deploy:${deploymentId}] could not record waiting pods: ${err?.message || err}`);
+  }
 }
 
 /** Saves Argo CD's status, the claimed sync key and the reasons on the deployment row. */
@@ -373,7 +395,7 @@ export const deployOperation = defineOperation<DeployState>({
             await problems.check(ctx.state.destNs!, ctx.state.appName);
             await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
           }
-          const reason = await diagnoseWorkloads(ctx.state.destNs!, ctx.state.appName);
+          const reason = await diagnoseWorkloads(ctx.state.destNs!, ctx.state.appName, undefined, { pending: true });
           throw new Error(`${ctx.state.preview ? 'Preview' : 'Source'} workload did not become ready within 3 minutes${reason ? `: ${reason}` : '; check the application logs and that it listens on $PORT (8080)'}`);
         }
         if (ctx.state.preview) {
@@ -432,6 +454,7 @@ export const deployOperation = defineOperation<DeployState>({
           // Manifest applied; pods still coming up — treat as success for history UX
           if (sync === 'Synced' && health === 'Progressing' && attempt >= 6) {
             await recordArgoOutcome(ctx.state.deploymentId, app, claimedKey, []);
+            await noteWaitingPods(ctx.state.deploymentId, ctx.state.destNs);
             return;
           }
           if (health === 'Degraded') await failWithArgoReasons(ctx, app, claimedKey, `ArgoCD health=${health} sync=${sync}`);

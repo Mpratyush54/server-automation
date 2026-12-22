@@ -2,6 +2,7 @@ import { Component, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 type Tab = 'pods' | 'events' | 'logs' | 'variables';
 
@@ -71,7 +72,7 @@ export class EnvironmentRuntimeComponent {
         if (this.logPod) await this.loadLogs();
       }
     } catch (e: any) {
-      this.error = e.error?.error || 'Status is unavailable. Try again.';
+      this.error = errorText(e, 'Status is unavailable. Try again.');
     } finally { this.loading = false; }
   }
 
@@ -111,7 +112,7 @@ export class EnvironmentRuntimeComponent {
       this.logTruncated = !!r.truncated;
     } catch (e: any) {
       this.logs = '';
-      this.error = e.error?.error || 'Logs are unavailable. Try again.';
+      this.error = errorText(e, 'Logs are unavailable. Try again.');
     } finally { this.loading = false; }
   }
 

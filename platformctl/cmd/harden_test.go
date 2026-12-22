@@ -109,3 +109,12 @@ func TestIngressProbeHost(t *testing.T) {
 		}
 	}
 }
+
+func TestHardeningSummary(t *testing.T) {
+	if got := hardeningSummary(true, false); !strings.HasPrefix(got, "Host hardening applied") || !strings.Contains(got, "keys only") || strings.Contains(got, "Reboot") || strings.Contains(got, "\n") {
+		t.Fatalf("summary: %q", got)
+	}
+	if got := hardeningSummary(false, true); !strings.Contains(got, "password login is kept") || !strings.Contains(got, "Reboot") {
+		t.Fatalf("summary: %q", got)
+	}
+}
