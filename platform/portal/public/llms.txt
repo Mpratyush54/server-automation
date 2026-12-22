@@ -27,6 +27,7 @@ Source: https://github.com/Mpratyush54/server-automation
 - [About](https://cairnpaas.dev/about): why Cairn exists and how it is built
 - [Cairn vs Heroku](https://cairnpaas.dev/compare/heroku): Heroku prices, a worked cost example and when to choose each
 - [Cairn vs Coolify](https://cairnpaas.dev/compare/coolify): price, server size, failover, backups and AI approvals side by side, and when to choose each
+- [Cairn vs Dokku](https://cairnpaas.dev/compare/dokku): price, server size, builds, databases, several servers and backups side by side, and when to choose each
 - [Docs home](https://cairnpaas.dev/docs): documentation index ([Markdown](https://cairnpaas.dev/docs/index.md))
 - [Installation](https://cairnpaas.dev/docs/getting-started/installation): install Cairn ([Markdown](https://cairnpaas.dev/docs/getting-started/installation.md))
 - [Recover](https://cairnpaas.dev/docs/operations/recover): fix a broken install ([Markdown](https://cairnpaas.dev/docs/operations/recover.md))
