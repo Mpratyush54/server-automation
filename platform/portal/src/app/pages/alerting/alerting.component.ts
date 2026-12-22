@@ -248,12 +248,14 @@ export class AlertingComponent implements OnInit {
   async createChannel() {
     const c = this.newChannel;
     const secrets: Record<string, string> = {};
-    const config: Record<string, string> = {};
+    const config: Record<string, string | boolean> = {};
     for (const f of CHANNEL_FIELDS[c.type] || []) {
       const v = (c.fields[f.key] || '').trim();
       if (!v) continue;
       (f.secret ? secrets : config)[f.key] = v;
     }
+    // Email: also send to project members who keep alert emails on (Profile > Email me when).
+    if (c.type === 'email' && c.members) config['members'] = true;
     try {
       const res = await firstValueFrom(this.alerting.create(this.projectId, 'channels', { name: c.name, type: c.type, minSeverity: c.minSeverity, secrets, config }));
       this.notice = res.signingSecret ? `Channel created. Signing secret (shown once): ${res.signingSecret}` : 'Channel created.';

@@ -8,6 +8,7 @@
  * fields are set and the destination host. Every outbound request goes through the SSRF guard.
  */
 import crypto from 'crypto';
+import { alertEmail } from './email-templates';
 import axios from 'axios';
 import { encryptValue, decryptValue } from './secrets-encryption';
 import { assertSafeUrl, guardedAgents, Resolver, SsrfBlockedError } from './alerting-ssrf';
@@ -62,7 +63,9 @@ export type HttpPost = (req: HttpRequest) => Promise<{ status: number; data?: st
 export interface ChannelDeps {
   http: HttpPost;
   resolve?: Resolver;
-  sendEmail?: (to: string[], subject: string, html: string) => Promise<void>;
+  sendEmail?: (to: string[], subject: string, html: string, text?: string) => Promise<void>;
+  /** Project members who opted in to alert e-mail (email channels with `config.members`). */
+  memberEmails?: (projectId: string) => Promise<string[]>;
   now?: () => Date;
   timeoutMs?: number;
 }
@@ -153,8 +156,12 @@ export async function normalizeChannelInput(
     case 'email': {
       const to = (Array.isArray(rawConfig.to) ? rawConfig.to : String(rawConfig.to || '').split(','))
         .map((s: any) => String(s).trim()).filter(Boolean);
-      if (!to.length || to.length > 20 || !to.every((e: string) => EMAIL.test(e))) throw new Error('config.to must be 1..20 e-mail addresses');
+      const members = rawConfig.members === true;
+      if ((!to.length && !members) || to.length > 20 || !to.every((e: string) => EMAIL.test(e))) {
+        throw new Error('config.to must be 1..20 e-mail addresses (or set config.members)');
+      }
       config.to = to;
+      config.members = members;
       break;
     }
   }
@@ -367,17 +374,10 @@ export function verifyWebhookSignature(secret: string, body: string, header: str
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function escapeHtml(s: string): string {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-export function emailContent(m: AlertMessage): { subject: string; html: string } {
-  const rows = facts(m).map((f) => `<tr><td style="padding:2px 8px"><b>${escapeHtml(f.name)}</b></td><td>${escapeHtml(f.value)}</td></tr>`).join('');
-  const link = m.url && /^https?:\/\//.test(m.url) ? `<p><a href="${escapeHtml(m.url)}">Open in portal</a></p>` : '';
-  return {
-    subject: clip(headline(m).replace(/[\r\n]+/g, ' '), 200),
-    html: `<h2 style="color:${color(m)}">${escapeHtml(headline(m))}</h2><p>${escapeHtml(m.body || '')}</p><table>${rows}</table>${link}`,
-  };
+/** Alert e-mail: plain text + simple HTML (lib/email-templates.ts), single-line subject. */
+export function emailContent(m: AlertMessage): { subject: string; html: string; text: string } {
+  const rendered = alertEmail({ headline: headline(m), body: m.body, facts: facts(m), url: m.url });
+  return { subject: clip(headline(m).replace(/[\r\n]+/g, ' '), 200), html: rendered.html, text: rendered.text };
 }
 
 // ---------------------------------------------------------------------------
@@ -468,8 +468,12 @@ export async function sendToChannel(channel: ChannelLike, m: AlertMessage, deps:
       }
       case 'email': {
         if (!deps.sendEmail) throw new DeliveryError('E-mail delivery is not configured', false);
-        const { subject, html } = emailContent(m);
-        await deps.sendEmail(config.to || [], subject, html);
+        const { subject, html, text } = emailContent(m);
+        const to: string[] = [...(config.to || [])];
+        if (config.members && deps.memberEmails && m.projectId) to.push(...(await deps.memberEmails(m.projectId)));
+        const unique = to.filter((e, i) => to.findIndex((x) => x.toLowerCase() === e.toLowerCase()) === i);
+        if (!unique.length) return; // members-only channel and nobody opted in
+        await deps.sendEmail(unique, subject, html, text);
         return;
       }
       default:

@@ -168,7 +168,26 @@ describe('sendToChannel', () => {
   it('e-mail goes through the injected sender', async () => {
     const sendEmail = jest.fn(async () => {});
     await sendToChannel(channel('email', {}, { to: ['ops@example.test'] }), msg(), { http: http(), sendEmail });
-    expect(sendEmail).toHaveBeenCalledWith(['ops@example.test'], expect.stringContaining('[CRITICAL]'), expect.any(String));
+    expect(sendEmail).toHaveBeenCalledWith(['ops@example.test'], expect.stringContaining('[CRITICAL]'), expect.any(String), expect.stringContaining('[CRITICAL]'));
+  });
+
+  it('e-mail channel with members adds opted-in project members, de-duplicated', async () => {
+    const sendEmail = jest.fn(async () => {});
+    const memberEmails = jest.fn(async () => ['dev@example.test', 'OPS@example.test']);
+    await sendToChannel(channel('email', {}, { to: ['ops@example.test'], members: true }), msg(), { http: http(), sendEmail, memberEmails });
+    expect(memberEmails).toHaveBeenCalledWith(msg().projectId);
+    expect((sendEmail.mock.calls[0] as any[])[0]).toEqual(['ops@example.test', 'dev@example.test']);
+  });
+
+  it('members-only e-mail channel with nobody opted in sends nothing', async () => {
+    const sendEmail = jest.fn(async () => {});
+    await sendToChannel(channel('email', {}, { to: [], members: true }), msg(), { http: http(), sendEmail, memberEmails: async () => [] });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('e-mail channel accepts members without explicit addresses', async () => {
+    await expect(normalizeChannelInput('email', { config: { members: true } })).resolves.toMatchObject({ config: { to: [], members: true } });
+    await expect(normalizeChannelInput('email', { config: {} })).rejects.toThrow(/e-mail/);
   });
 
   it('classifies failures: 5xx/429 retryable, 4xx and SSRF not', async () => {

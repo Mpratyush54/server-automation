@@ -142,13 +142,15 @@ export interface RoleFlags {
   /** Same rule as the sidebar and Settings: devops or admin. */
   isDevOps: boolean;
   canManageUsers: boolean;
+  /** Admin-only tabs (Settings > Email). */
+  isAdmin?: boolean;
 }
 
-/** Settings sub-tabs (activeTab values in settings.component.ts); all but Git linking need devops/admin. */
-const SETTINGS_TABS: { tab: string; label: string; keywords: string[]; devOps: boolean }[] = [
+/** Settings sub-tabs (activeTab values in settings.component.ts); all but Git linking need devops/admin, Email needs admin. */
+const SETTINGS_TABS: { tab: string; label: string; keywords: string[]; devOps: boolean; admin?: boolean }[] = [
   { tab: 'login', label: 'Sign-in', keywords: ['oauth', 'login', 'sso'], devOps: true },
   { tab: 'integrations', label: 'Git linking', keywords: ['github', 'gitlab', 'git', 'integrations'], devOps: false },
-  { tab: 'smtp', label: 'Email', keywords: ['smtp', 'mail'], devOps: true },
+  { tab: 'smtp', label: 'Email', keywords: ['smtp', 'mail'], devOps: true, admin: true },
   { tab: 'storage', label: 'Storage', keywords: ['s3', 'minio', 'backup'], devOps: true },
   { tab: 'rotate', label: 'Rotate passwords', keywords: ['keys', 'rotation', 'secrets', 'passwords'], devOps: true },
   { tab: 'security', label: 'Security', keywords: ['mfa', 'two-factor', '2fa', 'policy', 'backups', 'recovery'], devOps: true },
@@ -196,6 +198,7 @@ export function buildPageItems(flags: RoleFlags, portainerUrl = 'http://localhos
   if (hasSettings) {
     for (const t of SETTINGS_TABS) {
       if (t.devOps && !flags.isDevOps) continue;
+      if (t.admin && !flags.isAdmin) continue;
       items.push({
         id: `page:/settings?tab=${t.tab}`,
         group: 'pages',
@@ -284,6 +287,7 @@ export class SearchService {
   roleFlags(): RoleFlags {
     return {
       isDevOps: this.auth.isDevOps() || this.auth.isAdmin(),
+      isAdmin: this.auth.isAdmin(),
       canManageUsers: this.auth.canManageUsers(),
     };
   }

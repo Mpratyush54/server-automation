@@ -69,33 +69,11 @@ function ensureDefaultHandlers(): void {
     await publishReleaseMarker(String(p.deploymentId));
   });
 
-  // Deployment result e-mail to DevOps users via the default SMTP config.
+  // Deploy result e-mail: the deployer and project members who opted in (lib/email-notify.ts).
+  // The handler never throws, so a message the mail server accepted is not sent twice.
   registerOutboxHandler('deploy.email', async (p) => {
-    const { getDb } = await import('../config/database');
-    const { SmtpConfig } = await import('../entities/SmtpConfig');
-    const { User, UserRole } = await import('../entities/User');
-    const ds = await getDb();
-    const smtpCfg = await ds.getRepository(SmtpConfig).findOne({ where: { isDefault: true } });
-    if (!smtpCfg) return;
-    const devopsUsers = await ds.getRepository(User).find({ where: { role: UserRole.DEVOPS } });
-    const to = devopsUsers.map((u) => u.email).filter(Boolean);
-    if (!to.length) return;
-    const smtp = await import('./smtp-service');
-    const projectName = String(p.projectName || '');
-    const environment = String(p.environment || '');
-    if (p.success) {
-      const html = smtp.buildDeploymentSuccessEmail({
-        projectName, environment, version: String(p.version || ''), url: String(p.url || ''),
-        commitSha: String(p.commitSha || ''), deployedBy: 'Platform',
-      });
-      await smtp.sendMail(smtpCfg as any, to, `[${projectName}] Deployment Successful — ${environment}`, html);
-    } else {
-      const html = smtp.buildDeploymentFailedEmail({
-        projectName, environment, version: String(p.version || ''), error: String(p.error || 'Unknown failure'),
-        deployedBy: 'Platform',
-      });
-      await smtp.sendMail(smtpCfg as any, to, `[${projectName}] Deployment FAILED — ${environment}`, html);
-    }
+    const { notifyDeployResult } = await import('./email-notify');
+    await notifyDeployResult(p as any);
   });
 
   // ClickUp preview comment + task link after a successful deploy.

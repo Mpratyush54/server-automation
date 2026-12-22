@@ -256,6 +256,12 @@ async function bootstrap() {
     } catch (err: any) {
       console.warn(`[server] SMTP credential encryption skipped: ${err?.message || err}`);
     }
+    try {
+      // SMTP_CONFIG_MODE=seed: copy SMTP_* env settings into Settings -> Email once (docs/operations/email.md).
+      if (await (await import('./lib/email-config')).seedEmailFromEnv()) console.log('[server] E-mail settings seeded from SMTP_* environment variables');
+    } catch (err: any) {
+      console.warn(`[server] E-mail settings seed skipped: ${String(err?.message || err).slice(0, 200)}`);
+    }
     await (await import('./lib/storage-providers')).ensureBundledStorage(ds);
     await import('./lib/operation-types');
 

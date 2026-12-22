@@ -17,6 +17,27 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 type GrantError = { status: number; error: string };
 
 /**
+ * `sendInvite: true` on user creation: e-mail the new person a sign-in link (lib/email-notify.ts).
+ * The e-mail never contains the password. null when not asked or the account cannot sign in.
+ */
+async function maybeSendInvite(req: Request, user: User): Promise<'queued' | 'not_configured' | null> {
+  if (req.body?.sendInvite !== true || user.isActive === false || !user.email) return null;
+  try {
+    const { queueInviteEmail } = await import('../lib/email-notify');
+    const { portalUrl } = await import('../lib/email-config');
+    const proto = String((req.headers['x-forwarded-proto'] as string) || req.protocol || 'https').split(',')[0].trim();
+    const base = portalUrl() || `${proto}://${String(req.get('host') || 'localhost').replace(/^api\./, '')}`;
+    const inviter = (req as AuthenticatedRequest).user;
+    return await queueInviteEmail({
+      to: user.email, name: user.name, username: user.username, invitedBy: inviter?.name || inviter?.email || null,
+      signInUrl: `${base}/login`,
+    });
+  } catch {
+    return 'not_configured';
+  }
+}
+
+/**
  * Privilege-escalation guard for every endpoint that sets a user's role / custom role.
  * - role must be one of the built-in roles
  * - a caller may never grant a role above their own; only admins grant admin
@@ -254,11 +275,14 @@ router.post('/users', expressAuthenticate, expressRequireRole([UserRole.ADMIN, U
       action: 'user.created',
       targetType: 'User',
       targetId: saved.id,
+      metadata: body.sendInvite === true ? { inviteEmail: true } : undefined,
       ip: req.ip,
     });
 
+    const inviteEmail = await maybeSendInvite(req, saved);
+
     const { passwordHash: _, ...safe } = saved as any;
-    return res.status(201).json({ ...safe, hasPassword: true });
+    return res.status(201).json({ ...safe, hasPassword: true, inviteEmail });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -433,12 +457,14 @@ router.post('/users/invite', expressAuthenticate, requirePermission('users.creat
       action: 'user.invited',
       targetType: 'User',
       targetId: saved.id,
-      metadata: { email: emailNorm, role: userRole, roleId },
+      metadata: { email: emailNorm, role: userRole, roleId, inviteEmail: req.body.sendInvite === true },
       ip: req.ip,
     });
 
+    const inviteEmail = await maybeSendInvite(req, saved);
+
     const { passwordHash: _, ...safe } = saved as any;
-    return res.status(201).json({ ...safe, hasPassword: true });
+    return res.status(201).json({ ...safe, hasPassword: true, inviteEmail });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

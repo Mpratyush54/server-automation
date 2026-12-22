@@ -69,25 +69,23 @@ kubectl get pvc -n storage
 
 ---
 
-## 4. SMTP Configuration
+## 4. Email
 
-**Status:** Email delivery is configured and tested.
+**Status:** Email delivery is configured and tested. See [Email](../operations/email.md).
+
+Set it up in **Settings > Email** (admin) or with the `SMTP_*` environment variables, then choose **Send test email**. With an admin token:
 
 ```bash
-# Test SMTP configuration via API
-curl -X POST -H "Authorization: Bearer $TOKEN" \
-  https://$DOMAIN/api/settings/smtp/{id}/test \
-  -H "Content-Type: application/json" \
-  -d '{"testTo":"admin@company.com"}'
+# Sends a test to the admin's own address
+curl -X POST -H "Authorization: Bearer $TOKEN" https://$DOMAIN/api/settings/email/test
 ```
 
 | Check | Details |
 |---|---|
-| SMTP provider configured | Custom SMTP, SES, SendGrid, or Mailgun |
-| Test email sent | Verify inbox receives notification |
-| From address verified | SPF/DKIM records configured for domain |
-| SMTP credentials valid | Not expired or revoked |
-| Fallback provider | (optional) Secondary SMTP |
+| Mail server set up | Amazon SES, SendGrid, Mailgun, Postmark, Resend, Google Workspace, Microsoft 365 or any SMTP server |
+| Test email received | **Send test email** shows "Sent" and the message arrives |
+| Sender domain records | SPF, DKIM and DMARC from **Records to add** |
+| Credentials valid | Not expired or revoked |
 
 ---
 

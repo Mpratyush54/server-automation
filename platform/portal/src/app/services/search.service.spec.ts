@@ -83,11 +83,17 @@ describe('buildPageItems role filtering', () => {
     expect(routes(items)).toEqual(jasmine.arrayContaining(['/dashboard', '/projects', '/observability', '/alerting', '/profile', '/settings']));
   });
 
-  it('shows everything to devops/admin', () => {
-    const items = buildPageItems({ isDevOps: true, canManageUsers: true });
+  it('shows everything to admins', () => {
+    const items = buildPageItems({ isDevOps: true, canManageUsers: true, isAdmin: true });
     expect(routes(items)).toEqual(jasmine.arrayContaining(['/users', '/infrastructure']));
     const tabs = items.filter((i) => i.route === '/settings' && i.queryParams).map((i) => i.queryParams!['tab']);
     expect(tabs).toEqual(['login', 'integrations', 'smtp', 'storage', 'rotate', 'security']);
+  });
+
+  it('hides Settings: Email from devops users who are not admins', () => {
+    const items = buildPageItems({ isDevOps: true, canManageUsers: true, isAdmin: false });
+    const tabs = items.filter((i) => i.route === '/settings' && i.queryParams).map((i) => i.queryParams!['tab']);
+    expect(tabs).toEqual(['login', 'integrations', 'storage', 'rotate', 'security']);
   });
 
   it('finds Observability by the word monitoring', () => {
