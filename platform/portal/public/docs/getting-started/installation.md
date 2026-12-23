@@ -1,6 +1,6 @@
-# Install Cairn on Ubuntu with one command
+# Install Cairn, a self-hosted PaaS, on Ubuntu
 
-Install Cairn on an Ubuntu 22.04 or later server with one `curl` command, then run `platformctl provision` to set up the platform and sign in to the portal.
+Install Cairn on an Ubuntu 22.04 or later server with one `curl` command. Then run `platformctl provision` to set up the platform and sign in to the portal.
 
 ## Before you start
 
@@ -60,6 +60,7 @@ If you kept backups on the server, the portal and `platformctl status` say **Bac
 - [Create your first project](first-project.md), then [deploy your app](deploy-your-app.md).
 - Connect an AI assistant such as Claude, ChatGPT, Cursor or VS Code: paste `https://<your-domain>/mcp` into it and sign in. See [Connect an AI assistant](../mcp/setup.md).
 - Want Cairn to build images from your source code? Builds are off by default; see [Build from Git](../guides/builds.md) to turn them on.
+- Coming from Heroku, Coolify or Dokku? See how Cairn compares with [Heroku](https://cairnpaas.dev/compare/heroku), [Coolify](https://cairnpaas.dev/compare/coolify) and [Dokku](https://cairnpaas.dev/compare/dokku).
 
 ## Install without questions
 

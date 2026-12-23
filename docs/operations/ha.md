@@ -1,8 +1,8 @@
-# Run Cairn on several servers
+# High availability: run Cairn on several servers
 
-This page helps you run Cairn on three or more servers, so the portal, the API and your apps keep working when one server fails. You set it up with `platformctl` on each server. Afterwards, **Infrastructure** in the portal sidebar (DevOps role) lists the servers and shows the command to add another one.
+Run Cairn on three or more servers for high availability: the portal, the API and your apps keep working when one server fails. You set it up with `platformctl` on each server. Afterwards, **Infrastructure** in the portal sidebar (DevOps role) lists the servers and shows the command to add another one.
 
-Single-server installs are not affected by anything on this page.
+Single-server installs are not affected by anything on this page. To see how this differs from running several servers with Coolify or Dokku, read [Cairn vs Coolify](https://cairnpaas.dev/compare/coolify) and [Cairn vs Dokku](https://cairnpaas.dev/compare/dokku).
 
 ## Before you start
 

@@ -1,8 +1,10 @@
-# Search logs, traces and metrics
+# Observability: search logs, traces and metrics
 
-This page helps you find out why an app is slow or failing: compare projects, follow one request through your services, search logs and see CPU use. For one project, open the project and choose **Monitoring**. For all projects, choose **Monitoring** in the sidebar.
+Find out why an app is slow or failing: follow one request through your services with traces, search logs, see CPU use and compare projects. For one project, open the project and choose **Monitoring**. For all projects, choose **Monitoring** in the sidebar.
 
 These views need the **full** install profile (`sudo platformctl provision --profile full`) and services that use the Cairn SDK (see [Monitor real users in the browser](frontend-rum.md) for browsers). Without it the views say so. Errors, uptime checks, alerts and SLOs still work.
+
+Coming from Heroku or Coolify? See what each includes for monitoring in [Cairn vs Heroku](https://cairnpaas.dev/compare/heroku) and [Cairn vs Coolify](https://cairnpaas.dev/compare/coolify).
 
 ## Find a slow request
 
