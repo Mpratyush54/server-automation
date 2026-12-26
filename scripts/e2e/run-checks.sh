@@ -80,7 +80,7 @@ check mfa-breakglass        "${N[@]}" "$HERE/checks/mfa.mjs" breakglass
 check admin-login           "${N[@]}" "$HERE/checks/api.mjs" login
 check security-unauth       "${N[@]}" "$HERE/checks/security.mjs" unauth
 check security-headers      "${N[@]}" "$HERE/checks/security.mjs" headers
-check sdk-register-logs-metrics "${N[@]}" "$E2E_ROOT/scripts/e2e-sdk-live.mjs"
+check sdk-register-logs-metrics "${N[@]}" "$E2E_ROOT/scripts/e2e/checks/sdk-live.mjs"
 check db-credentials-issue  "${N[@]}" "$HERE/checks/db-credentials.mjs" fetch "$E2E_WORK/db-credentials.json"
 for engine in postgres mongo redis; do
   if [[ -s "$E2E_WORK/db-credentials.json" ]]; then

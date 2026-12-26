@@ -40,7 +40,7 @@ func TestInstallerVerifiesArchiveBeforeExtraction(t *testing.T) {
 	}
 }
 func TestSDKScriptKeepsTokenInMemoryAndCleansTemps(t *testing.T) {
-	source, err := os.ReadFile("../../../scripts/vps-deploy-sdk-apps.sh")
+	source, err := os.ReadFile("../../../scripts/vps/deploy-sdk-apps.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

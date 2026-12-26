@@ -85,7 +85,7 @@ low-disk and unreachable-backup refusals. See [upgrade operations](upgrades.md).
    | `admin-login` | admin login, authenticated request, wrong password rejected |
    | `security-unauth` | admin and SDK endpoints answer 401/403 without credentials, with a malformed token and with a forged unsigned JWT |
    | `security-headers` | API and portal security headers, HTTP to HTTPS redirect, no stack traces in errors |
-   | `sdk-register-logs-metrics` | Node SDK register, logs, metrics, heartbeat (`scripts/e2e-sdk-live.mjs`) |
+   | `sdk-register-logs-metrics` | Node SDK register, logs, metrics, heartbeat (`scripts/e2e/checks/sdk-live.mjs`) |
    | `db-credentials-issue`, `db-postgres`, `db-mongo`, `db-redis` | the SDK issues per-project credentials for each engine; each authenticates, can read/write its own database (or key prefix) and nothing else |
    | `sdk-apps-deploy` | `examples/sdk-apps` (Node API, React, Angular) built, deployed, reachable over HTTPS, every engine healthy from the project namespace, telemetry arrives |
    | `sso-oidc-discovery` | OIDC discovery and JWKS of the platform provider |

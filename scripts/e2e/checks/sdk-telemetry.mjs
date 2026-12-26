@@ -4,10 +4,10 @@
  *
  * Usage:
  *   $env:ADMIN_PASSWORD='…'
- *   node scripts/e2e-sdk-telemetry.mjs
+ *   node scripts/e2e/checks/sdk-telemetry.mjs
  */
 import { spawn } from 'child_process';
-import config from '../examples/sdk-apps/node-api/src/config.cjs';
+import config from '../../../examples/sdk-apps/node-api/src/config.cjs';
 const { platformUrl: API, projectDomain: PROJECT_DOMAIN, adminEmail: ADMIN_EMAIL, adminPassword: ADMIN_PASSWORD } = config.readE2EConfig();
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
@@ -17,7 +17,7 @@ import http from 'http';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const root = path.join(__dirname, '..');
+const root = path.join(__dirname, '..', '..', '..');
 
 const PROJECT_NAME = process.env.PROJECT_NAME || `sdk-telemetry-${Date.now()}`;
 const NODE_PORT = Number(process.env.NODE_PORT || 4100);
