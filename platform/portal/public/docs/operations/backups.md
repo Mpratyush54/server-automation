@@ -1,6 +1,6 @@
 # Back up and restore Postgres to S3, R2 or B2
 
-Cairn backs up PostgreSQL, MongoDB, Redis, files and settings to one S3-compatible bucket you choose: AWS S3, Cloudflare R2, Backblaze B2 or MinIO.
+Cairn backs up PostgreSQL with point-in-time recovery, plus MongoDB, Redis, files and settings, to one bucket: AWS S3, Cloudflare R2, Backblaze B2 or MinIO.
 
 Keep a copy of everything outside your Cairn server, so you can get your data back after a mistake, or rebuild everything on a new server if the old one is lost.
 
