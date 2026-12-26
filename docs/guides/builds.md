@@ -1,6 +1,6 @@
-# Build and deploy from Git
+# Build from Git with a Dockerfile or Buildpacks
 
-Cairn can build an app on your server when you push to a linked branch. It uses a Dockerfile at the repository root when one exists. Otherwise, Cloud Native Buildpacks detects the language and builds the image. A successful build is deployed by its immutable image digest. Failed builds leave the running version in place.
+Push to a linked branch and Cairn builds and deploys the app on your server, from your Dockerfile or with Cloud Native Buildpacks. It uses a Dockerfile at the repository root when one exists. Otherwise, Cloud Native Buildpacks detects the language and builds the image. A successful build is deployed by its immutable image digest. Failed builds leave the running version in place.
 
 Your app must listen on port **8080** (Cairn sets `PORT=8080`) and its image must declare a numeric, non-root user ID. Source builds create a Deployment and Service in the environment's isolated namespace; they do not require Kubernetes manifests in your repository. Keep an environment dedicated to source builds rather than managing the same workload with Argo CD.
 
