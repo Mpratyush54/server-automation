@@ -84,6 +84,14 @@ platform/mcp-server/  MCP server for AI assistants
 sdk-*/                SDKs for Node.js, Python, React and Angular
 docs/                 Documentation (also served at /docs)
 examples/             Example apps that use the SDKs
+demo-app/             Standalone frontend and backend demo
+platform-bootstrap/   Bootstrap scripts and manifests for fresh servers
+k8s/                  Kubernetes and Argo CD configuration
+scripts/              Build, release and maintenance tools
+scripts/e2e/checks/   End-to-end checks, including the SDK probes
+scripts/vps/          Manual deployment, rollout and verification scripts
+scripts/tests/        Local tests for repository tooling
+videos/               Product video sources and production tools
 ```
 
 ## Develop locally

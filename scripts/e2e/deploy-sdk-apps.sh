@@ -3,7 +3,7 @@
 # them end to end: HTTPS ingress, SDK register, per-engine database access from
 # the project namespace (/api/db-check) and telemetry reaching the platform.
 #
-# Same flow as scripts/vps-deploy-sdk-apps.sh, but the images are built on the
+# Same flow as scripts/vps/deploy-sdk-apps.sh, but the images are built on the
 # CI runner and streamed into k3s over SSH, and kubectl uses the SSH tunnel.
 # Needs: KUBECONFIG, E2E_DOMAIN, PLATFORM_URL, ADMIN_EMAIL, E2E_TLS_MODE_FILE,
 # E2E_PLATFORM_CA (when the platform uses its internal CA).
