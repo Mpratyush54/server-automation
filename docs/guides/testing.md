@@ -1,6 +1,6 @@
 # Testing
 
-Cairn includes multiple layers of testing: unit tests for the API, integration tests for API routes, deployment tests for the Kubernetes cluster, external route tests, and SDK package tests.
+Cairn is tested in layers: API unit and route integration tests, Kubernetes deployment tests, external route tests, and SDK package tests.
 
 ---
 

@@ -1,5 +1,7 @@
 # Authentication Flow
 
+How Cairn signs users in (password or GitHub/GitLab, then TOTP), checks tokens on each request, and resolves role-based permissions.
+
 ## Login Flow (password or GitHub/GitLab, then TOTP)
 
 ```mermaid
