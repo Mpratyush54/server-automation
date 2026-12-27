@@ -1,9 +1,9 @@
 # End-to-end VM suite in CI
 
-`.github/workflows/e2e-vm.yml` provisions a fresh Ubuntu 24.04 server on AWS
-EC2 with the candidate `platformctl` and platform images, runs the functional
-and security regression suite against it, uploads logs and timings, and
-destroys the server. It also gates releases: a stable version only becomes the
+`.github/workflows/e2e-vm.yml` runs the functional and security regression
+suite on a fresh Ubuntu 24.04 server on AWS EC2, then destroys the server. The
+server gets the candidate `platformctl` and platform images, and logs and
+timings are uploaded. It also gates releases: a stable version only becomes the
 **Latest** GitHub release after this suite passes.
 
 ## What runs when
