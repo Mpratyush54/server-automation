@@ -1,0 +1,46 @@
+{
+  "$comment": "Matches allowed per file for scripts/lint-banned-patterns.mjs. May only shrink: fix code, then run the script with --update.",
+  "math-random": {
+    "platform/api/src/lib/host-ops.ts": 1
+  },
+  "empty-catch": {
+    "platform/portal/src/app/layout/header/header.component.ts": 2,
+    "platform/portal/src/app/pages/alerts/alerts.component.ts": 1,
+    "platform/portal/src/app/pages/bootstrap/bootstrap.component.ts": 1,
+    "platform/portal/src/app/pages/cicd/cicd.component.ts": 4,
+    "platform/portal/src/app/pages/db-connections/db-connections.component.ts": 1,
+    "platform/portal/src/app/pages/deployments/deployments.component.ts": 1,
+    "platform/portal/src/app/pages/project-detail/project-detail.component.ts": 1,
+    "platform/portal/src/app/pages/settings/settings.component.ts": 1,
+    "platform/portal/src/app/pages/storage/storage.component.ts": 1,
+    "sdk-angular/src/api-metrics.ts": 1,
+    "sdk-angular/src/error-handler.ts": 1,
+    "sdk-angular/src/http-interceptor.ts": 1,
+    "sdk-angular/src/rum-replay.ts": 1,
+    "sdk-angular/src/rum-transport.ts": 1,
+    "sdk-node/src/client.ts": 4,
+    "sdk-node/src/console-capture.ts": 1,
+    "sdk-node/src/db/mongo.ts": 3,
+    "sdk-node/src/db/postgres.ts": 2,
+    "sdk-node/src/db/redis.ts": 2,
+    "sdk-node/src/registration.ts": 1,
+    "sdk-node/src/telemetry.ts": 4,
+    "sdk-node/src/transports.ts": 1,
+    "sdk-react/src/api-metrics.ts": 1,
+    "sdk-react/src/error-boundary.tsx": 1,
+    "sdk-react/src/rum-replay.ts": 1,
+    "sdk-react/src/rum-transport.ts": 1,
+    "sdk-react/src/telemetry.ts": 1
+  },
+  "env-write": {},
+  "snapshot-params": {
+    "platform/portal/src/app/pages/errors/errors.component.ts": 1,
+    "platform/portal/src/app/pages/heatmaps/heatmaps.component.ts": 1,
+    "platform/portal/src/app/pages/project-detail/project-detail.component.ts": 1,
+    "platform/portal/src/app/pages/replays/replay-player.component.ts": 2,
+    "platform/portal/src/app/pages/replays/replays.component.ts": 1,
+    "platform/portal/src/app/pages/status-page/public-status.component.ts": 1,
+    "platform/portal/src/app/pages/status-page/status-page-editor.component.ts": 1,
+    "platform/portal/src/app/pages/synthetics/synthetics.component.ts": 1
+  }
+}

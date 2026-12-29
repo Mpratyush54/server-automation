@@ -298,5 +298,18 @@ jobs:
       - name: Linter tests
         run: node --test scripts/tests/lint-banned-patterns.test.mjs
 
+      # On pull requests the baseline must not grow compared with the target branch.
       - name: Check against the baseline
-        run: node scripts/lint-banned-patterns.mjs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$RUNNER_TEMP/base-baseline.json"
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            git show "$BASE_SHA:scripts/lint-banned-patterns.baseline.json" > "$base" 2>/dev/null || : > "$base"
+            args+=("--base=$base")
+          fi
+          node scripts/lint-banned-patterns.mjs "${args[@]}"
