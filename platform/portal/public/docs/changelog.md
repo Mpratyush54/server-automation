@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.9 (unreleased)
+## v2.0.9 (2026-12-29)
 
 ### Added
 - **Email from Cairn.** Admins set up one mail server under **Settings > Email**. Presets cover Amazon SES (by region), SendGrid, Mailgun, Postmark, Resend, Google Workspace and Microsoft 365, and **Send test email** mails you. Cairn can now email new users a sign-in link, tell you when your deploy fails, and send alerts to project members. Each person picks what they get under **Profile > Email me when**. Admins and DevOps users who turn on the deploy emails get them for every project, since they can open every project. Saving or turning off email needs a recent two-factor confirmation, and changing the server, port or username asks for the password again. Settings from `SMTP_*` environment variables take precedence over the page and make it read-only. The page lists the SPF, DKIM, MAIL FROM and DMARC records to add. See [operations/email.md](operations/email.md).
