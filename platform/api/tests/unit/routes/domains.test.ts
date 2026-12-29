@@ -109,6 +109,30 @@ describe('PUT /projects/:projectId/environments/:environmentId/domain', () => {
     expect((await request(app).put(url).send({ customDomain: 'app.shop.dev' })).status).toBe(400);
   });
 
+  it('refuses the platform\'s own hosts, even with confirmDns', async () => {
+    const saved = process.env.DOMAIN;
+    process.env.DOMAIN = 'cairn.acme.dev';
+    try {
+      for (const host of ['cairn.acme.dev', 'api.cairn.acme.dev', 'grafana.cairn.acme.dev']) {
+        const res = await request(app).put(url).send({ customDomain: host, confirmDns: true });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('reserved_domain');
+      }
+      expect(mockRepos.Environment.save).not.toHaveBeenCalled();
+      expect(mockCheckHosts).not.toHaveBeenCalled();
+    } finally {
+      if (saved === undefined) delete process.env.DOMAIN; else process.env.DOMAIN = saved;
+    }
+  });
+
+  it('confirmDns does not skip the check against other projects', async () => {
+    mockFindConflicts.mockResolvedValue([{ host: 'app.shop.dev', source: 'cairn', projectId: 'blog', projectName: 'blog', environmentId: 'b', environmentName: 'production' }]);
+    const res = await request(app).put(url).send({ customDomain: 'app.shop.dev', confirmDns: true });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('host_conflict');
+    expect(mockRepos.Environment.save).not.toHaveBeenCalled();
+  });
+
   it('refuses a host another environment uses', async () => {
     mockFindConflicts.mockResolvedValue([{ host: 'app.shop.dev', source: 'cairn', projectId: 'blog', projectName: 'blog', environmentId: 'b', environmentName: 'production' }]);
     const res = await request(app).put(url).send({ customDomain: 'app.shop.dev' });

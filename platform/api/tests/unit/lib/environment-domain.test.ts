@@ -7,7 +7,7 @@ jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, NetworkingV1
 jest.mock('../../../src/config/database', () => ({ getDb: jest.fn() }));
 
 import {
-  CustomDomainError, defaultEnvironmentHost, hostsForProjectDomain, normalizeCustomDomain, resolveEnvironmentHost, retargetManagedIngresses, IngressApi,
+  CustomDomainError, ReservedDomainError, platformHosts, defaultEnvironmentHost, hostsForProjectDomain, normalizeCustomDomain, resolveEnvironmentHost, retargetManagedIngresses, IngressApi,
 } from '../../../src/lib/environment-domain';
 import { EnvironmentRow, environmentHost, findHostConflicts } from '../../../src/lib/host-conflicts';
 
@@ -22,6 +22,29 @@ describe('normalizeCustomDomain', () => {
 
   it.each([['localhost'], ['*.shop.dev'], ['203.0.113.10'], ['app.example.com'], ['not a host'], [42]])('refuses %p', (value) => {
     expect(() => normalizeCustomDomain(value)).toThrow(CustomDomainError);
+  });
+});
+
+describe('platform hosts are reserved', () => {
+  const env = { DOMAIN: 'cairn.acme.dev', PORTAL_URL: 'https://portal.acme.dev/', API_PUBLIC_URL: 'https://api-public.acme.dev' } as NodeJS.ProcessEnv;
+
+  it.each([
+    ['cairn.acme.dev'], ['CAIRN.acme.dev.'], ['https://cairn.acme.dev/login'],
+    ['api.cairn.acme.dev'], ['argocd.cairn.acme.dev'], ['grafana.cairn.acme.dev'], ['portainer.cairn.acme.dev'],
+    ['minio.cairn.acme.dev'], ['otel.cairn.acme.dev'], ['portal.acme.dev'], ['api-public.acme.dev'],
+  ])('refuses %p', (value) => {
+    expect(() => normalizeCustomDomain(value, env)).toThrow(ReservedDomainError);
+    try { normalizeCustomDomain(value, env); } catch (err: any) { expect(err.code).toBe('reserved_domain'); }
+  });
+
+  it('still accepts app hosts, including other names under the platform domain', () => {
+    expect(normalizeCustomDomain('shop.acme.dev', env)).toBe('shop.acme.dev');
+    expect(normalizeCustomDomain('shop.cairn.acme.dev', env)).toBe('shop.cairn.acme.dev');
+    expect(normalizeCustomDomain('api.shop.dev', env)).toBe('api.shop.dev');
+  });
+
+  it('lists nothing extra when DOMAIN and PORTAL_URL are unset', () => {
+    expect([...platformHosts({} as NodeJS.ProcessEnv)]).toEqual([]);
   });
 });
 

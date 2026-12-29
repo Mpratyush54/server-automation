@@ -16,6 +16,8 @@ The address is used for the environment's route (Ingress), its TLS certificate a
 
 Preview environments get one address per branch and cannot have a custom domain.
 
+A custom domain cannot be one of Cairn's own addresses: the server domain itself, the portal and API addresses, or `api.`, `argocd.`, `grafana.`, `portainer.`, `minio.` and `otel.` under the server domain. It also cannot be an address another environment already uses, in this project or any other. Saving anyway (after a DNS warning) does not skip these checks.
+
 ## Change the project domain
 
 Open the project, then **Configuration > Repository and address**, and change **Domain**.

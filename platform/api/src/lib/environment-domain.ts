@@ -1,4 +1,5 @@
 import { normalizeHost } from './host-conflicts';
+import { portalHost } from './dns-check';
 import { loadKubeConfig } from './kube-config';
 
 /**
@@ -24,8 +25,37 @@ export class CustomDomainError extends Error {
   readonly code = 'invalid_custom_domain';
 }
 
-/** A custom domain as stored: lower-case host, or null to clear it. Throws CustomDomainError. */
-export function normalizeCustomDomain(value: unknown): string | null {
+/** The host belongs to Cairn itself (portal, API or a bundled tool). */
+export class ReservedDomainError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'reserved_domain';
+}
+
+/**
+ * Sub-hosts of DOMAIN that the platform Ingress serves (platformctl/internal/components
+ * components.go, platform-tls) or that bundled tools use (otel. for telemetry ingest).
+ */
+export const PLATFORM_SUBDOMAINS = ['api', 'argocd', 'grafana', 'portainer', 'minio', 'otel'] as const;
+
+/** Hosts an environment may never take: the portal/API hosts and the platform's own sub-hosts. */
+export function platformHosts(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const out = new Set<string>();
+  const domain = normalizeHost(env.DOMAIN);
+  if (domain) {
+    out.add(domain);
+    for (const sub of PLATFORM_SUBDOMAINS) out.add(`${sub}.${domain}`);
+  }
+  for (const v of [env.PORTAL_URL, env.API_PUBLIC_URL, env.API_URL]) {
+    const h = normalizeHost(v);
+    if (h) out.add(h);
+  }
+  const portal = portalHost(env);
+  if (portal) out.add(portal);
+  return out;
+}
+
+/** A custom domain as stored: lower-case host, or null to clear it. Throws CustomDomainError or ReservedDomainError. */
+export function normalizeCustomDomain(value: unknown, env: NodeJS.ProcessEnv = process.env): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') throw new CustomDomainError('The domain must be text, for example app.example.com.');
   if (!value.trim()) return null;
@@ -36,6 +66,9 @@ export function normalizeCustomDomain(value: unknown): string | null {
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) throw new CustomDomainError('Enter a host name, not an IP address. For an IP, use <ip>.sslip.io.');
   if (host === 'example.com' || host.endsWith('.example.com') || host.endsWith('.example.org')) {
     throw new CustomDomainError('example.com is a placeholder. Enter a domain you own.');
+  }
+  if (platformHosts(env).has(host)) {
+    throw new ReservedDomainError(`${host} is used by Cairn itself. Enter a host for this app, such as app.your-domain.com.`);
   }
   return host;
 }

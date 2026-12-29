@@ -76,6 +76,8 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
     { message: 'Enter a domain such as example.com.' },
   invalid_custom_domain:
     { message: 'That custom domain is not valid. Enter a host such as app.example.com.', useServerText: true },
+  reserved_domain:
+    { message: 'That address belongs to Cairn itself. Enter a host for this app, such as app.your-domain.com.', useServerText: true },
   preview_custom_domain:
     { message: 'Preview environments get one address per branch and cannot have a custom domain.' },
   dns_not_ready:

@@ -6,7 +6,7 @@ import { ProjectAccessRole } from '../entities/ProjectMember';
 import { AuthenticatedRequest, expressAuthenticate, logAudit } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
 import { findHostConflicts, hostConflictMessage, normalizeHost } from '../lib/host-conflicts';
-import { CustomDomainError, defaultEnvironmentHost, hostsForProjectDomain, normalizeCustomDomain, resolveEnvironmentHost, retargetManagedIngresses } from '../lib/environment-domain';
+import { CustomDomainError, ReservedDomainError, defaultEnvironmentHost, hostsForProjectDomain, normalizeCustomDomain, resolveEnvironmentHost, retargetManagedIngresses } from '../lib/environment-domain';
 import { checkHosts } from '../lib/dns-check';
 import { certificateRows, readCertificates } from '../lib/certificate-status';
 
@@ -44,7 +44,7 @@ router.put('/projects/:projectId/environments/:environmentId/domain', expressAut
     try {
       custom = normalizeCustomDomain(req.body?.customDomain);
     } catch (err: any) {
-      if (err instanceof CustomDomainError) return res.status(400).json({ error: err.message, code: err.code });
+      if (err instanceof CustomDomainError || err instanceof ReservedDomainError) return res.status(400).json({ error: err.message, code: err.code });
       throw err;
     }
     const ds = await getDb();
