@@ -15,6 +15,7 @@ import { MfaService } from '../../services/mfa.service';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
 import { GitConnectComponent } from './git-connect.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '../dashboard/dashboard-model';
 
 @Component({
   selector: 'app-settings',
@@ -436,6 +437,12 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
         <a href="/docs/operations/backups">Set up off-site backups</a>
       </p>
     }
+    @if (backupStale) {
+      <p class="st-body st-msg st-err" role="alert" data-testid="backup-stale">
+        {{ backupStale }} The nightly backup is set up but has not finished a backup since {{ backupOverview.lastFullBackupAt | date:'medium' }}.
+        Check the <code>platform-backup-nightly</code> job in the <code>platform</code> namespace.
+      </p>
+    }
     @if (backupOverview) {
       <ul class="st-backups" aria-label="Where backups are stored">
         <li>
@@ -508,10 +515,33 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </li>
         }
       </ul>
+      @if (restoreTestHint) {
+        <p class="st-body st-msg" data-testid="restore-test-hint">
+          {{ restoreTestHint }} A restore test checks that the newest backup can be restored. Use <strong>Run restore test</strong> above,
+          or on the server run <code>sudo platformctl backup restore-test &lt; identity.txt</code> with your backup key.
+        </p>
+      }
+      @if (backupOverview?.history?.length) {
+        <h3 class="st-backups-head" id="st-backups-history">Recent backups</h3>
+        <ul class="st-backups" aria-labelledby="st-backups-history" data-testid="backup-history">
+          @for (run of backupOverview.history; track run.id + run.finishedAt) {
+            <li>
+              <span class="st-backups-label">{{ run.finishedAt | date:'medium' }}</span>
+              <span class="status" [ngClass]="run.success ? 'status-ok' : 'status-down'">{{ run.success ? 'Passed' : 'Failed' }}</span>
+              <span class="muted">
+                @if (run.bytes > 0) {
+                  {{ formatBytes(run.bytes) }} in
+                }
+                {{ run.durationSeconds | number:'1.0-0' }} s
+              </span>
+            </li>
+          }
+        </ul>
+      }
     } @else if (!backupError) {
       <div class="st-empty">
         <strong>No backup results yet</strong>
-        <span>Cairn backs up its own data every night and tests a restore. Results show here after the first run.</span>
+        <span>Results show here after the first backup. Turn on nightly backups under Backup setup above. A restore test runs only when you start one.</span>
       </div>
     }
   </section>
@@ -701,6 +731,20 @@ export class SettingsComponent implements OnInit {
     let i = 0; let v = n;
     while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
     return `${i ? v.toFixed(1) : v} ${units[i]}`;
+  }
+
+  /** "No backup in the last N days." when the nightly job is set up but stopped finishing backups. */
+  get backupStale(): string | null {
+    return backupStaleText(this.backupOverview?.nightlyScheduled, this.backupOverview?.lastFullBackupAt);
+  }
+
+  /** A nudge when no restore test has run, or the last one is older than 30 days. Restore tests are never scheduled. */
+  get restoreTestHint(): string {
+    const item = this.backupStatus.find((i: any) => i.operation === 'restore-test');
+    const days = restoreTestAgeDays(item?.status?.finishedAt);
+    if (days === null) return 'No restore test has run yet.';
+    if (days > RESTORE_TEST_STALE_DAYS) return `The last restore test was ${days} days ago.`;
+    return '';
   }
 
   async loadBackups() {

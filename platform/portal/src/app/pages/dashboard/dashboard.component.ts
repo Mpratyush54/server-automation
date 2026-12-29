@@ -8,7 +8,7 @@ import { AlertingApiService } from '../alerting/alerting-api.service';
 import { averageDeployTime } from './dashboard-stats';
 import {
   ActivityItem, AppRow, AttentionItem, ChecklistItem,
-  buildActivity, buildApps, buildAttention, buildChecklist, timeAgo,
+  backupStaleText, buildActivity, buildApps, buildAttention, buildChecklist, timeAgo,
 } from './dashboard-model';
 
 const CHECKLIST_HIDDEN_KEY = 'platform.dashboard.setupHidden';
@@ -125,6 +125,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
       apps: this.apps,
       incidents: openIncidents,
       backups: backupItems,
+      backupNightly: backups?.nightlyScheduled ?? null,
+      lastBackupSuccessAt: backups?.lastFullBackupAt ?? null,
       k8sConnected: platform ? this.k8sConnected : null,
       nodes: this.nodes,
       update: update && update.url ? update : null,
@@ -134,6 +136,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       mfaEnabled: typeof me?.mfaEnabled === 'boolean' ? me.mfaEnabled : undefined,
       userCount: Array.isArray(users) ? users.length : null,
       backupOk: backupItems ? !!this.backup?.success : null,
+      backupStale: backupStaleText(backups?.nightlyScheduled, backups?.lastFullBackupAt),
       agentTokens: this.myAgentTokens,
     });
     this.loaded = true;

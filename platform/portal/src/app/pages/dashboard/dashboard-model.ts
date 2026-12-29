@@ -121,6 +121,10 @@ export interface AttentionInput {
   incidents: any[];
   /** GET /settings/backups items; the backup item carries localOnly (#186). */
   backups: { operation: string; status: { success: boolean; finishedAt: string } | null; localOnly?: boolean }[] | null;
+  /** GET /settings/backups nightlyScheduled and lastFullBackupAt: flags a nightly job that stopped. */
+  backupNightly?: boolean | null;
+  lastBackupSuccessAt?: string | null;
+  now?: number;
   k8sConnected: boolean | null;
   nodes: { name: string; status: string }[];
   update: { tag: string; url: string } | null;
@@ -154,6 +158,10 @@ export function buildAttention(i: AttentionInput): AttentionItem[] {
   const backup = backupItem?.status;
   if (backup && !backup.success) {
     out.push({ tone: 'down', text: 'The last backup failed.', action: 'See backups', link: '/settings' });
+  }
+  const stale = backupStaleText(i.backupNightly, i.lastBackupSuccessAt, i.now);
+  if (stale) {
+    out.push({ tone: 'down', text: stale, action: 'See backups', link: '/settings', query: { tab: 'backups' } });
   }
   if (backupItem?.localOnly) {
     out.push({ tone: 'warn', text: 'Backups are stored only on this server.', action: 'Set up off-site backups', link: '/docs/operations/backups' });
@@ -204,6 +212,8 @@ export interface ChecklistInput {
   mfaEnabled: boolean | undefined;
   userCount: number | null;
   backupOk: boolean | null;
+  /** backupStaleText() for the nightly backup, when it stopped running. */
+  backupStale?: string | null;
   /** Personal agent tokens you have; undefined leaves the step out. */
   agentTokens?: number | null;
 }
@@ -218,8 +228,38 @@ export function buildChecklist(i: ChecklistInput): ChecklistItem[] {
   if (i.mfaEnabled !== undefined) list.push({ id: 'mfa', label: 'Turn on two-factor sign-in', hint: 'Protects your account with a second step.', done: i.mfaEnabled, link: '/profile' });
   if (i.userCount !== null) list.push({ id: 'team', label: 'Invite a teammate', hint: 'Give others their own account and role.', done: i.userCount > 1, link: '/users' });
   if (typeof i.agentTokens === 'number') list.push({ id: 'agent', label: 'Connect an AI agent', hint: 'Let Claude, Cursor or another assistant read logs and ask to deploy.', done: i.agentTokens > 0, link: '/ai-agents' });
-  if (i.backupOk !== null) list.push({ id: 'backup', label: 'Turn on backups', hint: 'Choose a bucket and a nightly time. Cairn tests the restore too.', done: i.backupOk, link: '/settings', query: { tab: 'backups' } });
+  if (i.backupOk !== null) {
+    list.push(i.backupStale
+      ? { id: 'backup', label: 'Check backups run', hint: `${i.backupStale} See when the nightly backup last ran.`, done: false, link: '/settings', query: { tab: 'backups' } }
+      : { id: 'backup', label: 'Turn on backups', hint: 'Choose a bucket and a nightly time, then run a restore test.', done: i.backupOk, link: '/settings', query: { tab: 'backups' } });
+  }
   return list;
+}
+
+/** A nightly backup older than this is flagged (the job runs once a day; one missed night is allowed for). */
+export const BACKUP_STALE_HOURS = 36;
+
+/**
+ * "No backup in the last N days." when nightly backups are set up but the last successful
+ * backup is older than 36 hours; null otherwise (also when nothing has succeeded yet).
+ */
+export function backupStaleText(nightly: boolean | null | undefined, lastSuccessAt: string | null | undefined, now = Date.now()): string | null {
+  if (!nightly || !lastSuccessAt) return null;
+  const t = Date.parse(lastSuccessAt);
+  if (!Number.isFinite(t)) return null;
+  const hours = (now - t) / 3_600_000;
+  if (hours <= BACKUP_STALE_HOURS) return null;
+  const days = Math.floor(hours / 24);
+  return days >= 2 ? `No backup in the last ${days} days.` : `No backup in the last ${Math.floor(hours)} hours.`;
+}
+
+/** A restore test older than this gets a hint to run one again. */
+export const RESTORE_TEST_STALE_DAYS = 30;
+
+/** Whole days since the last restore test, or null when none has run. */
+export function restoreTestAgeDays(finishedAt: string | null | undefined, now = Date.now()): number | null {
+  const t = finishedAt ? Date.parse(finishedAt) : NaN;
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : null;
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago", then a date. */

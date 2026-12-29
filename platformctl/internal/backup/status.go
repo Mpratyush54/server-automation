@@ -60,6 +60,74 @@ func Metrics(kind string, s Status) string {
 	return fmt.Sprintf("platform_backup_success{operation=%q} %d\nplatform_backup_completed_timestamp_seconds{operation=%q} %d\nplatform_backup_last_success_timestamp_seconds{operation=%q} %d\nplatform_backup_size_bytes{operation=%q} %d\nplatform_backup_duration_seconds{operation=%q} %g\n", kind, success, kind, s.FinishedAt.Unix(), kind, s.LastSuccessTimestamp, kind, s.Bytes, kind, s.DurationSeconds)
 }
 
+// HistoryLimit is how many runs history.json keeps, oldest first.
+const HistoryLimit = 30
+
+// HistoryEntry is one run in history.json. Only these fields are written; the
+// API validates them again before showing them.
+type HistoryEntry struct {
+	ID              string    `json:"id"`
+	Success         bool      `json:"success"`
+	FinishedAt      time.Time `json:"finishedAt"`
+	DurationSeconds float64   `json:"durationSeconds"`
+	Bytes           int64     `json:"bytes"`
+}
+
+// AppendHistory adds s to the previous history.json (missing or unreadable:
+// a ConfigMap from before history existed) and keeps the last HistoryLimit runs.
+func AppendHistory(previous string, s Status) []HistoryEntry {
+	var prev []HistoryEntry
+	if previous != "" && json.Unmarshal([]byte(previous), &prev) != nil {
+		prev = nil
+	}
+	out := make([]HistoryEntry, 0, len(prev)+1)
+	for _, h := range prev {
+		if h.ID != "" && len(h.ID) <= 100 && !h.FinishedAt.IsZero() {
+			out = append(out, HistoryEntry{ID: h.ID, Success: h.Success, FinishedAt: h.FinishedAt.UTC(), DurationSeconds: h.DurationSeconds, Bytes: h.Bytes})
+		}
+	}
+	out = append(out, HistoryEntry{ID: s.ID, Success: s.Success, FinishedAt: s.FinishedAt, DurationSeconds: s.DurationSeconds, Bytes: s.Bytes})
+	if len(out) > HistoryLimit {
+		out = out[len(out)-HistoryLimit:]
+	}
+	return out
+}
+
+// previousData reads the status ConfigMap's data, or nil when it is missing.
+var previousData = func(kind string) map[string]string {
+	b, e := exec.Command("kubectl", "-n", "platform", "get", "configmap", "platform-backup-"+kind, "-o", "json").Output()
+	if e != nil {
+		return nil
+	}
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	if json.Unmarshal(b, &cm) != nil {
+		return nil
+	}
+	return cm.Data
+}
+
+// statusData builds the ConfigMap data: the latest run, its metrics and the
+// recent history, carrying lastSuccessTimestamp over from the previous run.
+func statusData(kind string, s Status, previous map[string]string) (map[string]string, Status, error) {
+	if !s.Success {
+		var p Status
+		if json.Unmarshal([]byte(previous["status.json"]), &p) == nil {
+			s.LastSuccessTimestamp = p.LastSuccessTimestamp
+		}
+	}
+	b, e := json.Marshal(s)
+	if e != nil {
+		return nil, s, e
+	}
+	h, e := json.Marshal(AppendHistory(previous["history.json"], s))
+	if e != nil {
+		return nil, s, e
+	}
+	return map[string]string{"status.json": string(b), "history.json": string(h), "metrics": Metrics(kind, s)}, s, nil
+}
+
 // PublishStatus exposes non-secret state to the API via a ConfigMap. Existing
 // portal notifications are inserted with the API pod's DB identity. Neither
 // stage sends keys, bucket credentials, SQL errors or object names to users.
@@ -67,25 +135,17 @@ func PublishStatus(kind, id string, start time.Time, m Manifest, result error) e
 	s := Status{ID: id, Success: result == nil, FinishedAt: time.Now().UTC(), DurationSeconds: time.Since(start).Seconds()}
 	if s.Success {
 		s.LastSuccessTimestamp = s.FinishedAt.Unix()
-	} else {
-		cmd := exec.Command("kubectl", "-n", "platform", "get", "configmap", "platform-backup-"+kind, "-o", "jsonpath={.data.status\\.json}")
-		if b, e := cmd.Output(); e == nil {
-			var previous Status
-			if json.Unmarshal(b, &previous) == nil {
-				s.LastSuccessTimestamp = previous.LastSuccessTimestamp
-			}
-		}
 	}
 	for _, a := range m.Artifacts {
 		s.Bytes += a.Bytes
 	}
-	// The metrics file is independent of the cluster API: write it first.
-	metricsErr := WriteMetricsFile(MetricsDir, kind, s)
-	b, e := json.Marshal(s)
+	cmData, s, e := statusData(kind, s, previousData(kind))
 	if e != nil {
 		return e
 	}
-	cm := map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]string{"name": "platform-backup-" + kind, "namespace": "platform"}, "data": map[string]string{"status.json": string(b), "metrics": Metrics(kind, s)}}
+	// The metrics file is independent of the cluster API: write it first.
+	metricsErr := WriteMetricsFile(MetricsDir, kind, s)
+	cm := map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]string{"name": "platform-backup-" + kind, "namespace": "platform"}, "data": cmData}
 	data, e := json.Marshal(cm)
 	if e != nil {
 		return e

@@ -1,4 +1,4 @@
-import { buildActivity, buildApps, buildAttention, buildChecklist, timeAgo } from './dashboard-model';
+import { backupStaleText, buildActivity, buildApps, buildAttention, buildChecklist, restoreTestAgeDays, timeAgo } from './dashboard-model';
 
 describe('dashboard model', () => {
   const at = (min: number) => new Date(Date.now() - min * 60000).toISOString();
@@ -80,5 +80,51 @@ describe('dashboard model', () => {
     expect(timeAgo('2026-11-15T09:00:00Z', now)).toBe('3 h ago');
     expect(timeAgo('2026-11-13T12:00:00Z', now)).toBe('2 days ago');
     expect(timeAgo(null, now)).toBe('');
+  });
+
+  describe('stale nightly backups', () => {
+    const now = Date.parse('2026-12-29T12:00:00Z');
+    const hoursAgo = (h: number) => new Date(now - h * 3_600_000).toISOString();
+
+    it('says nothing within 36 hours, when nightly backups are off or unknown, or before any success', () => {
+      expect(backupStaleText(true, hoursAgo(36), now)).toBeNull();
+      expect(backupStaleText(false, hoursAgo(200), now)).toBeNull();
+      expect(backupStaleText(null, hoursAgo(200), now)).toBeNull();
+      expect(backupStaleText(true, null, now)).toBeNull();
+      expect(backupStaleText(true, 'garbage', now)).toBeNull();
+    });
+
+    it('counts hours under two days and days after that', () => {
+      expect(backupStaleText(true, hoursAgo(40), now)).toBe('No backup in the last 40 hours.');
+      expect(backupStaleText(true, hoursAgo(5 * 24 + 3), now)).toBe('No backup in the last 5 days.');
+    });
+
+    it('raises a dashboard item even when the last run did not fail', () => {
+      const items = buildAttention({ apps: [], incidents: [], k8sConnected: true, nodes: [], update: null,
+        backups: [{ operation: 'backup', status: { success: true, finishedAt: hoursAgo(120) }, localOnly: false }],
+        backupNightly: true, lastBackupSuccessAt: hoursAgo(120), now });
+      expect(items).toEqual([{ tone: 'down', text: 'No backup in the last 5 days.', action: 'See backups', link: '/settings', query: { tab: 'backups' } }]);
+      expect(buildAttention({ apps: [], incidents: [], k8sConnected: true, nodes: [], update: null,
+        backups: [{ operation: 'backup', status: { success: true, finishedAt: hoursAgo(2) } }],
+        backupNightly: true, lastBackupSuccessAt: hoursAgo(2), now })).toEqual([]);
+    });
+
+    it('turns the backup checklist item into "Check backups run"', () => {
+      const stale = buildChecklist({ projects: [], mfaEnabled: undefined, userCount: null, backupOk: true, backupStale: 'No backup in the last 5 days.' });
+      const item = stale.find((c) => c.id === 'backup')!;
+      expect(item.label).toBe('Check backups run');
+      expect(item.done).toBeFalse();
+      expect(item.hint).toContain('No backup in the last 5 days.');
+      const fresh = buildChecklist({ projects: [], mfaEnabled: undefined, userCount: null, backupOk: true }).find((c) => c.id === 'backup')!;
+      expect(fresh.label).toBe('Turn on backups');
+      expect(fresh.done).toBeTrue();
+      expect(fresh.hint).not.toContain('tests the restore');
+    });
+
+    it('measures the restore test age in whole days', () => {
+      expect(restoreTestAgeDays(hoursAgo(24 * 31), now)).toBe(31);
+      expect(restoreTestAgeDays(hoursAgo(1), now)).toBe(0);
+      expect(restoreTestAgeDays(null, now)).toBeNull();
+    });
   });
 });

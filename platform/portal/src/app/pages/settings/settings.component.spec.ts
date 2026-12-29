@@ -90,4 +90,49 @@ describe('SettingsComponent recovery backups', () => {
     expect(sizes[1]).toBe('9 s');
     expect(sizes.join(' ')).not.toContain('0 B');
   });
+
+  async function renderOverview(items: any[], overview: any) {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    const c = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    c.isDevOps = true;
+    c.activeTab = 'security';
+    c.backupStatus = items;
+    c.backupOverview = overview;
+    c.backupError = '';
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+  const text = (el: Element | null) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+
+  it('lists recent backups and flags a nightly job that stopped', async () => {
+    const old = new Date(Date.now() - 5 * 86_400_000 - 3_600_000).toISOString();
+    const el = await renderOverview(
+      [{ operation: 'backup', status: { success: true, finishedAt: old, durationSeconds: 5, bytes: 10 } }, { operation: 'restore-test', status: null }],
+      { storage: { localOnly: false, target: null }, postgres: null, lastFullBackupAt: old, nightlyScheduled: true,
+        history: [{ id: 'b2', success: false, finishedAt: old, durationSeconds: 3, bytes: 0 }, { id: 'b1', success: true, finishedAt: old, durationSeconds: 5, bytes: 2_000_000 }] });
+    expect(text(el.querySelector('[data-testid="backup-stale"]'))).toContain('No backup in the last 5 days.');
+    const rows = el.querySelectorAll('[data-testid="backup-history"] li');
+    expect(rows.length).toBe(2);
+    expect(text(rows[0])).toContain('Failed');
+    expect(text(rows[1])).toContain('2.0 MB in 5 s');
+    expect(text(el.querySelector('[data-testid="restore-test-hint"]'))).toContain('sudo platformctl backup restore-test < identity.txt');
+  });
+
+  it('does not flag a fresh backup, a recent restore test, or an older status without history', async () => {
+    const now = new Date().toISOString();
+    const el = await renderOverview(
+      [{ operation: 'backup', status: { success: true, finishedAt: now, durationSeconds: 5, bytes: 10 } }, { operation: 'restore-test', status: { success: true, finishedAt: now, durationSeconds: 5, bytes: 0 } }],
+      { storage: { localOnly: false, target: null }, postgres: null, lastFullBackupAt: now, nightlyScheduled: true });
+    expect(el.querySelector('[data-testid="backup-stale"]')).toBeNull();
+    expect(el.querySelector('[data-testid="restore-test-hint"]')).toBeNull();
+    expect(el.querySelector('[data-testid="backup-history"]')).toBeNull();
+  });
+
+  it('no longer claims a nightly restore test in the empty state', async () => {
+    const el = await renderOverview([], null);
+    expect(text(el)).not.toContain('tests a restore');
+    expect(text(el)).toContain('A restore test runs only when you start one.');
+  });
 });

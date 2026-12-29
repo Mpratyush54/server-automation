@@ -1,3 +1,4 @@
+import { coverageView, CoverageView } from './backup-coverage';
 import { BuildsPanelComponent } from './builds-panel.component';
 import { RunCommandComponent } from './run-command.component';
 import { DatabaseInsightsPanelComponent } from './database-insights-panel.component';
@@ -101,6 +102,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   // Backups
   dbBackups: any[] = [];
+  /** Cairn's nightly backup and point-in-time recovery for this project's databases. */
+  coverage: CoverageView | null = null;
+  coverageError = '';
   backupDbName = '';
   backupInProgress = false;
 
@@ -772,11 +776,25 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   async loadBackups() {
     if (!this.project) return;
-    try {
-      this.dbBackups = await firstValueFrom(this.api.getDbBackups(this.project.id, ''));
-    } catch {
-      this.dbBackups = [];
-    }
+    const id = this.project.id;
+    await Promise.all([
+      (async () => {
+        try {
+          this.dbBackups = await firstValueFrom(this.api.getDbBackups(id, ''));
+        } catch {
+          this.dbBackups = [];
+        }
+      })(),
+      (async () => {
+        try {
+          this.coverage = coverageView(await firstValueFrom(this.api.getProjectBackupCoverage(id)));
+          this.coverageError = '';
+        } catch {
+          this.coverage = null;
+          this.coverageError = 'Nightly backup status is unavailable right now.';
+        }
+      })(),
+    ]);
   }
 
   async triggerBackup() {

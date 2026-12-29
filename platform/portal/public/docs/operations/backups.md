@@ -216,19 +216,21 @@ Run this drill on a test server every few months, so a real restore is routine. 
 To back up a single project's PostgreSQL database from the portal (DevOps role):
 
 1. Open the project and go to **Data**.
-2. Under **Database backups**, type the database name, for example `plat_<project>_production`. It is the `POSTGRES_DB` value in the project's **Configuration**.
-3. Select **Back up now**. Select **Refresh** after a minute to see the status.
-4. To restore, select **Restore** on a completed backup. This overwrites the current database contents.
+2. Under **Backups**, the top of the card says whether the project's databases are in the nightly backup, when the last one ran and whether it passed, and the window you can restore PostgreSQL to. Every project member can see this. Restoring from the nightly backup is done by an admin on the server with `sudo platformctl backup restore`.
+3. Under **Manual backups**, type the database name, for example `plat_<project>_production`. It is the `POSTGRES_DB` value in the project's **Configuration**.
+4. Select **Back up now**. Select **Refresh** after a minute to see the status.
+5. To restore, select **Restore** on a completed backup. This overwrites the current database contents.
 
 The backup goes to the default storage provider. See [File storage providers](storage-providers.md). The portal backs up the **production** environment's database.
 
 ## Check that backups keep working
 
-- **Settings** in the portal shows where backups go, whether the database change log is being saved and when it last was, the last database snapshot, the window you can restore to, the last full archive and the latest restore test.
-- The dashboard lists **Backups are stored only on this server** under things that need attention when there is no off-site target.
+- **Settings** in the portal shows where backups go, whether the database change log is being saved and when it last was, the last database snapshot, the window you can restore to, the last full archive, the last 30 backup runs and the latest restore test.
+- The dashboard lists **Backups are stored only on this server** under things that need attention when there is no off-site target, and **No backup in the last N days** when nightly backups are on but none has passed for 36 hours.
+- Restore tests do not run by themselves: Cairn cannot run one without your private key, and it does not keep that key on the server. Run one at least once a month with **Run restore test** in **Settings > Backups**, or with `cat identity.txt | ssh you@server 'sudo -n platformctl backup restore-test'`. Settings reminds you when the last one is older than 30 days. The weekly restore drill below can run it for you.
 - `sudo platformctl status` shows the same, and a warning while backups stay on the server.
 - Admin and DevOps users get a portal notification for every failed archive and every restore-test result.
-- If monitoring is installed, alerts fire when saving the database change log fails or stalls, when the last database snapshot is older than 36 hours, when there has been no successful archive for 26 hours, when backups stay on the server, and when a restore test fails or is older than 8 days.
+- If monitoring is installed, alerts fire when saving the database change log fails or stalls, when the last database snapshot is older than 36 hours, when there has been no successful archive for 26 hours, when backups stay on the server, and when a restore test fails or the last passing one is older than 8 days. The 8-day alert expects the weekly restore drill below; without it, it fires 8 days after each restore test you run by hand.
 
 ## How it works
 
@@ -362,7 +364,7 @@ The weekly GitHub workflow `backup-restore-drill.yml` runs this test over SSH. S
 Every backup and restore test reports its result three ways:
 
 - **Prometheus metrics** `platform_backup_success`, `platform_backup_last_success_timestamp_seconds`, `platform_backup_size_bytes`, `platform_backup_duration_seconds` and `platform_backup_completed_timestamp_seconds`, labelled `operation="backup|restore-test"`. They are written to `/var/lib/platform/metrics/*.prom` on the host and collected by node-exporter's textfile collector. On servers installed before this existed, run `sudo platformctl repair` to enable the collector.
-- **ConfigMaps** `platform/platform-backup-backup` and `platform/platform-backup-restore-test` with the latest result, last success, size and duration, and `platform/platform-backup-target` with where backups go. The portal's **Settings** reads these, plus the CloudNativePG Cluster and ObjectStore status and `pg_stat_archiver` for the change log and recovery window. No keys or dump details are exposed.
+- **ConfigMaps** `platform/platform-backup-backup` and `platform/platform-backup-restore-test` with the latest result, last success, size and duration (`status.json`) and the last 30 runs (`history.json`), and `platform/platform-backup-target` with where backups go. The portal's **Settings** reads these, plus the CloudNativePG Cluster and ObjectStore status and `pg_stat_archiver` for the change log and recovery window. No keys or dump details are exposed.
 - **Portal notifications** to admin and DevOps users, written through the running API's database connection.
 
 The alert rules are `PlatformBackupStatusMissing`, `PlatformBackupFailed`, `PlatformBackupStale` (26 hours), `PlatformRestoreTestFailed`, `PlatformRestoreTestStale` (8 days), `PlatformBackupCronJobFailed` (failed `platform-backup-*` Jobs, which catches crashes before a status is written), `PlatformBackupLocalOnly` (backups stay on the server for an hour), `PlatformPostgresWALArchivingFailing`, `PlatformPostgresWALArchiveStale` (no WAL archived for 2 hours) and `PlatformPostgresBaseBackupStale` (36 hours). They are applied by `backup schedule` and by the `postgresql-backup` step. Installs without monitoring rely on portal notifications. If writing the status fails, that is logged and the backup itself still counts.
@@ -386,7 +388,7 @@ Operator sign-in (DevOps role) is required.
 
 | Request | Returns |
 |---|---|
-| `GET /api/settings/backups` | Latest backup and restore-test status (`items`), where backups go (`storage`: mode, `localOnly`, target endpoint host, bucket, prefix and region, never keys), PostgreSQL recovery (`postgres`: archiving state, last archived WAL, last base backup, recovery window) and `lastFullBackupAt` |
+| `GET /api/settings/backups` | Latest backup and restore-test status (`items`), where backups go (`storage`: mode, `localOnly`, target endpoint host, bucket, prefix and region, never keys), PostgreSQL recovery (`postgres`: archiving state, last archived WAL, last base backup, recovery window), `lastFullBackupAt`, `nightlyScheduled` (null on servers that published no backup settings) and `history` (the last 30 backup runs, newest first) |
 | `GET /api/settings/backups/metrics` | The same data in Prometheus text format |
 | `GET /api/settings/backups/setup` | Backup settings (public key, retention, nightly time), where backups go, the running task and history, `hostOperations` (`enabled`, `enableCommand`) and the server command for each step (`serverCommands`) |
 | `GET /api/settings/backups/operations/<name>` | One task's status and log |
@@ -395,6 +397,12 @@ Operator sign-in (DevOps role) is required.
 | `PUT /api/settings/backups/schedule` with `{ "enabled": true, "time": "02:15", "retention": {...} }` | Sets or turns off the nightly backup (admin, step-up) |
 | `POST /api/settings/backups/run` | Backs up now (admin, step-up) |
 | `POST /api/settings/backups/restore-test` with `{ "identity": "AGE-SECRET-KEY-...", "backupId": "optional" }` | Runs a restore test (admin, step-up) |
+
+Project members (Viewer role or higher in the project) can read one more request:
+
+| Request | Returns |
+|---|---|
+| `GET /api/projects/<projectId>/backups/coverage` | `nightlyScheduled`, `lastRunAt`, `lastRunSucceeded`, `lastSuccessAt`, `offsite` (true or false only) and `pointInTime` (`from`, `to`, only while the database change log is being saved). No bucket, endpoint, keys, sizes or archive ids |
 
 While portal actions on the server are off, every change above answers `403` with `code: "host_operations_disabled"`, `enableCommand` and the `serverCommand` for that step, before asking for step-up.
 

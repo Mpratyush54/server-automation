@@ -14,7 +14,7 @@ import {
 } from '../middleware/auth';
 import { UserRole } from '../entities/User';
 import { loadKubeConfig } from '../lib/kube-config';
-import { parseBackupStorage } from '../lib/backup-status';
+import { parseBackupStorage, parseBackupSettings, BackupSettings } from '../lib/backup-status';
 import { generateAgeKeyPair } from '../lib/age-identity';
 import {
   HOST_OPS_ENABLE_COMMAND, HostOpBusyError, HostOpDisabledError, HostOpInvalidError, HostOpKind, HostOpRequest,
@@ -33,33 +33,9 @@ const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const BACKUP_ID_RE = /^[0-9A-Za-z.-]{1,64}$/;
 const IDENTITY_RE = /^AGE-SECRET-KEY-1[0-9A-Z]{58}$/;
 
-export interface BackupSettings {
-  recipient: string;
-  retention: { daily: number; weekly: number; monthly: number };
-  components: string[];
-  target: string;
-  scheduleAt: string;
-}
-
-/** Parse platform/platform-backup-settings (written by platformctl; no secrets). */
-export function parseBackupSettings(raw: string | undefined | null): BackupSettings | null {
-  if (!raw) return null;
-  try {
-    const s = JSON.parse(raw);
-    const n = (v: any) => (Number.isInteger(v) && v >= 0 && v < 10000 ? v : 0);
-    const recipient = typeof s.recipient === 'string' && /^age1[0-9a-z]{50,70}$/.test(s.recipient) ? s.recipient : '';
-    if (!recipient) return null;
-    return {
-      recipient,
-      retention: { daily: n(s.retention?.daily), weekly: n(s.retention?.weekly), monthly: n(s.retention?.monthly) },
-      components: Array.isArray(s.components) ? s.components.filter((c: any) => typeof c === 'string' && /^[a-z0-9]{1,20}$/.test(c)) : [],
-      target: typeof s.target === 'string' && /^(external|s3|file:\/\/[A-Za-z0-9._/-]{1,200})$/.test(s.target) ? s.target : '',
-      scheduleAt: typeof s.scheduleAt === 'string' && TIME_RE.test(s.scheduleAt) ? s.scheduleAt : '',
-    };
-  } catch {
-    return null;
-  }
-}
+// Parsed by lib/backup-status.ts, which the project backup coverage also reads.
+export { parseBackupSettings };
+export type { BackupSettings };
 
 export type ConfigMapReader = (name: string) => Promise<Record<string, string> | null>;
 

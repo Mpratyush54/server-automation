@@ -494,16 +494,63 @@
         </section>
       </div>
 
-      @if (role === 'devops') {
-        <section class="card card-flush" aria-labelledby="backups-title">
-          <div class="card-header">
-            <h2 id="backups-title">Backups</h2>
+      <section class="card card-flush" aria-labelledby="backups-title">
+        <div class="card-header">
+          <h2 id="backups-title">Backups</h2>
+          <button type="button" class="btn btn-sm btn-ghost" (click)="loadBackups()">Refresh</button>
+        </div>
+        <div class="backup-coverage" data-testid="backup-coverage">
+          @if (coverage; as cov) {
+            @if (cov.off) {
+              <p>Nightly backups are not set up. An admin can turn them on with <code>sudo platformctl backup schedule</code>.</p>
+            } @else {
+              @if (cov.included) {
+                <p>This project's databases are included in Cairn's nightly backup.</p>
+              }
+              @if (cov.lastRunAt) {
+                <p>
+                  Last backup: {{ cov.lastRunAt | date:'medium' }}
+                  (<span [class.text-ok]="!cov.lastRunFailed" [class.text-down]="cov.lastRunFailed">{{ cov.lastRunFailed ? 'failed' : 'passed' }}</span>).
+                </p>
+              } @else {
+                <p>No nightly backup has run yet.</p>
+              }
+              @if (cov.lastRunFailed) {
+                <p class="text-down" role="alert">
+                  The last backup failed.
+                  @if (cov.lastSuccessAt) { The last good one is from {{ cov.lastSuccessAt | date:'medium' }}. } @else { No backup has passed yet. }
+                  Ask an admin to check the backup job.
+                </p>
+              }
+              @if (cov.stale) {
+                <p class="text-down" role="alert">{{ cov.stale }} Ask an admin to check the nightly backup job.</p>
+              }
+              @if (cov.localOnly) {
+                <p class="text-warn">Backups are stored only on this server. If the server is lost, the backups are lost too.</p>
+              }
+            }
+            @if (cov.pointInTime; as pitr) {
+              <p>
+                You can restore the database to any moment from {{ pitr.from | date:'medium' }}
+                to {{ pitr.to ? (pitr.to | date:'medium') : 'now' }}.
+              </p>
+            }
+            <p class="muted">
+              An admin restores from these backups on the server with <code>sudo platformctl backup restore</code>.
+              <a href="/docs/operations/backups">How backups work</a>
+            </p>
+          } @else if (coverageError) {
+            <p class="muted">{{ coverageError }}</p>
+          }
+        </div>
+        @if (role === 'devops') {
+          <div class="card-header backup-manual-header">
+            <h3 id="manual-backups-title">Manual backups</h3>
             <div class="actions">
               <input class="backup-input" [(ngModel)]="backupDbName" placeholder="Database name" aria-label="Database name to back up">
               <button type="button" class="btn btn-sm" (click)="triggerBackup()" [disabled]="backupInProgress">
                 {{ backupInProgress ? 'Backing up…' : 'Back up now' }}
               </button>
-              <button type="button" class="btn btn-sm btn-ghost" (click)="loadBackups()">Refresh</button>
             </div>
           </div>
           <div class="table-scroll">
@@ -533,13 +580,13 @@
                   </tr>
                 }
                 @if (dbBackups.length === 0) {
-                  <tr class="empty-row"><td colspan="8">No backups yet. A backup lets you undo a bad change to a database: type its name above and choose Back up now. <a href="https://cairnpaas.dev/docs/operations/backups" target="_blank" rel="noopener">Learn more</a></td></tr>
+                  <tr class="empty-row"><td colspan="8">No manual backups yet. Take one before a risky change: type the database name above and choose Back up now.</td></tr>
                 }
               </tbody>
             </table>
           </div>
-        </section>
-      }
+        }
+      </section>
     </div>
 
     <div id="storage" class="stack">
