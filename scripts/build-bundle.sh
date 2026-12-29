@@ -307,7 +307,7 @@ if [[ -n "${IMAGES_PREBUILT_DIR:-}" ]]; then
   [[ -s "$IMAGES_PREBUILT_DIR/images.list" ]] || die "$IMAGES_PREBUILT_DIR has no images.list"
   mapfile -t IMAGES < "$IMAGES_PREBUILT_DIR/images.list"
   shopt -s nullglob
-  prebuilt=("$IMAGES_PREBUILT_DIR"/platform-images-"$ARCH"*.tar.zst)
+  prebuilt=("$IMAGES_PREBUILT_DIR/platform-images-$ARCH"*.tar.zst)
   shopt -u nullglob
   [[ ${#prebuilt[@]} -gt 0 ]] || die "$IMAGES_PREBUILT_DIR has no platform-images-$ARCH tarball"
   for f in "${prebuilt[@]}"; do
@@ -365,7 +365,7 @@ else
   if [[ -n "${IMAGES_EXPORT_DIR:-}" ]]; then
     mkdir -p "$IMAGES_EXPORT_DIR"
     rm -f "$IMAGES_EXPORT_DIR"/platform-images-*.tar.zst
-    for f in "$STAGE/images"/platform-images-"$ARCH"*.tar.zst; do
+    for f in "$STAGE/images/platform-images-$ARCH"*.tar.zst; do
       ln -f "$f" "$IMAGES_EXPORT_DIR/" 2>/dev/null || cp "$f" "$IMAGES_EXPORT_DIR/"
     done
     printf '%s\n' "${IMAGES[@]}" > "$IMAGES_EXPORT_DIR/images.list"
