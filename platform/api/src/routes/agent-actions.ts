@@ -339,10 +339,13 @@ router.get(
       let commands = 0;
       let actions = 0;
       for (const r of rows) {
-        if (r.approvalExpiresAt && new Date(r.approvalExpiresAt).getTime() <= now) continue;
         if (r.kind === 'action') {
+          // Typed actions expire (agentActionTtlMs) and leave the list then.
+          if (isExpired(r, now)) continue;
           if (r.projectId && (await requireProjectAccess(authReq, r.projectId)).ok) actions += 1;
         } else {
+          // A pending command's approvalExpiresAt is not a deadline: it stays in the list and can
+          // still be approved (approval sets a new expiry for running it). Count it like the list.
           commands += 1;
         }
       }

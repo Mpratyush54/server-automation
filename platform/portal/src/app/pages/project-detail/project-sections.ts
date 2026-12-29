@@ -120,6 +120,8 @@ export function deploymentStatus(status: string | null | undefined): StatusView 
       return { label: 'Terminated', tone: 'neutral' };
     case 'expired':
       return { label: 'Expired', tone: 'neutral' };
+    case 'superseded':
+      return { label: 'Superseded', tone: 'neutral' };
     default:
       return { label: s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : 'Unknown', tone: 'neutral' };
   }
@@ -140,6 +142,20 @@ export function deploymentNeverRan(dep: any): boolean {
 export function isLive(dep: any): boolean {
   const s = String(dep?.status ?? '').toLowerCase();
   return s === 'deployed' || s === 'active';
+}
+
+/**
+ * True for the environment's current release: its newest Deployed row (rows without a deploy
+ * time count as oldest). Restart and Rollback act on this one only.
+ */
+export function isCurrentDeployment(dep: any, all: any[]): boolean {
+  if (!isLive(dep) || !dep?.environmentId) return false;
+  const stamp = (d: any) => (d?.deployedAt ? new Date(d.deployedAt).getTime() || 0 : -1);
+  const created = (d: any) => new Date(d?.createdAt || 0).getTime() || 0;
+  const current = (all || [])
+    .filter((d) => d?.environmentId === dep.environmentId && isLive(d))
+    .sort((a, b) => stamp(b) - stamp(a) || created(b) - created(a))[0];
+  return current?.id === dep.id;
 }
 
 function depTime(dep: any): number {

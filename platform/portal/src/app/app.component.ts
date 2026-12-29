@@ -44,7 +44,6 @@ export class AppComponent implements OnDestroy {
     'dashboard': 'Dashboard',
     'projects': 'Projects',
     'project-detail': 'Project Detail',
-    'deployments': 'Deployments',
     'services': 'Services',
     'metrics': 'Metrics',
     'alerts': 'Alerts',

@@ -13,7 +13,7 @@ export function projectGrowth(projects: { createdAt?: string }[], now = Date.now
  * terminated or expired. Failed/in-flight records and invalid dates are excluded.
  */
 export function averageDeployTime(deployments: { status: string; createdAt?: string; deployedAt?: string | null }[]): string {
-  const completed = new Set(['deployed', 'rolled_back', 'terminated', 'expired', 'active', 'success']);
+  const completed = new Set(['deployed', 'superseded', 'rolled_back', 'terminated', 'expired', 'active', 'success']);
   const durations = deployments.filter(d => completed.has(d.status)).map(d => {
     if (!d.createdAt || !d.deployedAt) return NaN;
     return Date.parse(d.deployedAt) - Date.parse(d.createdAt);

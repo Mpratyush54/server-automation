@@ -20,6 +20,8 @@ export const API_ERROR_CODES = [
   'already_enabled',
   'no_pending_enrollment',
   'not_enrolled',
+  'current_password_incorrect',
+  'account_inactive',
   // Approvals
   'four_eyes_required',
   'approver_role',
@@ -30,9 +32,15 @@ export const API_ERROR_CODES = [
   'project_already_deleted',
   'repository_in_use',
   'confirm_name_mismatch',
+  'last_owner',
   // Deploys and hosts
   'invalid_deploy_folder',
   'host_conflict',
+  'rollback_target_unpinned',
+  // Git webhooks
+  'gitlab_hook_not_configured',
+  'gitlab_hook_failed',
+  'gitlab_repository_unsupported',
   // Domains and DNS
   'invalid_domain',
   'invalid_custom_domain',

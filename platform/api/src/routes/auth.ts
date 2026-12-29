@@ -148,7 +148,7 @@ router.post('/auth/login', async (req: Request, res: Response) => {
     }
 
     if (user.isActive === false) {
-      return res.status(403).json({ error: 'Account is inactive. Contact an administrator.' });
+      return res.status(403).json({ error: 'Account is inactive. Contact an administrator.', code: 'account_inactive' });
     }
 
     const outcome = await completeFirstFactor(user, [AMR_PASSWORD], req.ip);
@@ -200,7 +200,8 @@ router.post('/auth/set-password', expressAuthenticate, async (req: Request, res:
         return res.status(400).json({ error: 'Current password is required to set a new one.' });
       }
       const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-      if (!valid) return res.status(401).json({ error: 'Current password is incorrect.' });
+      // 400, not 401: a wrong current password must not look like an ended session to the portal.
+      if (!valid) return res.status(400).json({ error: 'Current password is incorrect.', code: 'current_password_incorrect' });
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 10);

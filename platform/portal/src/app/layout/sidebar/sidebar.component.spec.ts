@@ -110,4 +110,24 @@ describe('SidebarComponent', () => {
     const monitor = groups.find((g) => g.label === 'Monitor')!;
     expect(monitor.items.map((i) => [i.label, i.route])).toEqual([['Monitoring', '/observability'], ['Alerts', '/alerting']]);
   });
+
+  function labels(c: SidebarComponent): string[] {
+    return c.buildGroups().flatMap((g) => g.items.map((i) => i.label));
+  }
+
+  it('shows Users to tech leads (the page is read-only for them)', () => {
+    authService.isDevOps.and.returnValue(false);
+    authService.isTechLeadOrDevOps.and.returnValue(true);
+    const fixture = TestBed.createComponent(SidebarComponent);
+    fixture.detectChanges();
+    expect(labels(fixture.componentInstance)).toContain('Users');
+  });
+
+  it('hides Users from developers', () => {
+    authService.isDevOps.and.returnValue(false);
+    authService.isTechLeadOrDevOps.and.returnValue(false);
+    const fixture = TestBed.createComponent(SidebarComponent);
+    fixture.detectChanges();
+    expect(labels(fixture.componentInstance)).not.toContain('Users');
+  });
 });

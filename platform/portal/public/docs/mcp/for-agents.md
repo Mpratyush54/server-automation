@@ -13,7 +13,7 @@ Treat every rule here as a hard limit, not a suggestion.
 ## Who you are
 
 1. If `PLATFORM_AGENT_TOKEN` is set, you are an **agent** acting for the person who created the token. You may use the read tools, check and run allowlisted commands, and ask for changes, within your token's scopes.
-2. `platform_login` creates a **person's** session in the same MCP process. Use it only when a person gave you their credentials for this purpose. It fails for accounts with two-factor sign-in.
+2. `platform_login` creates a **person's** session in the same MCP process. Use it only when a person gave you their credentials for this purpose. If their account has two-factor sign-in, also pass `code`: the 6-digit code from their authenticator app, or a recovery code. Ask the person for a fresh code each time. Never store it.
 3. You **must not** approve or reject requests with an agent token. The API refuses it (`403`).
 4. You **must not** invent, guess or reuse tokens or passwords from chat logs, files or earlier sessions.
 

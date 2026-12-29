@@ -172,3 +172,46 @@ describe('SettingsComponent remove saved secrets', () => {
     expect(api.saveIntegrations).not.toHaveBeenCalled();
   });
 });
+
+describe('SettingsComponent for tech leads (integrations are DevOps only)', () => {
+  let api: jasmine.SpyObj<ApiService>;
+
+  beforeEach(async () => {
+    localStorage.setItem('plat_user_profile', JSON.stringify({ id: 'u1', role: 'tech_lead' }));
+    api = jasmine.createSpyObj<ApiService>('ApiService', ['getIntegrations', 'getClusterCapacity']);
+    api.getClusterCapacity.and.returnValue(of({}) as any);
+    await TestBed.configureTestingModule({
+      imports: [SettingsComponent],
+      providers: [
+        provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        { provide: ApiService, useValue: api },
+        { provide: StepUpService, useValue: { run: (fn: () => Promise<unknown>) => fn() } },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => localStorage.removeItem('plat_user_profile'));
+
+  it('opens a tab they can use and does not load the integrations', async () => {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.activeTab).toBe('capacity');
+    expect(api.getIntegrations).not.toHaveBeenCalled();
+  });
+
+  it('hides the token editors on Git linking and says who can change them', async () => {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.activeTab = 'integrations';
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('#st-gh-token')).toBeNull();
+    expect(el.querySelector('#st-gl-token')).toBeNull();
+    expect(el.querySelector('#st-cu-token')).toBeNull();
+    expect(el.querySelector('#st-cu-list')?.hasAttribute('readonly')).toBeTrue();
+    expect(el.querySelector('[data-testid="integrations-readonly"]')?.textContent).toContain('Ask a DevOps user to change these.');
+    expect(el.textContent).not.toContain('Save');
+  });
+});

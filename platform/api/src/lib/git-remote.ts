@@ -2,6 +2,7 @@ import { githubAuthorizationFor } from './github-app';
 import { gitlabApiToken } from './gitlab-app';
 import { redisKey, stateBackend, withRedis } from './redis';
 import { configuredGitlabUrl, integrationValue } from './integration-settings';
+import { UserFacingError } from './user-error';
 
 /**
  * GitHub API headers for `owner/repo`: a GitHub App installation token when the App is
@@ -209,13 +210,30 @@ export async function fetchRepoBranches(repositoryUrl: string): Promise<RepoBran
   return result;
 }
 
+/**
+ * A Git provider request that failed. The message keeps the provider's answer for logs;
+ * `userMessage` is the short text people see.
+ */
+export class GitProviderError extends Error {
+  readonly userMessage: string;
+  readonly status: number;
+  constructor(message: string, provider: 'GitHub' | 'GitLab', providerStatus: number, branch: string) {
+    super(message);
+    const notFound = providerStatus === 404 || providerStatus === 422;
+    this.status = notFound ? 400 : 502;
+    this.userMessage = notFound
+      ? `${provider} has no branch "${branch}" in this repository, or Cairn cannot read the repository.`
+      : `${provider} did not answer the request for branch "${branch}" (HTTP ${providerStatus}). Try again, and check that Cairn can read the repository.`;
+  }
+}
+
 export async function fetchBranchCommits(
   repositoryUrl: string,
   branch: string,
   limit = 20
 ): Promise<{ sha: string; message: string; author: string; date: string }[]> {
   const parsed = parseGitRemote(repositoryUrl);
-  if (!parsed) throw new Error('Unsupported repository URL');
+  if (!parsed) throw new UserFacingError('Unsupported repository URL. Use a GitHub or GitLab address.');
 
   if (parsed.provider === 'github') {
     const headers = await githubHeaders(parsed.owner, parsed.repo);
@@ -225,7 +243,7 @@ export async function fetchBranchCommits(
     );
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`GitHub commits failed (${res.status}): ${body.slice(0, 200)}`);
+      throw new GitProviderError(`GitHub commits failed (${res.status}): ${body.slice(0, 200)}`, 'GitHub', res.status, branch);
     }
     const rows: any[] = await res.json();
     return rows.map((c) => ({
@@ -244,7 +262,7 @@ export async function fetchBranchCommits(
   );
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`GitLab commits failed (${res.status}): ${body.slice(0, 200)}`);
+    throw new GitProviderError(`GitLab commits failed (${res.status}): ${body.slice(0, 200)}`, 'GitLab', res.status, branch);
   }
   const rows: any[] = await res.json();
   return rows.map((c) => ({

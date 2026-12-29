@@ -32,8 +32,17 @@ const LogSchema = new Schema<ILog>({
   sessionId: { type: String, index: true },
 }, { collection: 'logs' });
 
-LogSchema.index({ timestamp: -1 }, { expireAfterSeconds: 2592000 });
+/**
+ * Backstop TTL at the longest retention a project can choose (365 days). The
+ * log-retention leader job deletes each project's logs past its own `logs`
+ * retention (default 30 days); lib/log-retention also moves the TTL of databases
+ * created by older releases (30 days) with collMod.
+ */
+export const LOG_TTL_SECONDS = 365 * 86_400;
+LogSchema.index({ timestamp: -1 }, { expireAfterSeconds: LOG_TTL_SECONDS });
 LogSchema.index({ projectId: 1, environment: 1, timestamp: -1 });
+/** Per-project retention deletes (projectId + timestamp range). */
+LogSchema.index({ projectId: 1, timestamp: 1 });
 LogSchema.index({ projectId: 1, serviceName: 1, timestamp: -1 });
 LogSchema.index({ projectId: 1, userId: 1 });
 LogSchema.index({ projectId: 1, sessionId: 1 });

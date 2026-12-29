@@ -25,5 +25,7 @@ export class ErrorIssue {
   @Column({ type: 'jsonb', name: 'release_counts', default: () => "'{}'" }) releaseCounts: Record<string, number>;
   @Column({ type: 'text', name: 'latest_release' }) latestRelease: string;
   @Column({ type: 'text', nullable: true, name: 'resolved_release' }) resolvedRelease: string | null;
+  /** When the issue was last marked resolved; later events in that release (or none) reopen it. */
+  @Column({ type: 'timestamptz', nullable: true, name: 'resolved_at' }) resolvedAt: Date | null;
   @Column({ type: 'boolean', default: false }) regression: boolean;
 }

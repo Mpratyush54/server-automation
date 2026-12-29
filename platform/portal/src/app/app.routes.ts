@@ -90,8 +90,11 @@ export const routes: Routes = [
   { path: 'observability', loadComponent: () => import('./pages/observability/obs-fleet.component').then(m => m.ObsFleetComponent), canActivate: [authGuard] }, // #48
   { path: 'errors', pathMatch: 'full', redirectTo: '/observability' },
   { path: 'status/:slug', loadComponent: () => import('./pages/status-page/public-status.component').then(m => m.PublicStatusComponent) }, // #46 public, no auth
-  { path: 'deployments', loadComponent: () => import('./pages/deployments/deployments.component').then(m => m.DeploymentsComponent), canActivate: [authGuard] },
-  { path: 'services', loadComponent: () => import('./pages/services/services.component').then(m => m.ServicesComponent), canActivate: [authGuard] },
+  // The old cross-project /deployments page could not deploy (no environment field); each
+  // project's page has its deployments, so old links go to the project list.
+  { path: 'deployments', pathMatch: 'full', redirectTo: '/projects' },
+  // The old /services page was always empty (services register through the SDK); apps live under Projects.
+  { path: 'services', pathMatch: 'full', redirectTo: '/projects' },
   // The old /metrics page never showed data; per-project resources live on the Monitoring tab.
   { path: 'metrics', pathMatch: 'full', redirectTo: '/observability' },
   { path: 'alerts', loadComponent: () => import('./pages/alerts/alerts.component').then(m => m.AlertsComponent), canActivate: [authGuard] },

@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.0.10 (2026-12-29)
+
+v2.0.10 includes everything listed under v2.0.9 below. v2.0.9 was not promoted to Latest, so upgrade straight to v2.0.10.
+
+### Fixed
+- **Pushes and previews.** Creating or linking a project with a GitLab repository now registers its push webhook, and the project's **Configuration** page has **Check webhook** and **Register webhook** with the current status. When two pushes land close together, the newer commit is the one that deploys. Closing a pull or merge request, merged or not, removes its preview, a merged merge request preview reads as ended, a push with no new commits no longer adds a duplicate preview, and preview addresses start with `https://`.
+- **Rollback and Restart.** A second rollback goes further back instead of returning to the release you just left. Restart restarts the release running now and no longer changes a deployment's status. Both buttons show only on the environment's current release, and older successful releases read *Superseded*. Rollbacks go to the exact commit that was deployed; a release with no recorded commit can't be rolled back to, and the message says so.
+- **Build and run errors.** Build failures say what went wrong (invalid branch, builds turned off, no registry, or the Git provider's answer). **Run command** says why a run did not start, and the failed run stays in the history. The CI/CD templates page shows the Helm and manifest files again.
+- **Signing in.** A wrong current password on **Profile** shows a message under the field instead of signing you out. A deactivated account is signed out with a plain message. After your session ends, or when you open a link while signed out, signing in takes you back to that page, including through GitHub or GitLab sign-in and the two-factor step. The confirm-it's-you dialog tells people without two-factor sign-in how to set it up instead of asking for a code. The MCP `platform_login` tool works with two-factor sign-in.
+- **Buttons match permissions.** The portal shows only what your role can do: project member controls, SDK tokens, Git and ClickUp settings, and the Users page (DevOps users can no longer pick the Admin role or edit admins; tech leads can view the page). A project can no longer lose its last owner. The pending approvals badge counts every request you can still approve.
+- **Project page follows links.** Search, the notification bell and links to another project, tab, error issue or uptime check now open what they point to, without a reload, and nothing from the previous project stays on screen. On-call notifications open the matching incident.
+- **Resolved errors come back.** An error that happens again after you resolve it reopens the issue and alerts you, even in the same release. Ignoring an issue closes its alert.
+- **Log retention.** The per-project log retention setting now also deletes old logs from Cairn's own log store, not only from Loki.
+- **Monitoring filters.** Deploy markers and web vitals follow the environment filter.
+- **`platformctl status`** no longer fails on optional parts you did not install (such as Argo CD), and reports a server that is not ready. **`platformctl seed`** fails clearly when the API is down or the admin sign-in does not work, and the install summary then says how to check and reset the password. Patch upgrades run when only automatic upgrades are on, and the summary lists only what was installed.
+- **Upgrades.** `platformctl upgrade` no longer refuses when it starts while the 15-minute auto-update job is starting; it waits for that job instead. A service pod that is not ready still stops the upgrade.
+- **Setup pages.** The bootstrap page shows Argo CD as configured only when it runs, and lists the real minimum memory and disk with the recommended sizes. The public status page shows each component's last check, uptime over 24 hours and 7 days, and average response time.
+
+### Changed
+- The old **/deployments** and **/services** pages are removed and open **Projects**. Each project's page has its deployments, and apps live under Projects.
+- `platformctl --config` is removed. It was accepted but never used.
+- Docs: the `platformctl` reference lists every command and global flag, and outdated install, bootstrap and status page notes are corrected.
+
 ## v2.0.9 (2026-12-29)
 
 ### Added

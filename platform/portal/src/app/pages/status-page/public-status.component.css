@@ -28,13 +28,19 @@
   margin: 6px 0 0;
   padding: 6px 12px;
   border-radius: 6px;
-  border: 1px solid rgb(var(--ok) / 0.3);
-  background: rgb(var(--ok) / 0.1);
-  color: rgb(var(--ok));
+  border: 1px solid transparent;
   font-weight: 600;
   font-size: 0.9375rem;
 }
 .overall::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+/* All operational: the accent colour tints the banner; the text keeps the theme colour
+   (brand colours are never used for text). */
+.overall[data-status="operational"] {
+  border-color: color-mix(in srgb, var(--sp-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--sp-accent) 12%, transparent);
+  color: rgb(var(--fg));
+}
+.overall[data-status="operational"]::before { background: var(--sp-accent); }
 .overall[data-status="degraded"],
 .overall[data-status="partial_outage"] { background: rgb(var(--warn) / 0.1); border-color: rgb(var(--warn) / 0.3); color: rgb(var(--warn)); }
 .overall[data-status="major_outage"] { background: rgb(var(--down) / 0.1); border-color: rgb(var(--down) / 0.3); color: rgb(var(--down)); }
@@ -57,6 +63,10 @@
 .dot[data-status="operational"] { background: var(--sp-accent); }
 .dot[data-status="degraded"] { background: rgb(var(--warn)); }
 .dot[data-status="outage"] { background: rgb(var(--down)); }
+.comp-stats { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 10px; font-size: 0.8125rem; }
+.comp-stats div { display: flex; gap: 6px; }
+.comp-stats dt { color: rgb(var(--fg-3)); }
+.comp-stats dd { margin: 0; color: rgb(var(--fg-2)); font-variant-numeric: tabular-nums; }
 .uptime { margin-left: auto; font-size: 0.8125rem; color: rgb(var(--fg-2)); font-variant-numeric: tabular-nums; }
 .bars { display: flex; gap: 2px; height: 28px; align-items: stretch; }
 .bar { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: rgb(var(--raised)); }

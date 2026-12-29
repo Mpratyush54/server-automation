@@ -6,8 +6,8 @@ import { ReleasesPanelComponent } from './releases-panel.component';
 import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
-import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { Subscription, firstValueFrom, skip } from 'rxjs';
+import { ActivatedRoute, ParamMap, Router, RouterModule } from '@angular/router';
 import { AutoscalingComponent } from './autoscaling.component';
 import { ContainerResourcesComponent } from './container-resources.component';
 import { EnvironmentRuntimeComponent } from './environment-runtime.component';
@@ -23,7 +23,7 @@ import { ProjectOverviewComponent } from './project-overview.component';
 import { DeleteProjectDialogComponent, DeleteDialogResult } from './delete-project-dialog.component';
 import { ProjectSettingsSectionComponent } from './project-settings-section.component';
 import {
-  PROJECT_SECTIONS, ProjectSection, StatusView, anchorForTab, currentDeployment, deploymentNeverRan, deploymentStatus,
+  PROJECT_SECTIONS, ProjectSection, StatusView, anchorForTab, currentDeployment, deploymentNeverRan, deploymentStatus, isCurrentDeployment,
   monitoringViewForTab, projectStatus, sectionForTab, statusClass,
 } from './project-sections';
 import { ObsProjectComponent } from '../observability/obs-project.component';
@@ -87,6 +87,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   readonly viewObsTabs = VIEW_OBS_TABS;
   /** Error issue to open in the Errors view (from the overview list or `?issue=`). */
   monitoringIssue = '';
+  /** Uptime check to open in the Uptime view (`?check=`). */
+  monitoringCheck = '';
+  /** Project id from the route; the template is keyed on it so panels start fresh for another project. */
+  projectKey = '';
+  private routeSubs: Subscription[] = [];
   role = 'devops';
 
   // SDK Tokens
@@ -144,7 +149,13 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   newMember = { email: '', role: 'developer' };
   memberBusy = false;
   memberError = '';
+  /**
+   * Member management: the API (PUT/POST/DELETE /projects/:id/members) needs the project owner
+   * role, or the global admin/devops role.
+   */
   canManageAccess = false;
+  /** The signed-in person's role in this project (from the member list), or null. */
+  myProjectRole: string | null = null;
   /** Deleting needs the devops (or admin) role; the API also asks for a recent step-up. */
   canDeleteProject = false;
   deleteDialogProject: { id: string; name: string } | null = null;
@@ -166,10 +177,13 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
    * onto the new sections; the URL is rewritten to the canonical section id and
    * the page scrolls to the panel the old tab pointed at.
    */
-  private applyTabParam() {
-    const qp = this.route.snapshot?.queryParamMap;
+  private applyTabParam(qp: ParamMap | undefined = this.route.snapshot?.queryParamMap, resetWhenMissing = false) {
     const tab = qp?.get('tab');
-    if (!tab) return;
+    this.monitoringCheck = qp?.get('check') || '';
+    if (!tab) {
+      if (resetWhenMissing) { this.section = 'overview'; this.monitoringIssue = ''; }
+      return;
+    }
     this.section = sectionForTab(tab);
     this.pendingAnchor = anchorForTab(tab);
     const view = qp?.get('view');
@@ -213,9 +227,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   async ngOnInit() {
     this.role = (this.auth.getRole() || 'developer').toLowerCase();
-    this.canManageAccess = this.role === 'admin' || this.role === 'devops' || this.auth.canManageUsers?.() === true;
+    this.canManageAccess = this.isGlobalProjectAdmin;
     this.canDeleteProject = this.role === 'admin' || this.role === 'devops';
+    this.projectKey = this.route.snapshot?.paramMap?.get('id') || '';
     this.applyTabParam();
+    this.watchRoute();
     this.api.getObservabilityStatus?.()?.subscribe({
       next: (s: any) => { this.observabilityEnabled = !!s?.enabled; this.observabilityChecked = true; },
       error: () => { this.observabilityChecked = true; },
@@ -230,12 +246,85 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   ngOnDestroy() {
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     if (this.logPollInterval) clearInterval(this.logPollInterval);
+    this.routeSubs.forEach((s) => s.unsubscribe());
+    this.routeSubs = [];
+  }
+
+  /**
+   * Angular reuses this page when only the URL changes (search, the bell, links to
+   * another project, section, issue or check), so follow the route instead of the
+   * first snapshot.
+   */
+  private watchRoute() {
+    const params = this.route.paramMap?.subscribe?.((pm) => {
+      const id = pm.get('id') || '';
+      if (!id || id === this.projectKey) return;
+      this.projectKey = id;
+      this.resetProjectState();
+      void this.fetchData().then(() => this.loadSectionData());
+    });
+    // The first value is the snapshot ngOnInit already applied.
+    const query = this.route.queryParamMap?.pipe?.(skip(1)).subscribe((qp) => {
+      const before = this.section;
+      const beforeView = this.monitoringView;
+      this.applyTabParam(qp, true);
+      if (this.section !== before) this.scrollActiveTabIntoView();
+      if (this.pendingAnchor) {
+        const anchor = this.pendingAnchor;
+        this.pendingAnchor = null;
+        setTimeout(() => this.scrollToAnchor(anchor));
+      }
+      // URLs this page wrote itself (switchSection, switchMonitoringView) already loaded;
+      // a new project id loads its own data once fetched.
+      const moved = this.section !== before || this.monitoringView !== beforeView;
+      if (moved && (this.route.snapshot?.paramMap?.get('id') || this.projectKey) === this.projectKey && this.project) void this.loadSectionData();
+    });
+    for (const s of [params, query]) if (s) this.routeSubs.push(s);
+  }
+
+  /** Data the current section shows beyond the project fetch. */
+  private loadSectionData(): Promise<unknown> {
+    if (this.section === 'monitoring') return this.loadMonitoringData();
+    if (this.section === 'data') return this.loadBackups();
+    return Promise.resolve();
+  }
+
+  /** Clear everything that belongs to the previous project before loading another one. */
+  private resetProjectState() {
+    this.project = null;
+    this.loaded = false;
+    this.deployments = []; this.allDeployments = []; this.files = []; this.logs = []; this.metrics = [];
+    this.aggregatedMetrics = { cpuAvg: null, memoryAvg: null, errorRate: null, samples: 0 };
+    this.storageAnalytics = { totalBytes: 0, count: 0, providerBreakdown: {} };
+    this.dbConnections = []; this.tokens = []; this.generatedKeyPlaintext = '';
+    this.argoStatuses = {}; this.argoStatus = null; this.apiMetrics = [];
+    this.provisionedCreds = null; this.provisionEnv = ''; this.testingDbId = '';
+    this.dbBackups = []; this.coverage = null; this.coverageError = ''; this.backupDbName = '';
+    this.deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: '' };
+    this.deployCheckErrors = []; this.deployFitWarning = ''; this.deployOperationId = null;
+    this.gitBranches = []; this.gitCommits = []; this.gitReleases = []; this.latestRelease = null;
+    this.updateAvailable = false; this.currentDeployedVersion = null; this.gitError = ''; this.gitMeta = {};
+    this.projectSettings = { repositoryUrl: '', domain: '', gitRevision: '' };
+    this.members = []; this.memberError = '';
+    this.canManageAccess = this.role === 'admin' || this.role === 'devops' || this.auth.canManageUsers?.() === true;
+    this.deleteDialogProject = null;
+    this.domainDnsReport = null; this.domainDnsMessage = '';
+    this.webhookStatus = null; this.webhookError = '';
+    this.closePodLogsState();
+  }
+
+  private closePodLogsState() {
+    if (this.logPollInterval) clearInterval(this.logPollInterval);
+    this.logPollInterval = undefined;
+    this.showLogsModal = false; this.podLogsText = ''; this.selectedPodName = ''; this.selectedPodNamespace = ''; this.selectedPodEnvironmentId = '';
   }
 
   async fetchData() {
-    const id = this.route.snapshot.paramMap.get('id')!;
+    const id = this.projectKey || this.route.snapshot.paramMap.get('id')!;
     try {
-      this.project = await firstValueFrom(this.api.getProject(id));
+      const project = await firstValueFrom(this.api.getProject(id));
+      if (id !== (this.projectKey || id)) return; // another project was opened meanwhile
+      this.project = project;
       if (this.project?.environments?.length) {
         this.deployDto.environmentId = this.project.environments[0].id;
         this.onDeployEnvChange(false);
@@ -265,14 +354,15 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     if (!this.project?.id) return;
     try {
       this.members = await firstValueFrom(this.api.getProjectMembers(this.project.id));
-      const me = this.auth.getUser();
-      const myMembership = this.members.find((m: any) => m.userId === me?.id || m.user?.email === me?.email);
-      if (myMembership?.role === 'owner' || myMembership?.role === 'devops') {
-        this.canManageAccess = true;
-      }
+      const me = this.auth.getUser?.();
+      const myMembership = this.members.find((m: any) => (me?.id && m.userId === me.id) || (me?.email && m.user?.email === me.email));
+      this.myProjectRole = myMembership?.role || null;
     } catch {
       this.members = [];
+      this.myProjectRole = null;
     }
+    // Project DevOps members cannot manage members: the API asks for owner (or global admin/devops).
+    this.canManageAccess = this.isGlobalProjectAdmin || this.myProjectRole === 'owner';
   }
 
   async grantMember() {
@@ -951,6 +1041,62 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     return deploymentNeverRan(dep);
   }
 
+  /** The environment's current release; Rollback and Restart are offered on it only. */
+  isCurrentDep(dep: any): boolean {
+    return isCurrentDeployment(dep, this.allDeployments);
+  }
+
+  // ── Push webhook (Configuration) ──
+  webhookStatus: any = null;
+  webhookError = '';
+  webhookBusy = false;
+
+  get isGitlabRepo(): boolean {
+    const url = String(this.project?.repositoryUrl || '').toLowerCase();
+    return !!url && !/^(https:\/\/|git@)github\.com[/:]/.test(url);
+  }
+
+  get webhookText(): string {
+    if (this.webhookBusy) return 'Checking…';
+    if (this.webhookError) return this.webhookError;
+    const s = this.webhookStatus;
+    if (!s) return 'Not checked yet.';
+    if (s.provider === 'github') {
+      return s.registered ? 'The GitHub App covers this repository. Events arrive on its webhook.' : 'The GitHub App is not installed on this repository. Install it to receive pushes.';
+    }
+    if (!s.registered) return 'Not registered. Pushes will not start builds or previews.';
+    if (!s.pushEvents || !s.mergeRequestEvents) return 'Registered, but some events are off. Register it again to fix this.';
+    return 'Registered. Pushes and merge requests reach Cairn.';
+  }
+
+  async checkWebhook() {
+    if (!this.project?.id) return;
+    this.webhookBusy = true;
+    this.webhookError = '';
+    try {
+      this.webhookStatus = await firstValueFrom(this.api.getWebhookStatus(this.project.id));
+    } catch (err: any) {
+      this.webhookStatus = null;
+      this.webhookError = errorText(err, 'The webhook could not be checked. Try again.');
+    } finally {
+      this.webhookBusy = false;
+    }
+  }
+
+  async registerWebhook() {
+    if (!this.project?.id) return;
+    this.webhookBusy = true;
+    this.webhookError = '';
+    try {
+      this.webhookStatus = await firstValueFrom(this.api.registerWebhook(this.project.id));
+      this.toast.ok(this.webhookStatus?.action === 'updated' ? 'Webhook updated' : 'Webhook registered');
+    } catch (err: any) {
+      this.webhookError = errorText(err, 'The webhook was not registered. Try again.');
+    } finally {
+      this.webhookBusy = false;
+    }
+  }
+
   /** Failure summary and Argo CD / pod reasons of a failed deployment. */
   depFailure(dep: any) { return deploymentFailure(dep); }
 
@@ -1027,14 +1173,37 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     });
   }
 
-  /** SDK token create: API allows platform admin, devops and tech_lead. */
-  get canCreateSdkTokens(): boolean {
-    return this.role === 'admin' || this.role === 'devops' || this.role === 'tech_lead';
+  /** Global admin and devops pass every project check (requireProjectAccess). */
+  get isGlobalProjectAdmin(): boolean {
+    return this.role === 'admin' || this.role === 'devops';
   }
 
-  /** SDK token revoke: API allows platform admin and devops. */
+  /** Project role devops or owner (requireProjectAccess with ProjectAccessRole.DEVOPS). */
+  private get hasProjectDevopsRole(): boolean {
+    return this.myProjectRole === 'owner' || this.myProjectRole === 'devops';
+  }
+
+  /** SDK token list: GET /projects/:id/tokens needs project devops/owner, or global admin/devops. */
+  get canListSdkTokens(): boolean {
+    return this.isGlobalProjectAdmin || this.hasProjectDevopsRole;
+  }
+
+  /**
+   * SDK token create and revoke: the API needs the global role admin, devops or tech_lead, and
+   * project access at devops level (global admin/devops always have it).
+   */
+  get canCreateSdkTokens(): boolean {
+    return this.isGlobalProjectAdmin || (this.role === 'tech_lead' && this.hasProjectDevopsRole);
+  }
+
+  /** Same rule as create: whoever can mint an SDK token can revoke it. */
   get canRevokeSdkTokens(): boolean {
-    return this.role === 'admin' || this.role === 'devops';
+    return this.canCreateSdkTokens;
+  }
+
+  /** Environment secrets and deploy folders panels: unchanged role rule. */
+  get canManageProjectConfig(): boolean {
+    return this.isGlobalProjectAdmin || this.role === 'tech_lead';
   }
 
   /** Keep the active tab visible in the horizontally scrolling tab bar. */

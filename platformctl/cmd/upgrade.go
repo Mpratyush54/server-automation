@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -576,12 +577,24 @@ func upgradePreflight() error {
 		return e
 	}
 	for _, ns := range []string{"platform", "databases", "storage"} {
-		raw, e := uk("-n", ns, "get", "pods", "-o", "json")
-		if e != nil {
-			return e
-		}
-		if e = healthyPods([]byte(raw)); e != nil {
-			return fmt.Errorf("repair pods in %s first: %w", ns, e)
+		// A Job pod that is starting or finishing (the auto-update CronJob runs
+		// every 15 minutes) is briefly not Ready. Wait for it instead of
+		// refusing; a service pod that is not Ready still refuses at once.
+		for attempt := 0; ; attempt++ {
+			raw, e := uk("-n", ns, "get", "pods", "-o", "json")
+			if e != nil {
+				return e
+			}
+			e = healthyPods([]byte(raw))
+			var jp *jobPodNotReady
+			if e != nil && errors.As(e, &jp) && attempt < jobPodWaitAttempts {
+				time.Sleep(jobPodWaitInterval)
+				continue
+			}
+			if e != nil {
+				return fmt.Errorf("repair pods in %s first: %w", ns, e)
+			}
+			break
 		}
 	}
 	if e = checkActiveOperations(); e != nil {
@@ -651,6 +664,7 @@ func healthyPods(raw []byte) error {
 	if e := json.Unmarshal(raw, &list); e != nil {
 		return e
 	}
+	var jobPod *jobPodNotReady
 	for _, p := range list.Items {
 		if p.Status.Phase == "Succeeded" {
 			continue
@@ -668,11 +682,29 @@ func healthyPods(raw []byte) error {
 			}
 		}
 		if p.Status.Phase != "Running" || !ready {
+			if len(p.Metadata.OwnerReferences) > 0 && p.Metadata.OwnerReferences[0].Kind == "Job" {
+				jobPod = &jobPodNotReady{name: p.Metadata.Name}
+				continue
+			}
 			return fmt.Errorf("pod %s is not Ready", p.Metadata.Name)
 		}
 	}
+	if jobPod != nil {
+		return jobPod
+	}
 	return nil
 }
+
+// jobPodNotReady reports a Job pod that is not Ready while every service pod
+// is; the preflight waits for it rather than refusing straight away.
+type jobPodNotReady struct{ name string }
+
+func (e *jobPodNotReady) Error() string { return fmt.Sprintf("pod %s is not Ready", e.name) }
+
+var (
+	jobPodWaitAttempts = 24
+	jobPodWaitInterval = 5 * time.Second
+)
 
 func upgradeBackup(source string) (string, error) {
 	if _, e := os.Stat("/etc/platform/backup.json"); e == nil {

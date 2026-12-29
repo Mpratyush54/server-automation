@@ -71,3 +71,25 @@ describe('releases links from alerts', () => {
     expect(sectionForTab('releases')).toBe('deployments');
   });
 });
+
+describe('current release', () => {
+  const dep = (id: string, over: any = {}) => ({ id, environmentId: 'env', status: 'deployed', createdAt: '2026-12-01T10:00:00Z', deployedAt: '2026-12-01T10:01:00Z', ...over });
+
+  it('is the newest Deployed row of its environment; Restart and Rollback show on it only', async () => {
+    const { isCurrentDeployment } = await import('./project-sections');
+    const old = dep('old', { status: 'superseded' });
+    const current = dep('b', { createdAt: '2026-12-02T10:00:00Z', deployedAt: '2026-12-02T10:01:00Z' });
+    const other = dep('o', { environmentId: 'env-2' });
+    const all = [current, old, other];
+    expect(isCurrentDeployment(current, all)).toBeTrue();
+    expect(isCurrentDeployment(old, all)).toBeFalse();
+    expect(isCurrentDeployment(other, all)).toBeTrue();
+    // A legacy Deployed row without a deploy time counts as older.
+    const legacy = dep('legacy', { createdAt: '2026-12-03T10:00:00Z', deployedAt: null });
+    expect(isCurrentDeployment(legacy, [...all, legacy])).toBeFalse();
+  });
+
+  it('labels superseded releases', () => {
+    expect(deploymentStatus('superseded')).toEqual({ label: 'Superseded', tone: 'neutral' });
+  });
+});

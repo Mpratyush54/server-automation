@@ -42,11 +42,12 @@ describe('Entities', () => {
       expect(DeploymentStatus.ROLLED_BACK).toBe('rolled_back');
       expect(DeploymentStatus.TERMINATED).toBe('terminated');
       expect(DeploymentStatus.EXPIRED).toBe('expired');
+      expect(DeploymentStatus.SUPERSEDED).toBe('superseded');
     });
 
-    it('should have exactly 8 statuses', () => {
+    it('should have exactly 9 statuses', () => {
       const statuses = Object.values(DeploymentStatus);
-      expect(statuses).toHaveLength(8);
+      expect(statuses).toHaveLength(9);
     });
   });
 

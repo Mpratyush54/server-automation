@@ -57,6 +57,8 @@ describe('PrivacyTabComponent', () => {
     const retention = el.querySelector('[data-testid="privacy-retention"]')!.textContent!;
     expect(retention).toContain('Default: 30 days');
     expect(retention).toContain('Cluster setting: 14 days');
+    // Logs retention applies to Cairn's own log store, not only to Loki.
+    expect(retention).toContain("Applies to Cairn's log store, and to Loki when it is installed.");
     expect(el.querySelectorAll('[data-testid="privacy-retention"] input').length).toBe(4);
     expect(el.querySelectorAll('input[role="switch"]').length).toBe(2);
     // Internal component names stay inside the "What gets deleted" disclosure.

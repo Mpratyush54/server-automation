@@ -62,7 +62,7 @@
         <thead><tr><th>Status</th><th>Severity</th><th>What happened</th><th>Project</th><th>First seen</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           @for (i of incidents; track i.id) {
-            <tr>
+            <tr [id]="'incident-' + i.id" [class.ag-focus]="i.id === focusIncident" [attr.aria-current]="i.id === focusIncident ? 'true' : null">
               <td>
                 <span class="status" [class.status-down]="i.status === 'firing'" [class.status-warn]="i.status === 'acknowledged'" [class.status-ok]="i.status === 'resolved'">{{ i.status }}</span>
                 @if (i.silencedBy) { <span class="badge ag-inline">muted</span> }

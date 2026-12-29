@@ -228,11 +228,17 @@ Then restart the API — it auto-syncs schema and re-seeds the admin user.
 
 ---
 
-**Q: The portal says "User email not found. Run init-demo first." — what do I do?**
+**Q: I can't sign in with the admin email and password from the install. What do I do?**
 
-The auto-seed didn't run (usually because the API started before Postgres was
-healthy). Run:
+The API creates the admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in
+`/etc/platform/.env` when it starts. Check the login on the server:
 
 ```bash
-npm --prefix platform/api run seed:db
+sudo platformctl seed
+```
+
+If it fails, reset the admin password to `ADMIN_PASSWORD` from `/etc/platform/.env`:
+
+```bash
+sudo platformctl recover
 ```

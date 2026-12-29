@@ -1,3 +1,4 @@
+import { SimpleChange } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -96,5 +97,23 @@ describe('ErrorsComponent', () => {
     expect(el.querySelector('.er-filters')).toBeNull();
     (el.querySelector('.er-issue') as HTMLButtonElement).click();
     expect(chosen).toEqual(['e1']);
+  });
+
+  it('opens a new issue when the project page passes another ?issue= (page reused)', async () => {
+    const fixture = setup('p1');
+    const c = fixture.componentInstance;
+    c.embedded = true;
+    c.projectId = 'p1';
+    const init = c.ngOnInit();
+    http.expectOne((r) => r.url === '/api/projects/p1/errors').flush([]);
+    await init;
+    const open = spyOn(c, 'open').and.resolveTo();
+    c.issueId = 'iss-2';
+    c.ngOnChanges({ issueId: new SimpleChange('', 'iss-2', false) });
+    expect(open).toHaveBeenCalledWith('iss-2');
+    c.detail = { issue: { id: 'iss-2' } };
+    c.issueId = '';
+    c.ngOnChanges({ issueId: new SimpleChange('iss-2', '', false) });
+    expect(c.detail).toBeNull();
   });
 });

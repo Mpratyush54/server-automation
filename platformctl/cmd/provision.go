@@ -137,7 +137,7 @@ func provisionGraph(c *config.Config) []stepDef {
 		// oauth2-proxy discovers OIDC at https://DOMAIN/api/oauth, which only exists
 		// once routing has created the platform Ingress, so it runs after routing.
 		{name: "oauth2-proxy", deps: []string{"routing"}, args: install("oauth2-proxy"), fn: components.InstallOAuthProxy},
-		{name: "auto-update", deps: []string{"argocd", "platform"}, skip: !c.AutoUpdate,
+		{name: "auto-update", deps: []string{"argocd", "platform"}, skip: !c.AutoUpdate && !c.AutoUpgrade,
 			args: install("auto-update"), fn: components.InstallAutoUpdate},
 		{name: "telemetry", deps: []string{"longhorn", "platform", "monitoring", "routing"}, skip: !components.FullTelemetry(c), args: install("telemetry"), fn: components.InstallTelemetry},
 		// Platform alerts (no project label) to the API webhook. Standard installs

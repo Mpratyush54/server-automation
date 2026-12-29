@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Profile ingest proxy (full telemetry profile). Build context: ./platformctl
 #   docker build -f platformctl/profile-ingest/Dockerfile platformctl
-FROM golang:1.26.12 AS build
+# Cross-compiled on the build platform (GOARCH below): no emulation for arm64.
+FROM --platform=$BUILDPLATFORM golang:1.26.12 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

@@ -130,7 +130,7 @@ On `ha`, `provision` also asks how the database copies writes between servers: `
 - **SSH.** Right after the pre-flight checks, before k3s, `provision` writes `/etc/ssh/sshd_config.d/00-cairn-hardening.conf`: key-only sign-in, root by key only. It does this only when root or the user you run `sudo` from has an SSH key in `~/.ssh/authorized_keys`, so you cannot be locked out; otherwise you get a warning and password sign-in stays on. The file is checked with `sshd -t` before SSH reloads, and provider files such as `50-cloud-init.conf` are not edited. Add `--skip-ssh-hardening` (or `PLATFORM_SSH_HARDEN=false`) to leave SSH as it is.
 - **Pod DNS.** k3s gets a resolver file pods can reach: systemd-resolved's real servers (`/run/systemd/resolve/resolv.conf`) instead of its `127.0.0.53` stub, otherwise `/etc/resolv.conf` if it has no loopback server, otherwise `1.1.1.1` and `8.8.8.8`. After k3s starts, a pod must resolve a cluster name and `ghcr.io`, or the install stops with the fix. See [Pods cannot resolve names](../troubleshooting/pod-dns.md).
 
-Configuration is saved in `/etc/platform/.env`. Use `--config <path>` to read another file. For a step-by-step view of the install, see [What the installer does](../deployment/bootstrap.md).
+Configuration is saved in `/etc/platform/.env`. For a step-by-step view of the install, see [What the installer does](../deployment/bootstrap.md).
 
 ### Logs and credentials
 

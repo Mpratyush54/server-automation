@@ -42,7 +42,7 @@ export class PrivacyTabComponent implements OnChanges {
 
   /** Plain labels for the retention table (keys match retentionKeys and the API). */
   readonly retentionLabels: Record<string, { label: string; help: string }> = {
-    logs: { label: 'Logs', help: 'Log lines from your services.' },
+    logs: { label: 'Logs', help: "Log lines from your services. Applies to Cairn's log store, and to Loki when it is installed. Old lines are removed within an hour." },
     replays: { label: 'Session replays', help: 'Recorded browser sessions.' },
     errors: { label: 'Errors', help: 'Error events and their stack traces.' },
     heatmaps: { label: 'Heatmaps', help: 'Anonymous click and scroll totals.' },

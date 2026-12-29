@@ -35,6 +35,17 @@ describe('BootstrapComponent', () => {
     expect(cmd).not.toContain('bootstrap.sh');
   });
 
+  it('lists the minimums provision checks, with recommended sizes labelled as such', () => {
+    const fixture = TestBed.createComponent(BootstrapComponent);
+    fixture.detectChanges();
+    const facts = (fixture.nativeElement as HTMLElement).querySelector('.facts')?.textContent || '';
+    // platformctl preflight: 4 GB memory and 40 GB free disk.
+    expect(facts).toContain('4 GB minimum, 8 GB recommended');
+    expect(facts).toContain('40 GB free minimum, 80 GB SSD recommended');
+    expect(facts).not.toContain('8 GB minimum');
+    expect(facts).not.toContain('80 GB SSD minimum');
+  });
+
   it('should map service status from the bootstrap status endpoint', async () => {
     apiService.getBootstrapStatus.and.returnValue(of({
       services: { postgresql: 'running', redis: 'degraded' },

@@ -225,7 +225,7 @@ function createAdapter(providerType, credentials, bucketName?, endpointUrl?): St
 All API errors follow a consistent envelope:
 ```json
 {
-  "error": "User email not found. Run init-demo first.",
+  "error": "Permission denied",
   "required": ["secrets.reveal"]  // only for 403 permission failures
 }
 ```
