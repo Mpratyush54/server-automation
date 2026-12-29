@@ -20,6 +20,7 @@ import { defaultDeployFolder, resolveDeployFolder } from './deploy-folder';
 import { assertHostsFree, environmentHost, hostConflictMessage, parseIngressHostClash } from './host-conflicts';
 import { argoFailureReasons, argoStatusSummary, combineReasons, formatFailure, isFailedPhase } from './argocd-diagnosis';
 import { argoSyncKey } from './argocd-sync-history';
+import { settleCurrentDeployment } from './deployment-history';
 
 export const DEPLOY_OPERATION = 'deployment.deploy';
 
@@ -30,6 +31,16 @@ export const DEPLOY_OPERATION = 'deployment.deploy';
  */
 export function newerDeploymentWhere(dep: { id: string; environmentId: string | null; createdAt: Date }) {
   return { environmentId: dep.environmentId as string, createdAt: MoreThan(dep.createdAt), id: Not(dep.id) };
+}
+
+/**
+ * The full commit SHA Argo CD synced (metadata.argo.revision), for a deployment that was started
+ * from a branch and has no pinned commit yet. Null when there is nothing to record.
+ */
+export function resolvedCommit(dep: Pick<Deployment, 'commitSha' | 'metadata'>): string | null {
+  if (dep.commitSha && dep.commitSha !== 'unknown') return null;
+  const revision = (dep.metadata?.argo as { revision?: unknown } | undefined)?.revision;
+  return typeof revision === 'string' && /^[0-9a-f]{40}$/i.test(revision) ? revision.toLowerCase() : null;
 }
 
 /** Non-secret state of a deploy (visible via GET /operations/:id). */
@@ -482,11 +493,16 @@ export const deployOperation = defineOperation<DeployState>({
           dep.metadata = { ...(dep.metadata || {}), liveUrl: `https://${env.domain}` };
         }
         dep.metadata = { ...(dep.metadata || {}), operationId: ctx.operationId };
+        // A deploy of a branch records the commit Argo CD resolved, so a later rollback can pin it.
+        const resolved = resolvedCommit(dep);
+        if (resolved) dep.commitSha = resolved;
         await ds.getRepository(Deployment).save(dep);
 
         if (dep.metadata?.rollbackFrom) {
           await ds.getRepository(Deployment).update(String(dep.metadata.rollbackFrom), { status: DeploymentStatus.ROLLED_BACK, terminatedAt: dep.deployedAt });
         }
+        // One current release per environment (previews share an environment across branches).
+        if (!ctx.state.preview && env.name !== EnvironmentName.PREVIEW) await settleCurrentDeployment(ds.getRepository(Deployment) as any, dep.environmentId);
         ctx.emit('deploy.marker', { deploymentId: dep.id });
         ctx.emit('deploy.email', {
           success: true,

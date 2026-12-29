@@ -70,6 +70,16 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
     { message: 'The deploy folder is not valid.', useServerText: true },
   host_conflict:
     { message: 'This address is already used by another environment.', useServerText: true },
+  rollback_target_unpinned:
+    { message: 'The earlier release has no recorded commit, so it cannot be restored. Deploy a branch or commit instead.' },
+
+  // Git webhooks
+  gitlab_hook_not_configured:
+    { message: 'Cairn has no GitLab token to add the webhook. Reconnect GitLab and keep the token, or add a GitLab token under Git linking.' },
+  gitlab_hook_failed:
+    { message: 'GitLab refused the webhook request. Check that the token can manage this project\'s webhooks.', useServerText: true },
+  gitlab_repository_unsupported:
+    { message: 'This repository is not on the connected GitLab server.' },
 
   // Domains and DNS
   invalid_domain:

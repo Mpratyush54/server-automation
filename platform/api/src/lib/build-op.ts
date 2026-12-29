@@ -12,6 +12,8 @@ import { BuildStopped, RegistryNotFoundError, cancelBuildJob, cleanupBuildSecret
 import { BuildSourceError, checkBranchHead } from './build-source';
 import { AuditLog } from '../entities/AuditLog';
 import { RepositoryNotApprovedError, repositoryApproved } from './repository-binding';
+import { deploymentNeverRan } from './push-decision';
+import { UserFacingError } from './user-error';
 
 export const BUILD_OPERATION = 'source.build';
 type BuildState = { buildId: string; deploymentId: string; preview?: boolean; appName?: string; destNs?: string; host?: string; source?: boolean };
@@ -76,6 +78,30 @@ export async function pruneBuildImages(environmentId: string): Promise<void> {
   }
 }
 
+/**
+ * Why a built image must not be deployed, or null. A later deployment of the environment replaces
+ * the build only when it is a manual deploy (or rollback), or comes from a build of a commit that
+ * was observed as the branch head after this one. The deployment of an older build that finished
+ * later never replaces it: with two quick pushes, the newer commit is still deployed.
+ */
+export async function supersededReason(build: Pick<Build, 'id' | 'environmentId' | 'createdAt' | 'headCheckedAt'>): Promise<string | null> {
+  const ds = await getDb();
+  const builtAt = new Date(build.createdAt).getTime();
+  const later = (await ds.getRepository(Deployment).find({ where: { environmentId: build.environmentId } }))
+    .filter(d => d.id !== build.id && new Date(d.createdAt).getTime() > builtAt && !deploymentNeverRan(d));
+  for (const dep of later) {
+    const sourceBuildId = dep.metadata?.sourceBuild ? String(dep.metadata.buildId || dep.id) : null;
+    if (!sourceBuildId) {
+      return `Not deployed: deployment ${dep.id.slice(0, 8)} was started after this build was queued.`;
+    }
+    const other = await ds.getRepository(Build).findOneBy({ id: sourceBuildId });
+    if (other && observedAt(other) > observedAt(build as Build)) {
+      return `Not deployed: a newer commit (${String(other.commitSha).slice(0, 12)}) was already deployed.`;
+    }
+  }
+  return null;
+}
+
 export const buildOperation = defineOperation<BuildState>({
   type: BUILD_OPERATION, resume: 'continue', maxAttempts: 3,
   summarize: s => ({ buildId: s.buildId, deploymentId: s.deploymentId }),
@@ -131,8 +157,12 @@ export const buildOperation = defineOperation<BuildState>({
       const { ds, repo, build, env } = await loadBuild(ctx.state.buildId);
       if (!build.imageDigest || build.status !== 'succeeded') throw new Error('A successful build is required before deploying');
       const image = imageOf(build);
-      const newer = await ds.getRepository(Deployment).find({ where: { environmentId: env.id } });
-      if (newer.some(d => d.id !== build.id && d.createdAt > build.createdAt)) throw new Error('Source build superseded by a newer deployment');
+      const superseded = await supersededReason(build);
+      if (superseded) {
+        // Saved on the build so the history says why it was not deployed.
+        await repo.update(build.id, { error: superseded });
+        throw new Error(superseded);
+      }
       // Build ID is also the deterministic deployment ID: a crash cannot create a second rollout.
       const deployments = ds.getRepository(Deployment);
       if (!await deployments.findOneBy({ id: build.id })) {
@@ -185,12 +215,12 @@ export interface EnqueueOptions {
 }
 
 export async function enqueueBuild(project: Project, env: Environment, branch: string, commitSha: string, triggeredBy: string, options: EnqueueOptions = {}): Promise<Build> {
-  if (!buildsEnabled()) throw new Error('Source builds are disabled');
+  if (!buildsEnabled()) throw new UserFacingError('Source builds are disabled', 409);
   validateBuildRef(branch, commitSha);
-  if (env.projectId !== project.id || !env.isActive || !project.repositoryUrl) throw new Error('Active linked environment required');
+  if (env.projectId !== project.id || !env.isActive || !project.repositoryUrl) throw new UserFacingError('Active linked environment required', 409);
   if (!repositoryApproved(project)) throw new RepositoryNotApprovedError();
   const registry = process.env.BUILDS_REGISTRY || '';
-  if (!/^[a-z0-9.-]+(?::[0-9]+)?$/.test(registry)) throw new Error('Build registry is not configured');
+  if (!/^[a-z0-9.-]+(?::[0-9]+)?$/.test(registry)) throw new UserFacingError('Build registry is not configured. Ask an administrator to set it up.', 503);
   const checkedAt = options.headCheckedAt || new Date();
   const ds = await getDb();
   const repo = ds.getRepository(Build);

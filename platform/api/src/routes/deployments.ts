@@ -9,7 +9,7 @@ import { Environment, EnvironmentName } from '../entities/Environment';
 import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { UserRole } from '../entities/User';
 import { expressAuthenticate, expressRequireRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
-import { In, LessThan } from 'typeorm';
+import { currentDeployment, hasPinnedRevision, rollbackTarget } from '../lib/deployment-history';
 import { releaseVersion } from '../lib/release-version';
 import { extractTaskId } from '../lib/clickup';
 import { generatePreviewUrl } from '../lib/preview';
@@ -58,6 +58,12 @@ export function rollbackMetadata(metadata: Record<string, unknown> | null | unde
     ...rest
   } = metadata || {};
   return rest;
+}
+
+/** The environment's deployment history (newest first), for current-release and rollback decisions. */
+async function environmentHistory(projectId: string, environmentId: string): Promise<Deployment[]> {
+  const ds = await getDb();
+  return ds.getRepository(Deployment).find({ where: { projectId, environmentId }, order: { createdAt: 'DESC' }, take: 500 });
 }
 
 const router = Router();
@@ -244,10 +250,15 @@ router.post('/rollback', expressAuthenticate, expressRequireRole([UserRole.DEVOP
         return res.status(400).json({ error: 'A rollback reason (1-1000 characters) is required' });
       }
       // Re-read under the environment lock; stale portal actions cannot roll back a newer release.
-      const latest = await repo.findOne({ where: { projectId: current.projectId, environmentId: current.environmentId!, status: DeploymentStatus.DEPLOYED }, order: { deployedAt: 'DESC', createdAt: 'DESC' } });
+      const history = await environmentHistory(current.projectId, current.environmentId!);
+      const latest = currentDeployment(history);
       if (!latest || latest.id !== current.id) return res.status(409).json({ error: 'Only the current successful deployment can be rolled back' });
-      const previous = await repo.findOne({ where: { projectId: current.projectId, environmentId: current.environmentId!, status: In([DeploymentStatus.DEPLOYED, DeploymentStatus.ROLLED_BACK]), createdAt: LessThan(current.createdAt) }, order: { createdAt: 'DESC' } });
-      if (!previous) return res.status(409).json({ error: 'No previous successful deployment exists' });
+      // Not a release that was rolled back, nor the one running now (a second rollback goes further back).
+      const previous = rollbackTarget(history, latest);
+      if (!previous) return res.status(409).json({ error: 'No earlier release to roll back to' });
+      if (!hasPinnedRevision(previous)) {
+        return res.status(409).json({ error: 'The earlier release has no recorded commit, so it cannot be restored exactly. Deploy a branch or commit instead.', code: 'rollback_target_unpinned' });
+      }
       const previousMetadata = rollbackMetadata(previous.metadata);
       const saved = await repo.save(repo.create({
         projectId: current.projectId, environmentId: current.environmentId,
@@ -288,12 +299,25 @@ router.post('/deployments/:id/restart', expressAuthenticate, expressRequireRole(
 
     const lock = await lockDeployTarget(deployment.projectId, deployment.environmentId, `restart:${newOperationId()}`);
     try {
-      await controlDeployment(deployment, 'restart');
-      deployment.status = DeploymentStatus.DEPLOYED;
-      deployment.metadata = { ...(deployment.metadata || {}), lastRestartAt: new Date().toISOString() };
-      await repo.save(deployment);
+      // Restart restarts what runs now: the environment's current release, whichever row was
+      // clicked. It never changes a status (an old row must not become "deployed").
+      const target = deployment.environmentId
+        ? currentDeployment(await environmentHistory(deployment.projectId, deployment.environmentId))
+        : deployment;
+      if (!target) return res.status(409).json({ error: 'Nothing is running in this environment, so there is nothing to restart' });
+      await controlDeployment(target, 'restart');
+      target.metadata = { ...(target.metadata || {}), lastRestartAt: new Date().toISOString() };
+      await repo.update(target.id, { metadata: target.metadata } as any);
+      await logAudit({
+        userId: (req as AuthenticatedRequest).user?.id,
+        action: 'deployment.restarted',
+        targetType: 'Deployment',
+        targetId: target.id,
+        metadata: { environmentId: target.environmentId, requestedFor: deployment.id },
+        ip: req.ip,
+      });
 
-      return res.json({ message: 'Restart triggered', deployment });
+      return res.json({ message: 'Restart triggered', deployment: target });
     } finally {
       await lock.release();
     }

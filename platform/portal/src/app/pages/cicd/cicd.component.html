@@ -31,6 +31,8 @@
       <div class="ci-body">
         @if (dockerfile) {
           <pre class="ci-code">{{ dockerfile }}</pre>
+        } @else if (errors.dockerfile) {
+          <p class="ci-empty error" role="alert">{{ errors.dockerfile }}</p>
         } @else {
           <p class="ci-empty">Select Generate to create this file for {{ projectName }}.</p>
         }
@@ -44,6 +46,8 @@
       <div class="ci-body">
         @if (gitlabCi) {
           <pre class="ci-code">{{ gitlabCi }}</pre>
+        } @else if (errors.gitlabCi) {
+          <p class="ci-empty error" role="alert">{{ errors.gitlabCi }}</p>
         } @else {
           <p class="ci-empty">Select Generate to create this file for {{ projectName }}.</p>
         }
@@ -56,7 +60,9 @@
       </div>
       <div class="ci-body">
         @if (helm) {
-          <pre class="ci-code">{{ helm | json }}</pre>
+          <pre class="ci-code">{{ helm }}</pre>
+        } @else if (errors.helm) {
+          <p class="ci-empty error" role="alert">{{ errors.helm }}</p>
         } @else {
           <p class="ci-empty">Select Generate to create this file for {{ projectName }}.</p>
         }
@@ -69,7 +75,9 @@
       </div>
       <div class="ci-body">
         @if (k8s) {
-          <pre class="ci-code">{{ k8s | json }}</pre>
+          <pre class="ci-code">{{ k8s }}</pre>
+        } @else if (errors.k8s) {
+          <p class="ci-empty error" role="alert">{{ errors.k8s }}</p>
         } @else {
           <p class="ci-empty">Select Generate to create this file for {{ projectName }}.</p>
         }

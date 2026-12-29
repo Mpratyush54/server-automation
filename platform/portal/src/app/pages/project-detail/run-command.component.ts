@@ -116,6 +116,12 @@ export class RunCommandComponent implements OnDestroy {
       if (this.current.status === 'error') this.error = this.current.reason || 'The command could not be started.';
       else this.poll();
     } catch (e: any) {
+      // The run was saved but could not start (502): show it in the history with its reason.
+      const failed = e?.error && typeof e.error === 'object' && e.error.id ? e.error : null;
+      if (failed) {
+        this.current = failed;
+        this.runs = [failed, ...this.runs.filter(r => r.id !== failed.id)];
+      }
       this.error = errorText(e, 'The command was not started. Try again.');
     } finally { this.running = false; }
   }

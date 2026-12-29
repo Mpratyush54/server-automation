@@ -23,7 +23,7 @@ import { ProjectOverviewComponent } from './project-overview.component';
 import { DeleteProjectDialogComponent, DeleteDialogResult } from './delete-project-dialog.component';
 import { ProjectSettingsSectionComponent } from './project-settings-section.component';
 import {
-  PROJECT_SECTIONS, ProjectSection, StatusView, anchorForTab, currentDeployment, deploymentNeverRan, deploymentStatus,
+  PROJECT_SECTIONS, ProjectSection, StatusView, anchorForTab, currentDeployment, deploymentNeverRan, deploymentStatus, isCurrentDeployment,
   monitoringViewForTab, projectStatus, sectionForTab, statusClass,
 } from './project-sections';
 import { ObsProjectComponent } from '../observability/obs-project.component';
@@ -949,6 +949,62 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   /** A record that never ran has no image to roll back to or restart. */
   depNeverRan(dep: any): boolean {
     return deploymentNeverRan(dep);
+  }
+
+  /** The environment's current release; Rollback and Restart are offered on it only. */
+  isCurrentDep(dep: any): boolean {
+    return isCurrentDeployment(dep, this.allDeployments);
+  }
+
+  // ── Push webhook (Configuration) ──
+  webhookStatus: any = null;
+  webhookError = '';
+  webhookBusy = false;
+
+  get isGitlabRepo(): boolean {
+    const url = String(this.project?.repositoryUrl || '').toLowerCase();
+    return !!url && !/^(https:\/\/|git@)github\.com[/:]/.test(url);
+  }
+
+  get webhookText(): string {
+    if (this.webhookBusy) return 'Checking…';
+    if (this.webhookError) return this.webhookError;
+    const s = this.webhookStatus;
+    if (!s) return 'Not checked yet.';
+    if (s.provider === 'github') {
+      return s.registered ? 'The GitHub App covers this repository. Events arrive on its webhook.' : 'The GitHub App is not installed on this repository. Install it to receive pushes.';
+    }
+    if (!s.registered) return 'Not registered. Pushes will not start builds or previews.';
+    if (!s.pushEvents || !s.mergeRequestEvents) return 'Registered, but some events are off. Register it again to fix this.';
+    return 'Registered. Pushes and merge requests reach Cairn.';
+  }
+
+  async checkWebhook() {
+    if (!this.project?.id) return;
+    this.webhookBusy = true;
+    this.webhookError = '';
+    try {
+      this.webhookStatus = await firstValueFrom(this.api.getWebhookStatus(this.project.id));
+    } catch (err: any) {
+      this.webhookStatus = null;
+      this.webhookError = errorText(err, 'The webhook could not be checked. Try again.');
+    } finally {
+      this.webhookBusy = false;
+    }
+  }
+
+  async registerWebhook() {
+    if (!this.project?.id) return;
+    this.webhookBusy = true;
+    this.webhookError = '';
+    try {
+      this.webhookStatus = await firstValueFrom(this.api.registerWebhook(this.project.id));
+      this.toast.ok(this.webhookStatus?.action === 'updated' ? 'Webhook updated' : 'Webhook registered');
+    } catch (err: any) {
+      this.webhookError = errorText(err, 'The webhook was not registered. Try again.');
+    } finally {
+      this.webhookBusy = false;
+    }
   }
 
   /** Failure summary and Argo CD / pod reasons of a failed deployment. */

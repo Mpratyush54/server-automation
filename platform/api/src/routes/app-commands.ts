@@ -77,7 +77,9 @@ router.post(base, expressAuthenticate, roles, requireRecentMfa(), route(async ({
   const run = await startCommandRun(env, input, { id: req.user?.id, email: req.user?.email }, repo);
   await logAudit({ userId: req.user?.id, action: 'app.command.run', targetType: 'Environment', targetId: env.id,
     metadata: { runId: run.id, workload: run.workload, container: run.container, argv: run.argv, shell: run.shell, timeoutSeconds: run.timeoutSeconds, status: run.status }, ip: req.ip });
-  return res.status(run.status === 'error' ? 502 : 202).json(detail(run));
+  // A run that could not start is saved with its reason; the reason is also the error text.
+  if (run.status === 'error') return res.status(502).json({ ...detail(run), error: run.reason || 'The command could not be started.' });
+  return res.status(202).json(detail(run));
 }));
 
 router.post(`${base}/:runId/cancel`, expressAuthenticate, roles, requireRecentMfa(), route(async ({ env, repo, req }, res) => {

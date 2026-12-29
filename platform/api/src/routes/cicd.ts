@@ -7,11 +7,20 @@ import { Project } from '../entities/Project';
 import { expressAuthenticate, expressRequireRole, AuthenticatedRequest, logAudit } from '../middleware/auth';
 import { UserRole } from '../entities/User';
 import { findInstallationForRepo, loadGithubApp } from '../lib/github-app';
-import { gitlabWebhookCredentials } from '../lib/gitlab-app';
+import { GitlabHookError, checkGitlabProjectHook, ensureGitlabProjectHook, gitlabHookUrl } from '../lib/gitlab-webhook';
 import { githubInstallUrl } from '../lib/git-app-store';
 import { integrationValue } from '../lib/integration-settings';
 
 const router = Router();
+
+function requestProto(req: Request): string {
+  return (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+}
+
+function hookError(res: Response, err: any) {
+  if (err instanceof GitlabHookError) return res.status(err.status).json({ error: err.message, code: err.code });
+  return res.status(400).json({ error: err?.message || String(err) });
+}
 
 router.post('/cicd/register-webhook/:projectId', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
   try {
@@ -27,39 +36,14 @@ router.post('/cicd/register-webhook/:projectId', expressAuthenticate, expressReq
       return res.status(400).json({ error: 'No repository URL configured for this project' });
     }
 
-    const webhookUrl = `${req.protocol}://${req.get('host')}/api/webhooks/gitlab`;
     const remote = parseGitRemote(project.repositoryUrl);
     if (!remote) return res.status(400).json({ error: 'Unsupported repository origin' });
 
     if (remote.provider === 'gitlab') {
-      const GITLAB_API = remote.apiBase;
-      // #35: token + hook secret from the automated GitLab connect; env values remain the fallback.
-      const { apiToken: TOKEN, secret: token } = await gitlabWebhookCredentials();
-      if (!token) return res.status(500).json({ error: 'GITLAB_WEBHOOK_SECRET must be configured' });
-      if (!TOKEN) return res.status(500).json({ error: 'GITLAB_TOKEN not configured (connect GitLab with "keep token" or set a linking token)' });
-
-      const projectIdPath = `${remote.owner}/${remote.repo}`;
-      const response = await fetch(`${GITLAB_API}/projects/${encodeURIComponent(projectIdPath)}/hooks`, {
-        method: 'POST',
-        redirect: 'error',
-        headers: {
-          'Authorization': `Bearer ${TOKEN}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          url: webhookUrl,
-          token,
-          push_events: true,
-          merge_requests_events: true,
-        }),
-      });
-
-      if (!response.ok) {
-        const err = await response.text();
-        return res.status(500).json({ error: `GitLab webhook registration failed: ${err}` });
-      }
-      await logAudit({ userId: (req as AuthenticatedRequest).user?.id, action: 'cicd.webhook.registered', targetType: 'Project', targetId: project.id, metadata: { provider: 'gitlab', mode: 'token' }, ip: req.ip });
-      return res.json({ success: true, message: 'Webhook registered on GitLab', webhookUrl });
+      // Adds the hook, or updates the one that already points here (events and secret).
+      const hook = await ensureGitlabProjectHook(project.repositoryUrl, gitlabHookUrl(req.get('host'), requestProto(req)));
+      await logAudit({ userId: (req as AuthenticatedRequest).user?.id, action: 'cicd.webhook.registered', targetType: 'Project', targetId: project.id, metadata: { provider: 'gitlab', mode: 'token', result: hook.action }, ip: req.ip });
+      return res.json({ success: true, message: hook.action === 'created' ? 'Webhook added on GitLab' : 'Webhook updated on GitLab', webhookUrl: hook.url, ...hook });
     }
 
     if (remote.provider === 'github') {
@@ -130,7 +114,33 @@ router.post('/cicd/register-webhook/:projectId', expressAuthenticate, expressReq
 
     return res.status(400).json({ error: 'Unsupported repository host. Only GitHub and GitLab are supported.' });
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    return hookError(res, err);
+  }
+});
+
+/**
+ * Whether push and merge request events reach this server for the project's repository.
+ * GitLab: the project hook pointing here. GitHub: the App installation that covers the repository.
+ */
+router.get('/cicd/webhook-status/:projectId', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+  try {
+    const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
+    if (access.ok === false) return res.status(access.status).json({ error: access.error });
+    const project = await (await getDb()).getRepository(Project).findOne({ where: { id: req.params.projectId } });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const remote = parseGitRemote(project.repositoryUrl);
+    if (!remote) return res.status(400).json({ error: 'Link a GitHub or GitLab repository first' });
+    if (remote.provider === 'gitlab') {
+      return res.json(await checkGitlabProjectHook(project.repositoryUrl, gitlabHookUrl(req.get('host'), requestProto(req))));
+    }
+    if (remote.provider === 'github') {
+      const app = await loadGithubApp();
+      const inst = app ? await findInstallationForRepo(remote.owner, remote.repo) : null;
+      return res.json({ provider: 'github', registered: !!inst, mode: 'github-app', installationId: inst?.installationId ?? null });
+    }
+    return res.status(400).json({ error: 'Unsupported repository host. Only GitHub and GitLab are supported.' });
+  } catch (err: any) {
+    return hookError(res, err);
   }
 });
 

@@ -32,3 +32,26 @@ it('does not re-inject release metadata into source-built workloads (set at appl
  expect(injectRelease).not.toHaveBeenCalled();
  expect(ctx.emit).toHaveBeenCalledWith('deploy.marker',{deploymentId:'rollback'});
 });
+it('stores the commit Argo CD resolved for a branch deploy, so a rollback can pin it', async () => {
+ const resolved='0123456789abcdef0123456789abcdef01234567';
+ mockDeployRepo.findOne.mockResolvedValue({id:'dep',projectId:'p',environmentId:'env',version:'1.0.0',imageTag:'latest',commitSha:'unknown',status:'deploying',metadata:{argo:{revision:resolved}}});
+ await deployOperation.steps.find(s=>s.name==='finalize')!.run({state:{deploymentId:'dep'},operationId:'op',emit:jest.fn()} as any);
+ expect(mockDeployRepo.save).toHaveBeenCalledWith(expect.objectContaining({commitSha:resolved,status:'deployed'}));
+});
+it('keeps a pinned commit and ignores a revision that is not a full SHA', async () => {
+ const { resolvedCommit } = await import('../../../src/lib/deploy-op');
+ expect(resolvedCommit({commitSha:'abc1234',metadata:{argo:{revision:'f'.repeat(40)}}})).toBeNull();
+ expect(resolvedCommit({commitSha:'unknown',metadata:{argo:{revision:'main'}}})).toBeNull();
+ expect(resolvedCommit({commitSha:'unknown',metadata:{}})).toBeNull();
+ expect(resolvedCommit({commitSha:'unknown',metadata:{argo:{revision:'F'.repeat(40)}}})).toBe('f'.repeat(40));
+});
+it('marks older successful deployments of the environment superseded', async () => {
+ const find=jest.fn(async()=>[{id:'old',status:'deployed',createdAt:new Date(1),deployedAt:new Date(2)},{id:'rollback',status:'deployed',createdAt:new Date(3),deployedAt:new Date(4)}]);
+ (mockDeployRepo as any).find=find;
+ try {
+  await deployOperation.steps.find(s=>s.name==='finalize')!.run(context());
+  expect(find).toHaveBeenCalledWith({where:{environmentId:'env',status:'deployed'}});
+  expect(mockDeployRepo.update).toHaveBeenCalledWith('old',{status:'superseded'});
+  expect(mockDeployRepo.update).not.toHaveBeenCalledWith('rollback',expect.anything());
+ } finally { delete (mockDeployRepo as any).find; }
+});

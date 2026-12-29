@@ -79,7 +79,7 @@ describe('Project detail sections (#185)', () => {
   });
 
   it('deployment history keeps role-gated rollback and restart', async () => {
-    const deps = [{ id: 'd1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'deployed', imageTag: 'x' }];
+    const deps = [{ id: 'd1', environmentId: 'e1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'deployed', imageTag: 'x' }];
     for (const [role, rollback, restart] of [['developer', false, false], ['tech_lead', true, false], ['devops', true, true]] as const) {
       TestBed.resetTestingModule();
       // The history table reads allDeployments (it can include skipped pushes).
@@ -89,6 +89,48 @@ describe('Project detail sections (#185)', () => {
       expect(labels.includes('Restart')).withContext(role).toBe(restart);
       fixture.destroy();
     }
+  });
+
+  it('offers Rollback and Restart on the current release only', async () => {
+    const deps = [
+      { id: 'd2', environmentId: 'e1', version: 'v2', branch: 'main', commitSha: 'def', status: 'deployed', imageTag: 'y', deployedAt: '2026-12-02T10:00:00Z' },
+      { id: 'd1', environmentId: 'e1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'superseded', imageTag: 'x', deployedAt: '2026-12-01T10:00:00Z' },
+    ];
+    const fixture = await render('devops', (c) => { c.section = 'deployments'; c.allDeployments = deps; c.deployments = deps; });
+    const labels = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).map((b) => b.textContent!.trim());
+    expect(labels.filter((l) => l === 'Restart').length).toBe(1);
+    expect(labels.filter((l) => l === 'Rollback').length).toBe(1);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Superseded');
+    fixture.destroy();
+  });
+
+  it('Configuration: checks and registers the GitLab push webhook', async () => {
+    const fixture = await render('devops', (c) => { c.section = 'configuration'; c.project.repositoryUrl = 'https://gitlab.com/acme/shop.git'; });
+    const c = fixture.componentInstance;
+    c.project.id = 'p1';
+    api.getWebhookStatus = jasmine.createSpy('getWebhookStatus').and.returnValue(of({ provider: 'gitlab', registered: false }));
+    api.registerWebhook = jasmine.createSpy('registerWebhook').and.returnValue(of({ provider: 'gitlab', registered: true, pushEvents: true, mergeRequestEvents: true, action: 'created' }));
+    const row = () => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="git-webhook"]')!;
+    const button = (label: string) => Array.from(row().querySelectorAll('button')).find((b) => b.textContent!.trim() === label) as HTMLButtonElement;
+    expect(row()).toBeTruthy();
+    await c.checkWebhook();
+    fixture.detectChanges();
+    expect(api.getWebhookStatus).toHaveBeenCalledWith('p1');
+    expect(row().textContent).toContain('Not registered');
+    expect(button('Register webhook')).toBeTruthy();
+    await c.registerWebhook();
+    fixture.detectChanges();
+    expect(api.registerWebhook).toHaveBeenCalledWith('p1');
+    expect(row().textContent).toContain('Registered. Pushes and merge requests reach Cairn.');
+    fixture.destroy();
+  });
+
+  it('Configuration: no Register action for GitHub repositories (the App delivers events)', async () => {
+    const fixture = await render('devops', (c) => { c.section = 'configuration'; });
+    const row = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="git-webhook"]')!;
+    const labels = Array.from(row.querySelectorAll('button')).map((b) => b.textContent!.trim());
+    expect(labels).toEqual(['Check webhook']);
+    fixture.destroy();
   });
 
   it('Settings: access form only for managers; generating a token uses the typed name and kind', async () => {

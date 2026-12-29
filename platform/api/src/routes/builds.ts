@@ -10,7 +10,8 @@ import { idempotency } from '../middleware/idempotency';
 import { requireProjectAccess } from '../lib/project-access';
 import { BuildLimitError, BuildSupersededError, assertManualBuildAllowed, buildsEnabled, enqueueBuild } from '../lib/build-op';
 import { fetchBranchCommits } from '../lib/git-remote';
-import { validateBuildRef } from '../lib/build-spec';
+import { BuildRefError, validateBuildRef } from '../lib/build-spec';
+import { userFacing } from '../lib/user-error';
 import { parseGitRemote } from '../lib/git-remote';
 import { RepositoryNotApprovedError, repositoryApproved, repositoryKey } from '../lib/repository-binding';
 
@@ -75,7 +76,10 @@ router.patch('/projects/:projectId/builds/settings', async (req, res) => {
     env.buildOnPush = buildOnPush; env.buildBranch = branch;
     await repo.save(env);
     return res.json({ id: env.id, buildOnPush, branch });
-  } catch { return res.status(400).json({ error: 'Could not save build settings; check the branch' }); }
+  } catch (error) {
+    if (error instanceof BuildRefError || (error as any)?.name === 'BuildRefError') return res.status(400).json({ error: 'Enter a valid branch name, such as main.' });
+    return res.status(400).json({ error: 'Could not save build settings; check the branch' });
+  }
 });
 
 router.post('/projects/:projectId/builds', idempotency('POST /projects/:projectId/builds'), async (req, res) => {
@@ -98,6 +102,9 @@ router.post('/projects/:projectId/builds', idempotency('POST /projects/:projectI
   } catch (error) {
     if (error instanceof BuildLimitError) return res.status(429).json({ error: error.message });
     if (error instanceof RepositoryNotApprovedError || error instanceof BuildSupersededError) return res.status(409).json({ error: error.message });
+    // Our own messages (invalid branch, builds off, registry missing, the Git provider's answer).
+    const safe = userFacing(error);
+    if (safe) return res.status(safe.status).json({ error: safe.message });
     return res.status(400).json({ error: 'Could not queue source build' });
   }
 });
