@@ -135,6 +135,12 @@ jest.mock('../../src/lib/project-db-ensure', () => {
     applyPostgresRoleAndDatabase: jest.fn().mockResolvedValue({ createdRole: true, createdDatabase: true }),
     dropPostgresRoleAndDatabase: jest.fn().mockResolvedValue(undefined),
     persistPostgresCreds: jest.fn().mockResolvedValue(undefined),
+    POSTGRES_PASSWORD_SECRET: 'POSTGRES_PASSWORD',
+    requireProjectEnvironment: jest.fn().mockResolvedValue({ id: 'e1111111-1111-1111-1111-111111111111', name: 'development' }),
+    UnknownEnvironmentError: class UnknownEnvironmentError extends Error {
+      readonly code = 'unknown_environment';
+      constructor(environment: string) { super(`This project has no environment named "${environment}".`); }
+    },
   };
 });
 
@@ -216,6 +222,20 @@ describe('Frontend & Backend Integration Tests', () => {
       expect(res.body.password).toBeDefined();
       expect(res.body.host).toBe('localhost');
       expect(res.body.port).toBe(5432);
+    });
+
+    it('refuses an environment name the project does not have', async () => {
+      const ensure = jest.requireMock('../../src/lib/project-db-ensure');
+      ensure.requireProjectEnvironment.mockRejectedValueOnce(new ensure.UnknownEnvironmentError('postgres'));
+      const res = await request(app)
+        .post(`/api/projects/${mockProject.id}/databases/provision`)
+        .set('Authorization', `Bearer ${portalToken}`)
+        .send({ environment: 'postgres' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('unknown_environment');
+      expect(res.body.error).toContain('postgres');
+      expect(ensure.persistPostgresCreds).not.toHaveBeenCalledWith(expect.anything(), 'postgres', expect.anything(), expect.anything());
     });
 
     it('should fail with 403 Forbidden for a regular developer user', async () => {

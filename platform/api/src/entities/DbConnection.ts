@@ -28,6 +28,30 @@ export class DbConnection {
   @Column({ type: 'enum', enum: DbType, name: 'db_type' })
   dbType: DbType;
 
+  /** Environment the database belongs to (set for databases Cairn provisioned). */
+  @Column({ type: 'uuid', nullable: true, name: 'environment_id' })
+  environmentId: string | null;
+
+  /** Display name, e.g. the database name. */
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  name: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  host: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  port: number | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true, name: 'database_name' })
+  databaseName: string | null;
+
+  /**
+   * Key of the project secret (in this environment) that holds the password, e.g. POSTGRES_PASSWORD.
+   * The password itself is never stored on this row.
+   */
+  @Column({ type: 'varchar', length: 120, nullable: true, name: 'secret_ref' })
+  secretRef: string | null;
+
   @Column({ type: 'int', default: 10, name: 'pool_size' })
   poolSize: number;
 

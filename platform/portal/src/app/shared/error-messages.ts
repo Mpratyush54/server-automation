@@ -81,6 +81,10 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
   dns_not_ready:
     { message: 'DNS does not point to this server yet. Add the records shown, or save anyway.', useServerText: true },
 
+  // Databases
+  unknown_environment:
+    { message: 'This project has no environment with that name. Pick one from the list.', useServerText: true },
+
   // Server (host) operations and backups
   host_operations_disabled:
     { message: 'Portal actions on the server are off. Run the command on the server instead.', useServerText: true, action: SETTINGS },

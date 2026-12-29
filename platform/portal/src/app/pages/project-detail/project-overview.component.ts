@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 import {
   ProjectSection, StatusView, currentDeployment, deploymentStatus, sortDeployments, statusClass,
 } from './project-sections';
+import { argoView } from './argo-status';
 
 interface EnvRow {
   env: any;
@@ -77,14 +78,11 @@ export class ProjectOverviewComponent {
     return url.replace(/\.git$/, '');
   }
 
+  /** Worst Argo CD state across environments, labelled with that environment's name. */
   get argoTone(): StatusView | null {
-    if (!this.argoStatus) return null;
-    const health = String(this.argoStatus.healthStatus || 'Unknown');
-    const sync = String(this.argoStatus.syncStatus || 'Unknown');
-    if (this.argoStatus.connected === false) return { label: 'Not connected', tone: 'neutral' };
-    if (health === 'Degraded' || health === 'Missing') return { label: `${health}, ${sync}`, tone: 'down' };
-    if (health === 'Progressing' || sync === 'OutOfSync') return { label: `${health}, ${sync}`, tone: 'warn' };
-    if (health === 'Healthy' && sync === 'Synced') return { label: 'Healthy, synced', tone: 'ok' };
-    return { label: `${health}, ${sync}`, tone: 'neutral' };
+    const view = argoView(this.argoStatus);
+    if (!view) return null;
+    const env = this.argoStatus?.environment;
+    return env ? { label: `${env}: ${view.label}`, tone: view.tone } : view;
   }
 }

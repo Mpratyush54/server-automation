@@ -150,10 +150,16 @@ export interface RoleFlags {
 const SETTINGS_TABS: { tab: string; label: string; keywords: string[]; devOps: boolean; admin?: boolean }[] = [
   { tab: 'login', label: 'Sign-in', keywords: ['oauth', 'login', 'sso'], devOps: true },
   { tab: 'integrations', label: 'Git linking', keywords: ['github', 'gitlab', 'git', 'integrations'], devOps: false },
-  { tab: 'smtp', label: 'Email', keywords: ['smtp', 'mail'], devOps: true, admin: true },
+  { tab: 'capacity', label: 'Capacity', keywords: ['cpu', 'memory', 'resources', 'servers', 'fit'], devOps: false },
+  { tab: 'smtp', label: 'Email', keywords: ['smtp', 'mail', 'email', 'ses'], devOps: true, admin: true },
   { tab: 'storage', label: 'Storage', keywords: ['s3', 'minio', 'backup'], devOps: true },
+  { tab: 'usage', label: 'Usage and costs', keywords: ['usage', 'costs', 'billing', 'spend'], devOps: true },
   { tab: 'rotate', label: 'Rotate passwords', keywords: ['keys', 'rotation', 'secrets', 'passwords'], devOps: true },
   { tab: 'security', label: 'Security', keywords: ['mfa', 'two-factor', '2fa', 'policy', 'backups', 'recovery'], devOps: true },
+  { tab: 'backups', label: 'Backups', keywords: ['backups', 'recovery backups', 'restore', 'disaster recovery'], devOps: true },
+  { tab: 'dns', label: 'DNS records', keywords: ['dns', 'records', 'spf', 'dkim', 'domain'], devOps: true },
+  { tab: 'license', label: 'License', keywords: ['license', 'plan', 'key'], devOps: true, admin: true },
+  { tab: 'upgrade', label: 'Upgrade', keywords: ['upgrade', 'update', 'version', 'release'], devOps: true, admin: true },
 ];
 
 const PAGE_KEYWORDS: Record<string, string[]> = {

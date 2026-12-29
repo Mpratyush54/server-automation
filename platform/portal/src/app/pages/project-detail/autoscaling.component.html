@@ -7,7 +7,8 @@
     <div class="cfg-field">
       <label><input type="checkbox" [id]="environmentId + '-autoscaling'" name="enabled" [(ngModel)]="settings.enabled" (ngModelChange)="scheduleCheck()" [disabled]="!canEdit || loading || saving"> Enable autoscaling</label>
       @if (loading) { <p class="hint">Loading scaling status…</p> }
-      @if (namespace) { <p class="hint">Workload namespace: {{ namespace }}</p> }
+      @if (!loading && !deployed) { <p class="hint" data-testid="autoscaling-not-deployed">Not deployed yet. These settings apply after the first deploy.</p> }
+      @else if (namespace) { <p class="hint">Workload namespace: {{ namespace }}</p> }
       @for (workload of workloads; track workload.name) {
         <p class="hint">{{ workload.name }}: {{ workload.currentReplicas }} replicas, {{ workload.readyReplicas }} ready
           <span [class]="status(workload) === 'active' ? 'status status-ok' : 'status status-warn'">{{ status(workload) }}</span>

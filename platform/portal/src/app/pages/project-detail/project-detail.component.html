@@ -304,7 +304,7 @@
     @if (project) { <div id="releases"><app-releases-panel [projectId]="project.id" /></div> }
 
     <div id="gitops" class="stack">
-      <app-argocd-panel [project]="project" [status]="argoStatus" (reload)="loadArgoStatus()" />
+      <app-argocd-panel [project]="project" [statuses]="argoStatuses" (reload)="loadArgoStatus()" />
       <!-- Live resource topology (#31): lazy chunk, loaded when scrolled into view -->
       @if (project?.id) {
         @defer (on viewport) {
@@ -461,16 +461,15 @@
               <div class="panel-body">
                 <div class="form-group">
                   <label for="provision-env">Environment</label>
-                  <select id="provision-env" [(ngModel)]="newDb.dbType">
-                    <option value="production">Production</option>
-                    <option value="staging">Staging</option>
-                    <option value="preview">Preview / feature</option>
+                  <select id="provision-env" [(ngModel)]="provisionEnv" [disabled]="!(project.environments || []).length">
+                    @for (env of project.environments || []; track env.id) { <option [value]="env.name">{{ env.name }}</option> }
                   </select>
+                  @if (!(project.environments || []).length) { <span class="form-hint">This project has no environments yet. Add one first.</span> }
                   <span class="form-hint">Creates a private PostgreSQL database for this environment and gives the password to your app as a secret. <a href="https://cairnpaas.dev/docs/guides/databases" target="_blank" rel="noopener">Learn more</a></span>
                 </div>
               </div>
               <div class="panel-footer">
-                <button type="button" class="btn" (click)="provisionDb(newDb.dbType)" [disabled]="provisioningDb">
+                <button type="button" class="btn" (click)="provisionDb(provisionEnv)" [disabled]="provisioningDb || !provisionEnv">
                   {{ provisioningDb ? 'Creating…' : 'Create database' }}
                 </button>
               </div>
@@ -487,6 +486,8 @@
               <thead>
                 <tr>
                   <th>Type</th>
+                  <th>Database</th>
+                  <th>Environment</th>
                   <th>Status</th>
                   <th>Max connections</th>
                   <th>In use / idle</th>
@@ -497,6 +498,11 @@
                 @for (db of dbConnections; track db.id ?? $index) {
                   <tr>
                     <td><span class="badge">{{ dbTypeLabel(db.dbType) }}</span></td>
+                    <td>
+                      <span class="mono">{{ db.name || db.databaseName || '—' }}</span>
+                      @if (db.host) { <span class="cell-sub mono">{{ db.host }}{{ db.port ? ':' + db.port : '' }}</span> }
+                    </td>
+                    <td>{{ environmentName(db.environmentId) }}</td>
                     <td><span class="status" [class.status-ok]="db.status === 'connected'" [class.status-down]="db.status !== 'connected'">{{ db.status | titlecase }}</span></td>
                     <td>{{ db.poolSize }}</td>
                     <td class="mono">{{ db.activeCount || 0 }} / {{ db.idleCount || 0 }}</td>
@@ -513,7 +519,7 @@
                   </tr>
                 }
                 @if (dbConnections.length === 0) {
-                  <tr class="empty-row"><td colspan="5">No databases yet. A database keeps your app's data between deployments.@if (role === 'devops') { Create one above for an environment.} @else { Ask a DevOps member to create one.}</td></tr>
+                  <tr class="empty-row"><td colspan="7">No databases yet. A database keeps your app's data between deployments.@if (role === 'devops') { Create one above for an environment.} @else { Ask a DevOps member to create one.}</td></tr>
                 }
               </tbody>
             </table>
@@ -606,7 +612,11 @@
                   <td class="secondary">{{ file.createdAt | date:'short' }}</td>
                   <td>
                     <div class="actions">
-                      <a [href]="file.cdnUrl" target="_blank" rel="noopener" class="btn btn-sm">Download</a>
+                      <button type="button" class="btn btn-sm" (click)="downloadFile(file)" [disabled]="!file.cdnUrl || downloadingFileId === file.id"
+                        [attr.title]="file.cdnUrl ? null : 'The upload was not finished, so there is nothing to download yet.'">
+                        {{ downloadingFileId === file.id ? 'Downloading…' : 'Download' }}
+                      </button>
+                      @if (!file.cdnUrl) { <span class="cell-sub">Upload not finished</span> }
                       <button type="button" class="btn btn-sm btn-danger" (click)="deleteFile(file.id)">Delete</button>
                     </div>
                   </td>

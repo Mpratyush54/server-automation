@@ -60,6 +60,11 @@ describe('ProjectOverviewComponent (#185)', () => {
     expect(el.textContent).toContain('No heartbeat data');
   });
 
+  it('labels the Argo CD state with its environment', () => {
+    const el: HTMLElement = render({ argoStatus: { connected: true, syncStatus: 'OutOfSync', healthStatus: 'Degraded', environment: 'production' } }).nativeElement;
+    expect(el.textContent).toContain('production: Degraded, OutOfSync');
+  });
+
   it('shows empty states and emits navigation from quick links', () => {
     const fixture = render({ deployments: [], project: { ...project, environments: [] } });
     const el: HTMLElement = fixture.nativeElement;

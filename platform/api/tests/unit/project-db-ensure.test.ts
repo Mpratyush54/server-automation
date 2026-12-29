@@ -245,6 +245,17 @@ describe('project-db-ensure', () => {
     expect(store.every((s) => s.environmentId === 'development')).toBe(true);
   });
 
+  it('refuses to save provisioned credentials under an environment name the project lacks', async () => {
+    const { persistPostgresCreds, UnknownEnvironmentError } = require('../../src/lib/project-db-ensure');
+    const creds = { dbName: 'plat_x', username: 'plat_x_user', password: 'pw', host: 'pg', port: 5432 };
+    await expect(persistPostgresCreds('proj-1', 'postgres', creds, { strictEnvironment: true }))
+      .rejects.toBeInstanceOf(UnknownEnvironmentError);
+    expect(store).toEqual([]);
+    mockEnvRows.push({ id: 'env-prod', projectId: 'proj-1', name: 'production' });
+    await persistPostgresCreds('proj-1', 'production', creds, { strictEnvironment: true });
+    expect(store.every((s) => s.environmentId === 'env-prod')).toBe(true);
+  });
+
   it('quotes an injected password as a literal using the pg client', async () => {
     project.databaseResources = { development: { dbName: 'plat_existing', username: 'plat_existing_user' } };
     const password = `x'; ALTER ROLE postgres SUPERUSER; --`;

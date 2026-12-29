@@ -37,6 +37,7 @@ import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSour
 import { fitWarning } from '../../shared/capacity/capacity-view';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { ARGO_OFFLINE, defaultArgoEnvironment, worstArgoStatus } from './argo-status';
 
 /** Query params that belong to a monitoring view; cleared when leaving it. */
 const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'service'] as const;
@@ -93,9 +94,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   generatedKeyPlaintext = '';
   generatedKeyKind: 'server' | 'browser' = 'server';
 
-  // GitOps / ArgoCD Pods
-  pods: any[] = [];
-  k8sConnected = false;
+  // Argo CD: status per environment name, and the worst of them for the overview.
+  argoStatuses: Record<string, any> = {};
   argoStatus: any = null;
 
   // API Metrics
@@ -103,6 +103,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   // Databases
   newDb = { dbType: 'postgres', poolSize: 10 };
+  /** Environment name for "New database"; production or the first environment. */
+  provisionEnv = '';
   testingDbId = '';
   provisioningDb = false;
   provisionedCreds: any = null;
@@ -232,6 +234,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         this.deployDto.environmentId = this.project.environments[0].id;
         this.onDeployEnvChange(false);
       }
+      const envNames = (this.project?.environments || []).map((e: any) => e.name);
+      if (!envNames.includes(this.provisionEnv)) this.provisionEnv = defaultArgoEnvironment(this.project?.environments);
       this.projectSettings = {
         repositoryUrl: this.project?.repositoryUrl || '',
         gitRevision: this.project?.gitRevision || '',
@@ -246,7 +250,6 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     await this.loadMetrics();
     await this.loadDbConnections();
     await this.loadTokens();
-    await this.loadK8sPods();
     await this.loadArgoStatus();
     await this.loadMembers();
     this.loaded = true;
@@ -322,10 +325,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
     if (s === 'monitoring') await this.loadMonitoringData();
     if (s === 'data') await this.loadBackups();
-    if (s === 'deployments') {
-      await this.loadK8sPods();
-      await this.loadArgoStatus();
-    }
+    if (s === 'deployments') await this.loadArgoStatus();
   }
 
   hasInFlightDeploy(): boolean {
@@ -515,6 +515,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     } catch { this.metrics = []; }
   }
 
+  /** Name of a project environment by id, for the Databases table. */
+  environmentName(id: string | null | undefined): string {
+    if (!id) return '—';
+    return (this.project?.environments || []).find((e: any) => e.id === id)?.name || '—';
+  }
+
   async loadDbConnections() {
     if (!this.project) return;
     try {
@@ -611,6 +617,29 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
   }
 
+  downloadingFileId = '';
+
+  /** Fetches the file with the sign-in header and saves it under its own name. */
+  async downloadFile(file: any) {
+    if (!file?.id || !file.cdnUrl || this.downloadingFileId) return;
+    this.downloadingFileId = file.id;
+    try {
+      const blob = await firstValueFrom(this.api.downloadFile(file.id));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.originalName || 'download';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: any) {
+      this.toast.error('File was not downloaded: ' + errorText(err));
+    } finally {
+      this.downloadingFileId = '';
+    }
+  }
+
   async loadTokens() {
     if (!this.project) return;
     try {
@@ -654,36 +683,19 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     this.generatedKeyPlaintext = '';
   }
 
-  // GitOps / ArgoCD Pods Methods
-  async loadK8sPods() {
-    if (!this.project) return;
-    try {
-      const res = await firstValueFrom(this.api.getPods());
-      this.k8sConnected = res.k8sConnected;
-      const allPods = res.k8sConnected ? res.pods || [] : [];
-      const projNameLower = this.project.name.toLowerCase();
-      this.pods = allPods.filter((pod: any) => 
-        pod.name.toLowerCase().includes(projNameLower) || 
-        pod.namespace.toLowerCase().includes(projNameLower) ||
-        (pod.namespace === 'preview' && pod.name.toLowerCase().includes(projNameLower))
-      );
-    } catch {
-      this.pods = [];
-      this.k8sConnected = false;
-    }
-  }
-
+  /** Argo CD status of every environment; the overview shows the worst one. */
   async loadArgoStatus() {
     if (!this.project) return;
-    try {
-      this.argoStatus = await firstValueFrom(this.api.getArgoCDStatus(this.project.id));
-    } catch {
-      this.argoStatus = {
-        connected: false,
-        syncStatus: 'Offline',
-        healthStatus: 'Unknown'
-      };
-    }
+    const envs: any[] = this.project.environments || [];
+    const results = await Promise.all(envs.map(async (env: any) => {
+      try {
+        return [env.name, await firstValueFrom(this.api.getArgoCDStatus(this.project.id, env.name))] as const;
+      } catch {
+        return [env.name, { ...ARGO_OFFLINE }] as const;
+      }
+    }));
+    this.argoStatuses = Object.fromEntries(results);
+    this.argoStatus = worstArgoStatus(this.argoStatuses) ?? { ...ARGO_OFFLINE };
   }
 
   async loadApiMetrics() {
@@ -718,52 +730,48 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   loadingLogs = false;
   private logPollInterval?: any;
 
-  async openPodLogs(pod: any) {
+  private selectedPodEnvironmentId = '';
+
+  /** Opened from the topology graph; reads logs through the project-scoped API. */
+  async openPodLogs(pod: { name: string; namespace: string; environmentId: string }) {
     this.selectedPodName = pod.name;
     this.selectedPodNamespace = pod.namespace;
+    this.selectedPodEnvironmentId = pod.environmentId;
     this.showLogsModal = true;
-    this.podLogsText = 'Connecting to pod container logs...';
-    await this.fetchPodLogs();
-
-    if (this.logPollInterval) clearInterval(this.logPollInterval);
-    this.logPollInterval = setInterval(() => this.fetchPodLogs(), 3000);
+    this.podLogsText = 'Loading logs…';
+    this.stopLogPolling();
+    if (await this.fetchPodLogs()) {
+      this.logPollInterval = setInterval(() => this.fetchPodLogs(), 3000);
+    }
   }
 
-  async fetchPodLogs() {
+  /** Returns false (and stops polling) when the logs could not be read. */
+  async fetchPodLogs(): Promise<boolean> {
+    if (!this.project) return false;
     this.loadingLogs = true;
     try {
-      const res = await firstValueFrom(this.api.getPodLogs(this.selectedPodNamespace, this.selectedPodName));
-      this.podLogsText = res.logs || 'No log output returned from container.';
+      const res = await firstValueFrom(this.api.getContainerLogs(this.project.id, this.selectedPodEnvironmentId, this.selectedPodName));
+      this.podLogsText = res.logs || 'This container has not written any logs yet.';
+      return true;
     } catch (err: any) {
-      this.podLogsText = `Error fetching logs: ${err.message}`;
+      this.stopLogPolling();
+      this.podLogsText = errorText(err, 'Logs could not be loaded. Try again.');
+      return false;
     } finally {
       this.loadingLogs = false;
     }
   }
 
-  closeLogsModal() {
-    this.showLogsModal = false;
+  private stopLogPolling() {
     if (this.logPollInterval) {
       clearInterval(this.logPollInterval);
       this.logPollInterval = undefined;
     }
   }
 
-  async restartPod(pod: any) {
-    const ok = await this.dialog.confirm({
-      title: `Restart pod ${pod.name}?`,
-      message: `The pod is deleted in namespace ${pod.namespace} and its controller starts a new one. Requests to it fail until the new pod is ready.`,
-      confirmLabel: 'Restart pod',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await firstValueFrom(this.api.deletePod(pod.namespace, pod.name));
-      this.toast.ok('Pod restarted. Its controller is starting a new one.');
-      await this.loadK8sPods();
-    } catch (err: any) {
-      this.toast.error('Pod was not restarted: ' + errorText(err));
-    }
+  closeLogsModal() {
+    this.showLogsModal = false;
+    this.stopLogPolling();
   }
 
   // Databases Methods
@@ -1031,10 +1039,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
     this.scrollActiveTabIntoView();
     if (section === 'overview' || section === 'deployments') this.loadDeployments();
-    if (section === 'deployments') {
-      this.loadK8sPods();
-      this.loadArgoStatus();
-    }
+    if (section === 'deployments') this.loadArgoStatus();
     if (section === 'monitoring') this.loadMonitoringData();
     if (section === 'data') this.loadBackups();
     if (section === 'settings') this.loadMembers();
