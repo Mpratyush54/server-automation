@@ -33,7 +33,8 @@ export async function forwardToLoki(logs: any[], scrubOpts?: ScrubOptions): Prom
   if (!logs.length || !lokiConfigured()) return;
   try {
     const metadataMode = lokiScopeMode() === 'metadata';
-    const byStream = new Map<string, { stream: Record<string, string>; values: any[] }>();
+    // Lines grouped per label set, for this one push only.
+    const byStream: Record<string, { stream: Record<string, string>; values: any[] }> = {};
     for (const log of logs) {
       const scrubbed = scrubOpts ? scrubValue(log, { ...scrubOpts, target: 'logs' }) : log;
       const projectId = label(scrubbed.projectId);
@@ -50,10 +51,8 @@ export async function forwardToLoki(logs: any[], scrubOpts?: ScrubOptions): Prom
       if (projectId && metadataMode) value.push({ [PROJECT_LABEL]: projectId });
 
       const key = JSON.stringify(stream);
-      const entry = byStream.get(key) ?? { stream, values: [] };
-      entry.values.push(value);
-      byStream.set(key, entry);
+      (byStream[key] ??= { stream, values: [] }).values.push(value);
     }
-    await axios.post(`${backendUrl('loki')}/loki/api/v1/push`, { streams: [...byStream.values()] }, { timeout: 3000 });
+    await axios.post(`${backendUrl('loki')}/loki/api/v1/push`, { streams: Object.values(byStream) }, { timeout: 3000 });
   } catch { /* best-effort forward */ }
 }
