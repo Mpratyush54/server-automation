@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { StepUpService } from '../../services/step-up.service';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { describeApiError } from '../../shared/error-messages';
 
 export interface EmailPreset {
   id: string;
@@ -157,12 +158,16 @@ export function payloadFromForm(f: EmailForm): Record<string, unknown> {
       <div class="st-row">
         <div class="st-label">
           <label for="em-user">Sign-in</label>
-          <p>Stored encrypted. Leave the password blank to keep it.</p>
+          <p>Stored encrypted. Leave the password blank to keep it, unless you change the server, port or username.</p>
         </div>
         <div class="st-field">
           <input id="em-user" [(ngModel)]="form.username" [placeholder]="usernameHint" autocomplete="off" aria-label="Username" [readonly]="!view.editable">
-          <input id="em-pass" type="password" [(ngModel)]="form.password" autocomplete="new-password" aria-label="Password"
-                 [placeholder]="view.config?.hasPassword ? 'Saved. Type to replace' : 'Password'" [readonly]="!view.editable">
+          <input id="em-pass" type="password" [(ngModel)]="form.password" (ngModelChange)="passwordError = ''" autocomplete="new-password" aria-label="Password"
+                 [placeholder]="view.config?.hasPassword ? 'Saved. Type to replace' : 'Password'" [readonly]="!view.editable"
+                 [attr.aria-invalid]="passwordError ? 'true' : null" [attr.aria-describedby]="passwordError ? 'em-pass-err' : null">
+          @if (passwordError) {
+            <p id="em-pass-err" class="st-msg st-err" role="alert" data-testid="email-pass-error">{{ passwordError }}</p>
+          }
         </div>
       </div>
 
@@ -231,6 +236,8 @@ export class EmailSettingsComponent implements OnInit {
   loadError = '';
   saving = false;
   testing = false;
+  /** Shown under the password field when the API asks for it again (smtp_password_required). */
+  passwordError = '';
   form: EmailForm = formFromConfig(null, []);
 
   async ngOnInit() {
@@ -266,11 +273,18 @@ export class EmailSettingsComponent implements OnInit {
 
   async save() {
     this.saving = true;
+    this.passwordError = '';
     try {
       await this.stepUp.run(() => firstValueFrom(this.api.saveEmailSettings(payloadFromForm(this.form))), 'Change email settings');
       this.toast.ok('Email settings saved');
       await this.load();
     } catch (err) {
+      const d = describeApiError(err);
+      if (d.code === 'smtp_password_required') {
+        this.passwordError = d.text;
+        document.getElementById('em-pass')?.focus();
+        return;
+      }
       this.toast.error('Not saved: ' + errorText(err));
     } finally {
       this.saving = false;

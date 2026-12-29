@@ -81,6 +81,10 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
   dns_not_ready:
     { message: 'DNS does not point to this server yet. Add the records shown, or save anyway.', useServerText: true },
 
+  // E-mail settings
+  smtp_password_required:
+    { message: 'Enter the password again. It is needed when the server, port or username changes.' },
+
   // Server (host) operations and backups
   host_operations_disabled:
     { message: 'Portal actions on the server are off. Run the command on the server instead.', useServerText: true, action: SETTINGS },

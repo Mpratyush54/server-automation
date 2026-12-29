@@ -35,6 +35,17 @@ async function statusFor(row: SmtpConfig | null) {
   return s ? { lastSendAt: s.at, ok: s.ok, error: s.error } : null;
 }
 
+/** Host, port or username differ from the stored row (host compared without case). */
+export function serverChanged(
+  existing: Pick<SmtpConfig, 'host' | 'port' | 'username'>,
+  input: { host: string; port: number; username: string | null },
+): boolean {
+  const host = (h: string | null | undefined) => String(h || '').trim().toLowerCase();
+  return host(existing.host) !== host(input.host)
+    || Number(existing.port || 0) !== Number(input.port)
+    || String(existing.username || '') !== String(input.username || '');
+}
+
 /** GET /api/settings/email: active settings (no password), where they come from, status, presets, DNS records. */
 router.get('/settings/email', expressAuthenticate, adminOnly, async (_req: Request, res: Response) => {
   try {
@@ -56,7 +67,10 @@ router.get('/settings/email', expressAuthenticate, adminOnly, async (_req: Reque
   }
 });
 
-/** PUT /api/settings/email: save the settings. A blank password keeps the stored one. */
+/**
+ * PUT /api/settings/email: save the settings. A blank password keeps the stored one, unless the
+ * host, port or username changed: then it is a 400 smtp_password_required.
+ */
 router.put('/settings/email', expressAuthenticate, adminOnly, requireHumanJwt, requireRecentMfa(), async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
   if (envOverrides()) {
@@ -72,6 +86,15 @@ router.put('/settings/email', expressAuthenticate, adminOnly, requireHumanJwt, r
     const repo = (await getDb()).getRepository(SmtpConfig);
     const existing = await loadDefaultRow();
     const passwordChanged = input.password !== undefined;
+    // The stored password belongs to one server and account. Keeping it while the host, port or
+    // username changes would send it to a different server, so it must be typed again then.
+    const storedSecret = existing?.password ?? existing?.apiKey ?? null;
+    if (existing && storedSecret && !passwordChanged && serverChanged(existing, input)) {
+      return res.status(400).json({
+        error: 'Enter the password again: the server, port or username changed.',
+        code: 'smtp_password_required',
+      });
+    }
     const row = repo.create({
       ...(existing || {}),
       name: existing?.name || 'Email',

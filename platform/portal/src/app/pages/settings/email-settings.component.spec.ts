@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
 import { EmailSettingsComponent, formFromConfig, payloadFromForm, sesRegion, EmailPreset } from './email-settings.component';
 import { ApiService } from '../../services/api.service';
+import { StepUpService } from '../../services/step-up.service';
 
 const PRESETS: EmailPreset[] = [
   { id: 'ses', label: 'Amazon SES', host: 'email-smtp.us-east-1.amazonaws.com', port: 587, tlsMode: 'starttls', region: true },
@@ -34,7 +36,10 @@ describe('EmailSettingsComponent', () => {
     api = jasmine.createSpyObj<ApiService>('ApiService', ['getEmailSettings', 'saveEmailSettings', 'sendTestEmail', 'removeEmailSettings']);
     await TestBed.configureTestingModule({
       imports: [EmailSettingsComponent],
-      providers: [{ provide: ApiService, useValue: api }],
+      providers: [
+        { provide: ApiService, useValue: api },
+        { provide: StepUpService, useValue: { run: (fn: () => Promise<unknown>) => fn() } },
+      ],
     }).compileComponents();
   });
 
@@ -59,5 +64,28 @@ describe('EmailSettingsComponent', () => {
     expect(el.querySelector('[data-testid="email-save"]')).toBeNull();
     expect(el.querySelector('[data-testid="email-test"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="email-dns"]')?.textContent).toContain('include:amazonses.com');
+  });
+
+  it('asks for the password again under the field when the server changed', async () => {
+    api.getEmailSettings.and.returnValue(of({
+      configured: true, source: 'database', editable: true, envVars: [], presets: PRESETS,
+      config: { host: 'smtp.sendgrid.net', port: 587, tlsMode: 'starttls', username: 'apikey', fromEmail: 'a@b.co', hasPassword: true },
+      status: null, dnsRecords: [],
+    }));
+    api.saveEmailSettings.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 400, error: { error: 'Enter the password again: the server, port or username changed.', code: 'smtp_password_required' },
+    })));
+    const f = TestBed.createComponent(EmailSettingsComponent);
+    f.detectChanges();
+    await f.whenStable();
+    f.componentInstance.form.host = 'smtp.other.example';
+    await f.componentInstance.save();
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    const msg = el.querySelector('[data-testid="email-pass-error"]')?.textContent || '';
+    expect(msg).toContain('Enter the password again');
+    expect(msg).not.toContain('smtp_password_required');
+    expect(el.querySelector('#em-pass')?.getAttribute('aria-invalid')).toBe('true');
+    expect(f.componentInstance.saving).toBeFalse();
   });
 });

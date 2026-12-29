@@ -142,6 +142,33 @@ describe('saving', () => {
     expect(repoFor('SmtpConfig').rows[0]).toMatchObject({ id: 'legacy', isDefault: true, password: 'legacy-secret', fromName: 'Ops' });
   });
 
+  it('changing the host, port or username needs the password again', async () => {
+    await request(app()).put('/api/settings/email').set(as('admin', true)).send(BODY);
+    for (const change of [{ region: undefined, host: 'smtp.elsewhere.test' }, { port: 2525 }, { username: 'someone-else' }]) {
+      const r = await request(app()).put('/api/settings/email').set(as('admin', true)).send({ ...BODY, password: '', ...change });
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe('smtp_password_required');
+      expect(r.body.error).toMatch(/password again/);
+    }
+    expect(repoFor('SmtpConfig').rows[0]).toMatchObject({ host: 'email-smtp.us-east-1.amazonaws.com', port: 587, username: 'AKIASESUSER' });
+    // Same server, different host letter case: the stored password is kept.
+    const sameHost = await request(app()).put('/api/settings/email').set(as('admin', true))
+      .send({ ...BODY, region: undefined, host: 'EMAIL-SMTP.us-east-1.amazonaws.com', password: '' });
+    expect(sameHost.status).toBe(200);
+    // With the password typed again the change saves.
+    const ok = await request(app()).put('/api/settings/email').set(as('admin', true))
+      .send({ ...BODY, region: undefined, host: 'smtp.elsewhere.test', password: 'new-secret' });
+    expect(ok.status).toBe(200);
+    expect(repoFor('SmtpConfig').rows[0]).toMatchObject({ host: 'smtp.elsewhere.test', password: 'new-secret' });
+  });
+
+  it('a server without a stored password can change host without one', async () => {
+    await request(app()).put('/api/settings/email').set(as('admin', true)).send({ ...BODY, password: undefined, username: null });
+    const r = await request(app()).put('/api/settings/email').set(as('admin', true))
+      .send({ ...BODY, region: undefined, host: 'relay.internal.test', password: '', username: null, tlsMode: 'none', port: 25 });
+    expect(r.status).toBe(200);
+  });
+
   it('invalid input is a 400 with a plain message', async () => {
     const r = await request(app()).put('/api/settings/email').set(as('admin', true)).send({ ...BODY, fromEmail: 'nope' });
     expect(r.status).toBe(400);

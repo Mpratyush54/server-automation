@@ -6,7 +6,7 @@ Cairn can email people when they are given an account, when a deploy fails and w
 
 1. Open **Settings > Email**. Only admins see this tab.
 2. Pick a **Service**. Cairn fills in the server, port and encryption. Pick **Other SMTP server** for anything else.
-3. Enter the **Sign-in** username and password for the mail server. The password is stored encrypted and never shown again. Leave it blank later to keep it.
+3. Enter the **Sign-in** username and password for the mail server. The password is stored encrypted and never shown again. Leave it blank later to keep it. If you change the server, port or username, enter the password again.
 4. Enter the **Sender**: the from address, a name (for example `Cairn`) and, if you want, a reply-to address.
 5. Choose **Save**. You are asked for a two-factor code if you have not confirmed one in the last 15 minutes.
 6. Choose **Send test email**. The test goes to your own address. The page shows when the last email was sent and whether it worked.
@@ -123,7 +123,7 @@ Every email has a plain-text part and a simple HTML part.
 | Method and path | Who | What |
 |---|---|---|
 | `GET /api/settings/email` | Admin | Settings without the password, where they come from (`env`, `database` or `none`), last send status, presets and DNS records |
-| `PUT /api/settings/email` | Admin, recent two-factor | Save. Fields: `host` or `region`, `port`, `tlsMode`, `username`, `password` (blank keeps it, `clearPassword: true` removes it), `fromEmail`, `fromName`, `replyTo` |
+| `PUT /api/settings/email` | Admin, recent two-factor | Save. Fields: `host` or `region`, `port`, `tlsMode`, `username`, `password` (blank keeps it unless `host`, `port` or `username` changed, which returns `400 smtp_password_required`; `clearPassword: true` removes it), `fromEmail`, `fromName`, `replyTo` |
 | `DELETE /api/settings/email` | Admin, recent two-factor | Turn email off |
 | `POST /api/settings/email/test` | Admin | Send a test to your own address |
 | `GET`, `PUT /api/users/me/notification-prefs` | Anyone signed in | Your own email choices |

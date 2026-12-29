@@ -38,6 +38,8 @@ export const API_ERROR_CODES = [
   'invalid_custom_domain',
   'preview_custom_domain',
   'dns_not_ready',
+  // E-mail settings
+  'smtp_password_required',
   // Server (host) operations and backups
   'host_operations_disabled',
   'HOST_OPERATION_RUNNING',
