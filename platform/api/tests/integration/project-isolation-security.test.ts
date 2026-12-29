@@ -43,7 +43,7 @@ const own = '11111111-1111-4111-8111-111111111111';
 const foreign = '22222222-2222-4222-8222-222222222222';
 function repo(rows: any[] = []): any {
   return { findOne: jest.fn(async ({ where }: any) => rows.find(row => Object.entries(where).every(([key, value]) => row[key] === value)) || null),
-    find: jest.fn(async () => rows), create: jest.fn((x: any) => x), save: jest.fn(async (x: any) => x), remove: jest.fn() };
+    find: jest.fn(async () => rows), create: jest.fn((x: any) => x), save: jest.fn(async (x: any) => x), update: jest.fn(async () => ({ affected: 1 })), remove: jest.fn() };
 }
 function app(raw = true) {
   const result = express();
@@ -56,7 +56,8 @@ beforeEach(() => {
   mockRepos.ProjectMember = repo([{ projectId: own, userId: 'caller', role: 'devops' }]);
   mockRepos.Project = repo([{ id: own, name: 'own' }, { id: foreign, name: 'foreign' }]);
   mockRepos.Environment = repo([{ id: 'own-env', projectId: own, name: 'production', namespace: 'own-ns' }, { id: 'foreign-env', projectId: foreign }]);
-  mockRepos.Deployment = repo([{ id: 'own-dep', projectId: own, environmentId: 'own-env' }, { id: 'foreign-dep', projectId: foreign, environmentId: 'foreign-env' }]);
+  // own-dep is the environment's current release (restart acts on it).
+  mockRepos.Deployment = repo([{ id: 'own-dep', projectId: own, environmentId: 'own-env', status: 'deployed' }, { id: 'foreign-dep', projectId: foreign, environmentId: 'foreign-env' }]);
   mockRepos.DbConnection = repo([{ id: 'connection', projectId: foreign }]);
   mockRepos.Alert = repo([{ id: 'alert', projectId: foreign }]);
   mockRepos.SdkCredential = repo([]);
