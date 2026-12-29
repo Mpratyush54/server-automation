@@ -147,6 +147,38 @@ for (const path of ['/docs/missing.md', '/assets/missing.js', '/media/missing.mp
   });
 }
 
+httpTest('unknown public addresses return a real 404 page, not the homepage', async () => {
+  for (const path of ['/zzz-not-a-page', '/zzz/deeper', '/wp-login.php']) {
+    const response = await fetch(baseUrl + path, { redirect: 'manual' });
+    assert.equal(response.status, 404, path);
+    assert.match(response.headers.get('content-type'), /^text\/html/);
+    assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+    assert.match(await response.text(), /This page does not exist\./);
+  }
+});
+
+httpTest('app routes and prerendered pages still load', async () => {
+  for (const path of ['/login', '/dashboard', '/projects/abc', '/settings', '/oauth/authorize', '/signin', '/account', '/verify-email', '/status/demo']) {
+    const response = await fetch(baseUrl + path, { redirect: 'manual' });
+    assert.equal(response.status, 200, path);
+    assert.equal(await response.text(), home, path);
+  }
+  for (const path of ['/pricing', '/compare/heroku', '/compare/coolify', '/compare/dokku', '/terms', '/privacy', '/docs/faq']) {
+    assert.equal((await fetch(baseUrl + path, { redirect: 'manual' })).status, 200, path);
+  }
+});
+
+test('nginx sends every top-level app route to the app shell', async () => {
+  const routes = await readFile(join(repo, 'platform/portal/src/app/app.routes.ts'), 'utf8');
+  const conf = await readFile(join(repo, 'platform/portal/nginx.public.conf'), 'utf8');
+  const allowed = new Set(conf.match(/location ~ \^\/\(([^)]+)\)\(\/\|\$\)/)[1].split('|'));
+  const top = [...routes.matchAll(/path: '([^'*:]+)/g)].map(match => match[1].split('/')[0]).filter(Boolean);
+  // /landing redirects in nginx; the prerendered pages are files.
+  const prerendered = PUBLIC_PAGES.map(path => path.split('/')[1]).filter(Boolean);
+  const missing = [...new Set(top)].filter(segment => !allowed.has(segment) && !['landing', ...prerendered].includes(segment));
+  assert.deepEqual(missing, [], 'Add these routes to the app-shell location in nginx.public.conf');
+});
+
 httpTest('the link-preview image is served as a cacheable image', async () => {
   const response = await fetch(`${baseUrl}/media/cairn-social.png`);
   assert.equal(response.status, 200);
@@ -276,7 +308,7 @@ test('the homepage explains the product and links to real docs without JavaScrip
   assert.match(document, /Free for personal use/);
   assert.match(document, /Built on open-source tools/);
   assert.match(document, /How Cairn compares\./);
-  assert.match(document, /Based on public docs, November 2026/);
+  assert.match(document, /Based on public docs, December 2026/);
   assert.doesNotMatch(bodyOf(document), angularSyntax);
   // The hero story at its first step, playing, with nothing copied yet.
   assert.match(document, /<figcaption[^>]*>Three servers share the work\. Your app is served from all of them\.<\/figcaption>/);
@@ -370,16 +402,47 @@ test('every public page has its own title, description, canonical and social tag
   }
 });
 
-test('robots.txt and the sitemap list the About, Pricing and legal pages', async () => {
+test('every docs page in the sitemaps says when it last changed', async () => {
+  for (const sitemap of [await readFile(join(root, 'sitemap.xml'), 'utf8'), await readFile(join(repo, 'platform/portal/public/sitemap.xml'), 'utf8')]) {
+    const docs = [...sitemap.matchAll(/<url><loc>(https:\/\/cairnpaas\.dev\/docs[^<]*)<\/loc>(<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>)?<\/url>/g)];
+    assert.equal(docs.length, pages.length);
+    assert.deepEqual(docs.filter(match => !match[2]).map(match => match[1]), [], 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
+  }
+});
+
+test('robots.txt and the sitemap list the About, Pricing, comparison and legal pages', async () => {
   const robots = await readFile(join(root, 'robots.txt'), 'utf8');
   assert.match(robots, /^Allow: \/about$/m);
   assert.match(robots, /^Allow: \/pricing$/m);
+  assert.match(robots, /^Allow: \/compare\/$/m);
   assert.match(robots, /^Allow: \/terms$/m);
   assert.match(robots, /^Allow: \/privacy$/m);
   assert.match(robots, /^Sitemap: https:\/\/cairnpaas.dev\/sitemap\.xml$/m);
   for (const sitemap of [await readFile(join(root, 'sitemap.xml'), 'utf8'), await readFile(join(repo, 'platform/portal/public/sitemap.xml'), 'utf8')]) {
     const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-    assert.deepEqual(urls.slice(0, 5), ['https://cairnpaas.dev/', 'https://cairnpaas.dev/about', 'https://cairnpaas.dev/pricing', 'https://cairnpaas.dev/terms', 'https://cairnpaas.dev/privacy']);
-    assert.deepEqual(urls.slice(5), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
+    assert.deepEqual(urls.slice(0, 8), ['https://cairnpaas.dev/', 'https://cairnpaas.dev/about', 'https://cairnpaas.dev/pricing', 'https://cairnpaas.dev/compare/heroku', 'https://cairnpaas.dev/compare/coolify', 'https://cairnpaas.dev/compare/dokku', 'https://cairnpaas.dev/terms', 'https://cairnpaas.dev/privacy']);
+    assert.deepEqual(urls.slice(8), pages, 'Regenerate public/sitemap.xml: node platform/portal/scripts/prerender-docs.mjs --sitemap-only');
   }
+});
+
+test('every public-site route renders without the dashboard shell', async () => {
+  // AppComponent picks the public layout by the URL's first segment. A marketing
+  // route whose first segment is missing from MARKETING_SEGMENTS shows the
+  // dashboard sidebar on the left of the public page (it happened to /compare/heroku).
+  const portal = join(repo, 'platform/portal/src/app');
+  const routes = await readFile(join(portal, 'app.routes.ts'), 'utf8');
+  const shell = await readFile(join(portal, 'app.component.ts'), 'utf8');
+  const set = shell.match(/MARKETING_SEGMENTS = new Set\(\[([^\]]*)\]\)/);
+  assert.ok(set, 'MARKETING_SEGMENTS not found in app.component.ts');
+  const segments = new Set([...set[1].matchAll(/'([^']*)'/g)].map(m => m[1]));
+  const marketing = routes.split('\n')
+    .filter(line => /canActivate:\s*\[[^\]]*marketingOnlyGuard/.test(line))
+    .map(line => line.match(/path:\s*'([^']*)'/)?.[1])
+    .filter(path => path !== undefined);
+  assert.ok(marketing.length > 5, `expected the public routes, found ${marketing.length}`);
+  for (const path of marketing) {
+    assert.ok(segments.has(path.split('/')[0]), `/${path} is a public page but '${path.split('/')[0]}' is not in MARKETING_SEGMENTS (app.component.ts)`);
+  }
+  // Every prerendered public page is a marketing route too.
+  for (const page of PUBLIC_PAGES) assert.ok(segments.has(page.split('/')[1] ?? ''), `${page} is prerendered but not in MARKETING_SEGMENTS`);
 });

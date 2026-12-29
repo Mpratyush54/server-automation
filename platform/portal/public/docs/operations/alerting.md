@@ -85,6 +85,19 @@ error tracking, synthetics, deploys, ... ──► Redis stream plat:api:alerts:
 - **Resolution messages** use the title of the resolving event when the source sends one (for example `Synthetic check "api" recovered`). Manual resolves keep the incident title.
 - **Status pages**: on a published [status page](../guides/status-pages.md), a new `major` or `critical` incident (not maintenance) sends a `status-page` event; resolving it sends the resolution.
 
+### Platform alerts
+
+Some alerts are about the server, not a project: backups failed or are stale, restore tests failed, Postgres cannot archive WAL, a Longhorn volume is faulted, or a disk is almost full. Their rules carry `platform="true"` and no `project` label.
+
+platformctl adds an Alertmanager route for them (`alertmanager-routing-values.yaml`, applied on install and upgrade, every profile with monitoring). It sends them to the same API webhook and bearer token as project alerts. The API then:
+
+- shows a notification to every active admin and devops user, linking to the status page;
+- e-mails them through Settings > Email, if mail is set up;
+- sends one notice per alert and start time, so repeats and Alertmanager peers do not notify twice;
+- sends one "Resolved" notice when the alert stops.
+
+Other alerts without a `project` label (the chart's own Kubernetes rules) are not delivered.
+
 ### Monitor queries
 
 | `kind` | Query | Notes |

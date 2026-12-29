@@ -2,11 +2,11 @@
  * Live E2E: create a NEW GitHub repo → push k8s manifests → SDK register
  * wires ArgoCD → ArgoCD pulls from that repo and syncs.
  *
- *   ADMIN_PASSWORD=... node scripts/e2e-sdk-gitops.mjs
+ *   ADMIN_PASSWORD=... node scripts/e2e/checks/sdk-gitops.mjs
  *
  * Requires: gh CLI authenticated (repo create + push), network to the Platform API.
  */
-import config from '../examples/sdk-apps/node-api/src/config.cjs';
+import config from '../../../examples/sdk-apps/node-api/src/config.cjs';
 const { platformUrl: API, projectDomain: PROJECT_DOMAIN, adminEmail: EMAIL, adminPassword: PASSWORD } = config.readE2EConfig();
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
@@ -17,7 +17,7 @@ import { execSync } from 'child_process';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { PlatformClient } = require(path.join(__dirname, '..', 'sdk-node', 'dist', 'index.js'));
+const { PlatformClient } = require(path.join(__dirname, '..', '..', '..', 'sdk-node', 'dist', 'index.js'));
 
 const KEEP_REPO = process.env.KEEP_REPO === '1';
 const stamp = Date.now();

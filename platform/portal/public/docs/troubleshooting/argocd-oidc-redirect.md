@@ -1,4 +1,6 @@
-# ArgoCD login → `Invalid redirect URL`
+# Fix ArgoCD 'Invalid redirect URL' on SSO login
+
+ArgoCD SSO fails with "Invalid redirect URL: the protocol and host (including port) must match". Set `url` in `argocd-cm` to the exact address you open.
 
 ## Symptom
 

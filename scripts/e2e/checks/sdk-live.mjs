@@ -3,7 +3,7 @@
  * then verify via authenticated API + optional K8s deploy presence.
  *
  * Usage:
- *   node scripts/e2e-sdk-live.mjs
+ *   node scripts/e2e/checks/sdk-live.mjs
  *
  * Env (optional overrides):
  *   PLATFORM_URL       required API origin (PLATFORM_API_URL remains an alias)
@@ -13,9 +13,9 @@
  *   E2E_WORK / E2E_MFA_STATE_FILE  where the admin's TOTP secret is kept (MFA, #24)
  *   PROJECT_NAME       default sdk-e2e-<timestamp>
  */
-import config from '../examples/sdk-apps/node-api/src/config.cjs';
+import config from '../../../examples/sdk-apps/node-api/src/config.cjs';
 import { readFileSync } from 'fs';
-import { adminSession } from './e2e/checks/common.mjs';
+import { adminSession } from './common.mjs';
 if (!process.env.ADMIN_PASSWORD && process.env.E2E_ADMIN_PASSWORD_FILE) {
   process.env.ADMIN_PASSWORD = readFileSync(process.env.E2E_ADMIN_PASSWORD_FILE, 'utf8').trim();
 }
@@ -26,7 +26,7 @@ import path from 'path';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { PlatformClient } = require(path.join(__dirname, '..', 'sdk-node', 'dist', 'index.js'));
+const { PlatformClient } = require(path.join(__dirname, '..', '..', '..', 'sdk-node', 'dist', 'index.js'));
 
 const PROJECT_NAME = process.env.PROJECT_NAME || `sdk-e2e-${Date.now()}`;
 

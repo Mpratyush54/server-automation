@@ -9,7 +9,7 @@ import { marketingOnlyGuard } from './guards/public-domain.guard';
 describe('AppComponent', () => {
   it('shows every public-site route without the app shell', () => {
     // A marketing route missing from MARKETING_SEGMENTS renders inside the app sidebar.
-    const marketing = routes.filter(r => (r.canActivate ?? []).includes(marketingOnlyGuard)).map(r => r.path ?? '');
+    const marketing = routes.filter(r => (r.canActivate ?? []).includes(marketingOnlyGuard)).map(r => (r.path ?? '').split('/')[0]);
     expect(marketing.length).toBeGreaterThan(5);
     for (const path of marketing) expect(MARKETING_SEGMENTS.has(path)).withContext(path).toBeTrue();
   });

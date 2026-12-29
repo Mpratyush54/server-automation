@@ -1,6 +1,6 @@
-# Install
+# Install Cairn, a self-hosted PaaS, on Ubuntu
 
-This page helps you install Cairn on a Linux server and sign in to the portal.
+Install Cairn on an Ubuntu 22.04 or later server with one `curl` command. Then run `platformctl provision` to set up the platform and sign in to the portal.
 
 ## Before you start
 
@@ -60,6 +60,7 @@ If you kept backups on the server, the portal and `platformctl status` say **Bac
 - [Create your first project](first-project.md), then [deploy your app](deploy-your-app.md).
 - Connect an AI assistant such as Claude, ChatGPT, Cursor or VS Code: paste `https://<your-domain>/mcp` into it and sign in. See [Connect an AI assistant](../mcp/setup.md).
 - Want Cairn to build images from your source code? Builds are off by default; see [Build from Git](../guides/builds.md) to turn them on.
+- Coming from Heroku, Coolify or Dokku? See how Cairn compares with [Heroku](https://cairnpaas.dev/compare/heroku), [Coolify](https://cairnpaas.dev/compare/coolify) and [Dokku](https://cairnpaas.dev/compare/dokku).
 
 ## Install without questions
 
@@ -206,6 +207,7 @@ You need Node.js 18 or later, npm 9 or later, and Docker 24 or later.
    REDIS_HOST=localhost
    REDIS_PASSWORD=<REDIS_PASSWORD from .env>
    JWT_SECRET=<JWT_SECRET from .env>
+   ADMIN_EMAIL=admin@example.com
    ADMIN_PASSWORD=<ADMIN_PASSWORD from .env>
    ```
 
@@ -216,7 +218,7 @@ You need Node.js 18 or later, npm 9 or later, and Docker 24 or later.
    npm run start
    ```
 
-6. Open <http://localhost:4200> and sign in as `admin@pratyushes.dev` with your `ADMIN_PASSWORD`.
+6. Open <http://localhost:4200> and sign in with your `ADMIN_EMAIL` (here `admin@example.com`) and `ADMIN_PASSWORD`.
 
 The API runs on port 3000. On first start it creates its tables and demo users. If sign-in says the user was not found, run `npm --prefix platform/api run seed:db`. It is safe to run more than once.
 

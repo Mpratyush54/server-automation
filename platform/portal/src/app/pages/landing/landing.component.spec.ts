@@ -110,7 +110,7 @@ describe('LandingComponent', () => {
     const rows = el.querySelectorAll('.lp-table tbody tr');
     expect(rows.length).toBe(COMPARISON.rows.length);
     for (const row of COMPARISON.rows) expect(row.cells.length).toBe(COMPARISON.columns.length);
-    expect(el.querySelector('.lp-footnote')!.textContent).toContain('Based on public docs, November 2026');
+    expect(el.querySelector('.lp-footnote')!.textContent).toContain('Based on public docs, December 2026');
   });
 
   it('plays the failover story, marks the failed server, and can be paused', fakeAsync(() => {

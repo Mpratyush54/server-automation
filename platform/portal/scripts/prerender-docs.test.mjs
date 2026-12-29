@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prerenderDocs } from './prerender-docs.mjs';
+import { docDescription, prerenderDocs } from './prerender-docs.mjs';
 
 test('prerendered docs are sanitized like the SPA', async () => {
   const root = await mkdtemp(join(tmpdir(), 'prerender-docs-'));
@@ -58,4 +58,21 @@ test('prerendered docs get their own title, description, canonical, social tags 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('descriptions end on a whole sentence under 160 characters', () => {
+  const long = '# Backups\n\nKeep a copy of everything outside your Cairn server, so you can get your data back after a mistake. Cairn sends backups to one S3-compatible bucket that you choose: AWS S3, Cloudflare R2, Backblaze B2 or a MinIO on another machine.\n';
+  assert.equal(docDescription(long), 'Keep a copy of everything outside your Cairn server, so you can get your data back after a mistake.');
+  const short = '# Install\n\nInstall Cairn on Ubuntu. It takes two commands.\n';
+  assert.equal(docDescription(short), 'Install. Install Cairn on Ubuntu. It takes two commands.');
+  const oneSentence = `# X\n\n${'word '.repeat(60)}end.\n`;
+  assert.ok(docDescription(oneSentence).endsWith('…'));
+  assert.ok(docDescription(oneSentence).length <= 160);
+});
+
+test('a sentence that introduces a quote or code block is skipped, not cut to "with."', () => {
+  const markdown = '# ArgoCD\n\n## Symptom\n\nClicking SSO loops back with:\n\n```\nInvalid redirect URL\n```\n\nArgoCD checks the redirect address against its own url setting, so the two must match exactly.\n';
+  assert.equal(docDescription(markdown), 'ArgoCD checks the redirect address against its own url setting, so the two must match exactly.');
+  const quoted = '# Helm\n\nRunning helm install returns:\n\n> Error: cannot re-use a name\n\nA release with the same name already exists in the namespace, so install refuses to replace it.\n';
+  assert.equal(docDescription(quoted), 'A release with the same name already exists in the namespace, so install refuses to replace it.');
 });

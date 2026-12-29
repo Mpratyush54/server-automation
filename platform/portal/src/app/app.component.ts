@@ -8,8 +8,13 @@ import { UpgradeBannerComponent } from './shared/upgrade-banner.component';
 
 import { filter } from 'rxjs';
 
-/** Public-site pages, shown with their own header and footer instead of the app shell. */
-export const MARKETING_SEGMENTS = new Set(['', 'landing', 'about', 'pricing', 'terms', 'privacy', 'signup', 'signin', 'verify-email', 'account']);
+/**
+ * Public-site pages, by first URL segment, shown with their own header and footer
+ * instead of the app shell. Every marketingOnlyGuard route's first segment must be
+ * here, or the page renders inside the dashboard sidebar; scripts/tests/public-portal-routing.test.mjs
+ * fails CI when one is missing.
+ */
+export const MARKETING_SEGMENTS = new Set(['', 'landing', 'about', 'pricing', 'compare', 'terms', 'privacy', 'signup', 'signin', 'verify-email', 'account']);
 
 @Component({
   selector: 'app-root',

@@ -1,9 +1,9 @@
 # End-to-end VM suite in CI
 
-`.github/workflows/e2e-vm.yml` provisions a fresh Ubuntu 24.04 server on AWS
-EC2 with the candidate `platformctl` and platform images, runs the functional
-and security regression suite against it, uploads logs and timings, and
-destroys the server. It also gates releases: a stable version only becomes the
+`.github/workflows/e2e-vm.yml` runs the functional and security regression
+suite on a fresh Ubuntu 24.04 server on AWS EC2, then destroys the server. The
+server gets the candidate `platformctl` and platform images, and logs and
+timings are uploaded. It also gates releases: a stable version only becomes the
 **Latest** GitHub release after this suite passes.
 
 ## What runs when
@@ -85,7 +85,7 @@ low-disk and unreachable-backup refusals. See [upgrade operations](upgrades.md).
    | `admin-login` | admin login, authenticated request, wrong password rejected |
    | `security-unauth` | admin and SDK endpoints answer 401/403 without credentials, with a malformed token and with a forged unsigned JWT |
    | `security-headers` | API and portal security headers, HTTP to HTTPS redirect, no stack traces in errors |
-   | `sdk-register-logs-metrics` | Node SDK register, logs, metrics, heartbeat (`scripts/e2e-sdk-live.mjs`) |
+   | `sdk-register-logs-metrics` | Node SDK register, logs, metrics, heartbeat (`scripts/e2e/checks/sdk-live.mjs`) |
    | `db-credentials-issue`, `db-postgres`, `db-mongo`, `db-redis` | the SDK issues per-project credentials for each engine; each authenticates, can read/write its own database (or key prefix) and nothing else |
    | `sdk-apps-deploy` | `examples/sdk-apps` (Node API, React, Angular) built, deployed, reachable over HTTPS, every engine healthy from the project namespace, telemetry arrives |
    | `sso-oidc-discovery` | OIDC discovery and JWKS of the platform provider |

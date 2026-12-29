@@ -25,7 +25,7 @@ test('missing configuration and invalid URLs/domains fail before connecting', ()
 });
 
 test('demo and every E2E entrypoint fail helpfully without dependencies or network', () => {
-  for (const file of ['examples/sdk-apps/node-api/src/index.js', ...['live', 'gitops', 'telemetry'].map(name => `scripts/e2e-sdk-${name}.mjs`)]) {
+  for (const file of ['examples/sdk-apps/node-api/src/index.js', ...['live', 'gitops', 'telemetry'].map(name => `scripts/e2e/checks/sdk-${name}.mjs`)]) {
     const result = spawnSync(process.execPath, [file], { encoding: 'utf8', env: { ...process.env, PLATFORM_URL: '', PLATFORM_API_URL: '', PROJECT_DOMAIN: '' } });
     assert.equal(result.status, 1, file);
     assert.match(result.stderr, /PLATFORM_URL is required/, file);

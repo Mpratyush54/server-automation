@@ -79,3 +79,5 @@
 .pr-table tbody tr:hover td { background-color: transparent; }
 .pr-table tbody tr:hover td.pr-col-on { background-color: rgb(var(--accent) / 0.07); }
 .pr-table tbody tr:hover td.pr-span { background-color: rgb(var(--raised) / 0.6); }
+.pr-after-table { margin-top: 1rem; }
+.pr-after-table a { color: rgb(var(--accent-text)); text-decoration: underline; text-underline-offset: 2px; }

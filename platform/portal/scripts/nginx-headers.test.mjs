@@ -125,3 +125,16 @@ test('nginx.conf: every API proxy passes X-Forwarded-For', async () => {
     assert.ok(l.body.includes('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;'), `${l.head}: X-Forwarded-For`);
   }
 });
+
+// Raw Markdown copies of docs pages are readable but not indexed; the HTML
+// pages they point to as canonical must stay indexable.
+test('nginx.public.conf: docs Markdown copies send noindex, nothing else does', async () => {
+  const { server, locations } = blocks(await readFile(portal + 'nginx.public.conf', 'utf8'));
+  assert.equal(headers(server).has('X-Robots-Tag'), false, 'server-level X-Robots-Tag');
+  const markdown = locations.filter((l) => /^location (= \/docs\/index\.md|~ \^\/docs\/\(\?<doc_path>\.\+\)\\\.md\$) \{$/.test(l.head));
+  assert.equal(markdown.length, 2, 'both docs Markdown locations found');
+  for (const l of markdown) assert.equal(headers(l.body).get('X-Robots-Tag')?.value, 'noindex', l.head);
+  for (const l of locations.filter((l) => !markdown.includes(l))) {
+    assert.equal(headers(l.body).has('X-Robots-Tag'), false, `${l.head}: unexpected X-Robots-Tag`);
+  }
+});

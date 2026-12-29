@@ -1,4 +1,4 @@
-// Prerenders the public landing page (/), About (/about), Pricing (/pricing), Terms (/terms) and Privacy (/privacy) from their
+// Prerenders the public landing page (/), About (/about), Pricing (/pricing), Cairn vs Heroku (/compare/heroku), Cairn vs Coolify (/compare/coolify), Cairn vs Dokku (/compare/dokku), Terms (/terms) and Privacy (/privacy) from their
 // Angular components, so crawlers, link previews and visitors without
 // JavaScript get the real content. Angular replaces it when it boots.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -68,8 +68,8 @@ const PAGES = {
     module: 'landing/landing.component.ts',
     component: 'LandingComponent',
     state: LANDING_INITIAL_STATE,
-    title: 'Cairn — a self-hosted platform for your apps, on your own servers',
-    description: 'Cairn installs Git deployments, databases, logs, metrics and traces, off-site backups and high availability on Ubuntu servers you control.',
+    title: 'Cairn: Self-Hosted Heroku Alternative, Deploy From Git',
+    description: 'Self-hosted PaaS and Heroku alternative: deploy from Git to your own Ubuntu servers with databases, backups, monitoring and failover. Free for personal use.',
     extraHead: '',
     jsonLd: [{
       '@context': 'https://schema.org',
@@ -126,6 +126,39 @@ const PAGES = {
     jsonLd: [webPage('/pricing', 'Cairn pricing')],
     faq: true,
   },
+  compareHeroku: {
+    path: '/compare/heroku',
+    module: 'compare/compare-heroku.component.ts',
+    component: 'CompareHerokuComponent',
+    state: {},
+    title: 'Heroku Alternative on Your Own Servers: Cairn vs Heroku',
+    description: 'Cairn vs Heroku: dyno and Postgres prices checked 19 December 2026, a worked cost example, and when to choose each. Cairn runs on your own servers.',
+    extraHead: '',
+    jsonLd: [webPage('/compare/heroku', 'Cairn vs Heroku')],
+    faq: true,
+  },
+  compareCoolify: {
+    path: '/compare/coolify',
+    module: 'compare/compare-coolify.component.ts',
+    component: 'CompareCoolifyComponent',
+    state: {},
+    title: 'Coolify Alternative with Failover: Cairn vs Coolify',
+    description: 'Cairn vs Coolify, checked 20 December 2026: price, server size, builds, databases, multi-server failover, backups and AI approvals, and when to choose each.',
+    extraHead: '',
+    jsonLd: [webPage('/compare/coolify', 'Cairn vs Coolify')],
+    faq: true,
+  },
+  compareDokku: {
+    path: '/compare/dokku',
+    module: 'compare/compare-dokku.component.ts',
+    component: 'CompareDokkuComponent',
+    state: {},
+    title: 'Dokku Alternative with Failover: Cairn vs Dokku',
+    description: 'Cairn vs Dokku, checked 21 December 2026: price, server size, builds, databases, running on several servers and backups, and when to choose each.',
+    extraHead: '',
+    jsonLd: [webPage('/compare/dokku', 'Cairn vs Dokku')],
+    faq: true,
+  },
   terms: {
     path: '/terms',
     module: 'legal/legal-pages.component.ts',
@@ -167,19 +200,22 @@ export async function prerenderPublicPages({ outputDir = join(portal, 'dist/port
   const home = renderPublicPage('landing', shell);
   const about = renderPublicPage('about', shell);
   const pricing = renderPublicPage('pricing', shell);
+  const compareHeroku = renderPublicPage('compareHeroku', shell);
+  const compareCoolify = renderPublicPage('compareCoolify', shell);
+  const compareDokku = renderPublicPage('compareDokku', shell);
   const terms = renderPublicPage('terms', shell);
   const privacy = renderPublicPage('privacy', shell);
   // nginx serves the other public pages from /prerender/<page>/index.html, like docs pages.
-  for (const [name, html] of [['about', about], ['pricing', pricing], ['terms', terms], ['privacy', privacy]]) {
+  for (const [name, html] of [['about', about], ['pricing', pricing], ['compare/heroku', compareHeroku], ['compare/coolify', compareCoolify], ['compare/dokku', compareDokku], ['terms', terms], ['privacy', privacy]]) {
     const file = join(outputDir, 'prerender', name, 'index.html');
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, html);
   }
   await writeFile(join(outputDir, 'index.html'), home);
-  return { home, about, pricing, terms, privacy };
+  return { home, about, pricing, compareHeroku, compareCoolify, compareDokku, terms, privacy };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await prerenderPublicPages();
-  console.log('Prerendered /, /about, /pricing, /terms and /privacy from their Angular components with per-page metadata.');
+  console.log('Prerendered /, /about, /pricing, /compare/heroku, /compare/coolify, /compare/dokku, /terms and /privacy from their Angular components with per-page metadata.');
 }

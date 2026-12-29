@@ -1,6 +1,6 @@
 # Privacy and data retention
 
-Choose how long each project keeps logs, errors, replays and heatmaps, remove personal data before it is stored, set consent defaults, and delete everything stored about one person. All of this is in the project's **Settings** section, **Privacy** panel.
+In a project's **Settings** section, **Privacy** panel, choose how long logs, errors, replays and heatmaps are kept and remove personal data before it is stored. The same panel sets consent defaults and deletes everything stored about one person.
 
 Personal data is removed on the server, which is the safety net. The browser SDKs also mask data before sending it, as an extra layer.
 

@@ -87,7 +87,7 @@ Project → 🔥 Heatmaps shows `/features`. See [docs/guides/heatmaps.md](../..
 # On your machine: upload sources, then on VPS:
 PLATFORM_URL='https://platform.example.com' PROJECT_DOMAIN='example.com' \
 ADMIN_EMAIL='admin@example.com' ADMIN_PASSWORD='<your-admin-password>' \
-bash scripts/vps-deploy-sdk-apps.sh /tmp/sdk-apps-src
+bash scripts/vps/deploy-sdk-apps.sh /tmp/sdk-apps-src
 ```
 
 ## Package-level examples (snippets)
@@ -125,7 +125,7 @@ $env:PLATFORM_URL='https://platform.example.com'
 $env:PROJECT_DOMAIN='example.com'
 $env:ADMIN_EMAIL='admin@example.com'
 $env:ADMIN_PASSWORD='<your-admin-password>'
-node scripts/e2e-sdk-telemetry.mjs
+node scripts/e2e/checks/sdk-telemetry.mjs
 ```
 
 ## Notes
@@ -139,7 +139,7 @@ node scripts/e2e-sdk-telemetry.mjs
 
 `PLATFORM_URL` is the API origin (no `/api` suffix); `PROJECT_DOMAIN` is the base
 hostname used to register project ingress hosts. Both are required before the Node
-demo or any `scripts/e2e-sdk-*.mjs` script starts. Use your VM's address/domain,
+demo or any `scripts/e2e/checks/sdk-*.mjs` script starts. Use your VM's address/domain,
 for example `https://api.<your-ip>.sslip.io` and `<your-ip>.sslip.io`.
 The browser demos call the local Node demo; they need no platform credentials.
 `PLATFORM_SDK_TOKEN` is a **server** SDK token used only by the Node API. If you add the
@@ -155,19 +155,19 @@ export PLATFORM_URL=https://platform.example.com
 export PROJECT_DOMAIN=example.com
 export ADMIN_EMAIL=admin@example.com
 export ADMIN_PASSWORD='<your-admin-password>'
-node scripts/e2e-sdk-live.mjs
-node scripts/e2e-sdk-telemetry.mjs
-node scripts/e2e-sdk-gitops.mjs
+node scripts/e2e/checks/sdk-live.mjs
+node scripts/e2e/checks/sdk-telemetry.mjs
+node scripts/e2e/checks/sdk-gitops.mjs
 ```
 
 `PLATFORM_API_URL` remains a legacy alias for `PLATFORM_URL` in E2E and deployment
 scripts. `DOMAIN` remains a legacy alias for `PROJECT_DOMAIN` in the VPS deployment
 helper. Explicit `PLATFORM_URL`/`PROJECT_DOMAIN` take precedence. The deployment
 helper substitutes the API origin into the manifest independently of project DNS.
-`scripts/vps-verify-roll.sh` requires `PLATFORM_URL` and `PORTAL_URL`.
+`scripts/vps/verify-roll.sh` requires `PLATFORM_URL` and `PORTAL_URL`.
 The one-off `vps-apply-project-ingress.sh`, `vps-fix-tls-hsts.sh` and
 `vps-fixup-sdk-apps.sh` repairs for timestamp-named development projects have been
-removed; deploy the current manifests with `vps-deploy-sdk-apps.sh` instead.
+removed; deploy the current manifests with `scripts/vps/deploy-sdk-apps.sh` instead.
 
 Run `node scripts/check-server-addresses.mjs` from the repository to scan tracked
 working-tree files. CI runs this guard on every push and pull request. Add one

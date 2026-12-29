@@ -1,4 +1,6 @@
-# Portainer — "Administrator initialization timeout"
+# Portainer: Administrator initialization timeout
+
+Portainer shows "Administrator initialization timeout" if no admin is set up in time. `platformctl` fixes it: it passes `--no-setup-token` and enables SSO.
 
 ## Symptom
 

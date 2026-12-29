@@ -2,11 +2,11 @@
 
 ## Symptom
 
-> Angular build fails with: `NG5002: Incomplete block "xxx"` — pointing to a line in an HTML template that contains the `@` character (e.g., an email address like `admin@pratyushes.dev`).
+> Angular build fails with: `NG5002: Incomplete block "xxx"` — pointing to a line in an HTML template that contains the `@` character (e.g., an email address like `admin@example.com`).
 
 ## Root Cause
 
-Angular 19 introduced `@` control flow syntax (`@if`, `@for`, `@switch`, etc.). When Angular's template compiler encounters a bare `@` symbol in the template, it interprets it as the start of a control flow block. An email address such as `admin@pratyushes.dev` is parsed as an incomplete `@if` / `@for` block, triggering the `NG5002` error.
+Angular 19 introduced `@` control flow syntax (`@if`, `@for`, `@switch`, etc.). When Angular's template compiler encounters a bare `@` symbol in the template, it interprets it as the start of a control flow block. An email address such as `admin@example.com` is parsed as an incomplete `@if` / `@for` block, triggering the `NG5002` error.
 
 ## Fix
 
@@ -15,7 +15,7 @@ Replace every bare `@` in HTML templates with the `&#64;` HTML entity.
 ### Before
 
 ```html
-<p>Contact us at admin@pratyushes.dev</p>
+<p>Contact us at admin@example.com</p>
 ```
 
 ### After
