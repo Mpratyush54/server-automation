@@ -668,6 +668,19 @@ router.get('/projects/:id/members', expressAuthenticate, async (req: Request, re
   }
 });
 
+const LAST_OWNER_MESSAGE = 'A project needs at least one owner. Make someone else an owner first.';
+
+/** True when the change would leave the project with no owner (the member is its only owner). */
+async function demotesLastOwner(
+  memberRepo: { count: (opts: any) => Promise<number> },
+  member: ProjectMember,
+  newRole: ProjectAccessRole,
+): Promise<boolean> {
+  if (member.role !== ProjectAccessRole.OWNER || newRole === ProjectAccessRole.OWNER) return false;
+  const owners = await memberRepo.count({ where: { projectId: member.projectId, role: ProjectAccessRole.OWNER } });
+  return owners <= 1;
+}
+
 router.post('/projects/:id/members', expressAuthenticate, async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.id, ProjectAccessRole.OWNER);
@@ -697,6 +710,9 @@ router.post('/projects/:id/members', expressAuthenticate, async (req: Request, r
     const memberRepo = ds.getRepository(ProjectMember);
     let member = await memberRepo.findOne({ where: { projectId: req.params.id, userId: target.id } });
     if (member) {
+      if (await demotesLastOwner(memberRepo, member, accessRole)) {
+        return res.status(400).json({ error: LAST_OWNER_MESSAGE, code: 'last_owner' });
+      }
       member.role = accessRole;
       member.grantedById = user?.id || null;
       member = await memberRepo.save(member);
@@ -745,6 +761,9 @@ router.put('/projects/:id/members/:memberId', expressAuthenticate, async (req: R
     const memberRepo = ds.getRepository(ProjectMember);
     const member = await memberRepo.findOne({ where: { id: req.params.memberId, projectId: req.params.id } });
     if (!member) return res.status(404).json({ error: 'Membership not found' });
+    if (await demotesLastOwner(memberRepo, member, role)) {
+      return res.status(400).json({ error: LAST_OWNER_MESSAGE, code: 'last_owner' });
+    }
     member.role = role;
     member.grantedById = user?.id || null;
     await memberRepo.save(member);
@@ -768,7 +787,7 @@ router.delete('/projects/:id/members/:memberId', expressAuthenticate, async (req
     if (member.role === ProjectAccessRole.OWNER) {
       const owners = await memberRepo.count({ where: { projectId: req.params.id, role: ProjectAccessRole.OWNER } });
       if (owners <= 1) {
-        return res.status(400).json({ error: 'Cannot remove the last project owner' });
+        return res.status(400).json({ error: 'Cannot remove the last project owner', code: 'last_owner' });
       }
     }
     await memberRepo.remove(member);
