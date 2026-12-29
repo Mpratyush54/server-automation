@@ -6,7 +6,8 @@ import { Router, Request, Response } from 'express';
 import { connectMongo } from '../config/mongoose';
 import { BugReportModel } from '../schemas/BugReport';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, requireRoleGate, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 
 const router = Router();
 

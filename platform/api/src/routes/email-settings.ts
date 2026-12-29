@@ -8,8 +8,9 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { SmtpConfig, SmtpProvider } from '../entities/SmtpConfig';
 import {
-  AuthenticatedRequest, expressAuthenticate, requireRoleGate, logAudit, requireHumanJwt, requireRecentMfa,
+  AuthenticatedRequest, expressAuthenticate, logAudit, requireHumanJwt, requireRecentMfa,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import {
   EMAIL_PRESETS, EmailConfigError, envEmailConfig, envMode, envVarsSet, fromRow, parseEmailSettingsInput,
   loadDefaultRow, portalUrl, publicEmailConfig, resolveEmailConfig,

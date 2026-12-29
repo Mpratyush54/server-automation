@@ -26,7 +26,7 @@ jest.mock('@kubernetes/client-node', () => ({
 import fs from 'fs';
 import path from 'path';
 import apiRouter from '../../src/routes/api';
-import { gateInfoOf } from '../../src/middleware/auth';
+import { gateInfoOf } from '../../src/lib/gate-info';
 import { PERMISSIONS, ROLE_GATES, ROLE_PRESETS, RoleGate, rolesForGate } from '../../src/config/permissions';
 import { formatPortalAccess, PORTAL_ACCESS_FILE } from './role-table-format';
 

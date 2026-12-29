@@ -4,7 +4,8 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, requireRoleGate, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { LockBusyError, lockBusyBody } from '../lib/locks';
 import { idempotency } from '../middleware/idempotency';
 

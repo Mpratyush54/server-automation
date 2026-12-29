@@ -10,8 +10,9 @@
 import { NextFunction, Request, Router, Response } from 'express';
 import * as k8s from '@kubernetes/client-node';
 import {
-  AuthenticatedRequest, expressAuthenticate, logAudit, requireHumanJwt, requireRecentMfa, requireRoleGate,
+  AuthenticatedRequest, expressAuthenticate, logAudit, requireHumanJwt, requireRecentMfa,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { loadKubeConfig } from '../lib/kube-config';
 import { parseBackupStorage, parseBackupSettings, BackupSettings } from '../lib/backup-status';

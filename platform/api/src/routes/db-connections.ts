@@ -5,7 +5,8 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { DbConnection, DbConnectionStatus, DbType } from '../entities/DbConnection';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, requireRoleGate, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 
 const router = Router();
 

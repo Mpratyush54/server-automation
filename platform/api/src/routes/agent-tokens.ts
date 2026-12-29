@@ -6,12 +6,12 @@ import { AgentToken } from '../entities/AgentToken';
 import {
   AuthenticatedRequest,
   expressAuthenticate,
-  requireRoleGate,
   requireRecentMfa,
   logAudit,
   AGENT_TOKEN_PREFIX,
   AGENT_TOKEN_LOOKUP_LEN,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { MCP_SCOPES, allowedScopesForRole, defaultScopesForRole } from '../lib/mcp-scopes';
 import { isMfaEnabled } from '../lib/mfa';

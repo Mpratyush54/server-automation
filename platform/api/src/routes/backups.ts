@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as k8s from '@kubernetes/client-node';
-import { AuthenticatedRequest, expressAuthenticate, requireRoleGate } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { requireProjectAccess } from '../lib/project-access';

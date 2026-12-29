@@ -7,7 +7,8 @@ import { StorageProvider } from '../entities/StorageProvider';
 import { Project } from '../entities/Project';
 import { User, UserRole } from '../entities/User';
 import { IntegrationSettings } from '../entities/IntegrationSettings';
-import { expressAuthenticate, requireRoleGate, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import {
   getOrCreateIntegrationSettings,
   invalidateIntegrationsCache,

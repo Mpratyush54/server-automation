@@ -41,7 +41,8 @@ import {
 import { ensureProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { AppStatusError } from '../lib/app-status';
 import { MIGRATE_DRY_RUN, environmentSecretMigration } from '../lib/secret-migration';
-import { AuthenticatedRequest, expressAuthenticate, requireRoleGate, logAudit } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate, logAudit } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 
 const router = Router();
 const writers = requireRoleGate('role.project-secrets.write');

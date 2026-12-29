@@ -11,11 +11,10 @@ import {
   requireAgentScope,
   requireHumanJwt,
   logAudit,
-  requireRoleGate,
-  tagGate,
   agentActingFor,
-  gateRoles
 } from '../middleware/auth';
+import { gateRoles, requireRoleGate } from '../lib/role-gate';
+import { tagGate } from '../lib/gate-info';
 import { RoleGate } from '../config/permissions';
 
 const router = Router();

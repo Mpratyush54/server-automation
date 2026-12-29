@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, requireRoleGate } from '../middleware/auth';
+import { expressAuthenticate } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { Checklist, buildChecklist } from '../lib/dns-requirements';
 import { registerBuiltinDnsRequirementProviders } from '../lib/dns-requirement-providers';
 import { getCoordinationRedis } from '../lib/coord-redis';

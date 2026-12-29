@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as k8s from '@kubernetes/client-node';
-import { expressAuthenticate, requireRoleGate } from '../middleware/auth';
+import { expressAuthenticate } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { loadKubeConfig } from '../lib/kube-config';
 import { parseLicenseStatus } from '../lib/license-status';

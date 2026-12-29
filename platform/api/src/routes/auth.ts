@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { User, UserRole } from '../entities/User';
 import { Role } from '../entities/Role';
-import { expressAuthenticate, requireRoleGate, requirePermission, logAudit, clearPermissionCache, getUserPermissions, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requirePermission, logAudit, clearPermissionCache, getUserPermissions, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { Permission, ROLE_RANK, isKnownPermission, gatesForRole } from '../config/permissions';
 import { v4 as uuidv4 } from 'uuid';
 

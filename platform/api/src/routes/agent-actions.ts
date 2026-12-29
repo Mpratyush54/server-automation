@@ -27,11 +27,10 @@ import {
   agentActingFor,
   agentScopeCappedByRole,
   expressAuthenticate,
-  requireRoleGate,
   logAudit,
-  requireHumanJwt,
-  gateRoles
+  requireHumanJwt
 } from '../middleware/auth';
+import { gateRoles, requireRoleGate } from '../lib/role-gate';
 import {
   AGENT_ACTIONS,
   ActionInputError,

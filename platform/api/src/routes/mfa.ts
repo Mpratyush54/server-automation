@@ -4,13 +4,13 @@ import { getDb } from '../config/database';
 import { User, UserRole } from '../entities/User';
 import {
   expressAuthenticate,
-  requireRoleGate,
   requireHumanJwt,
   requireRecentMfa,
   logAudit,
   stepUpMaxAgeSec,
   AuthenticatedRequest,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { createLimiterStore } from '../lib/rate-limit-store';
 import {
   MfaStateError,
