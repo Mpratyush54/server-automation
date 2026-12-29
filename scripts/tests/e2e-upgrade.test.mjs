@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectSource } from '../e2e/upgrade-plan.mjs';
+import { planSource, selectSource } from '../e2e/upgrade-plan.mjs';
 
 test('previous release includes rc, excludes target, drafts, invalid tags and newer releases', () => {
   const releases = ['v1.3.0-rc.2', 'v1.2.0', 'v1.3.0-rc.10', 'v1.3.0', 'v2.0.0', 'vnext'].map((tag_name) => ({ tag_name }));
@@ -28,6 +28,46 @@ test('a release whose images were never published is skipped as upgrade source',
   assert.equal(selectSource(releases, 'v1.3.0', '', () => false), '');
   // An explicit source is used as given.
   assert.equal(selectSource(releases, 'v1.3.0', 'v1.2.0', () => false), 'v1.2.0');
+});
+
+// GoReleaser publishes every tag as a pre-release; promote clears the flag.
+const history = [
+  { tag_name: 'v2.0.8' },
+  { tag_name: 'v2.0.9-rc.3', prerelease: true },
+  { tag_name: 'v2.0.9', prerelease: true }, // held back: never promoted
+  { tag_name: 'v2.0.10-rc.3', prerelease: true },
+  { tag_name: 'v2.0.11', draft: true },
+];
+
+test('latest stable source: newest non-prerelease below the target, alongside the previous release', () => {
+  assert.deepEqual(planSource('previous', history, 'v2.0.10'), { source: 'v2.0.10-rc.3', reason: '' });
+  assert.deepEqual(planSource('stable', history, 'v2.0.10'), { source: 'v2.0.8', reason: '' });
+  assert.equal(planSource('stable', history, 'v2.0.10-rc.4').source, 'v2.0.8');
+  // A non-prerelease whose tag carries a pre-release suffix is still not stable.
+  assert.equal(planSource('stable', [...history, { tag_name: 'v2.0.10-rc.1' }], 'v2.0.10').source, 'v2.0.8');
+});
+
+test('latest stable source is skipped when it equals the previous release, is missing, or a source was given', () => {
+  const promoted = history.map((r) => (r.tag_name === 'v2.0.10-rc.3' ? r : { ...r, prerelease: false }));
+  // Every older tag promoted: for v2.0.10-rc.1 both jobs would pick v2.0.9.
+  let r = planSource('stable', promoted, 'v2.0.10-rc.1');
+  assert.equal(r.source, '');
+  assert.match(r.reason, /also the previous release/);
+  r = planSource('stable', [{ tag_name: 'v2.0.0-rc.1', prerelease: true }], 'v2.0.0');
+  assert.equal(r.source, '');
+  assert.match(r.reason, /no stable release/);
+  r = planSource('stable', history, 'v2.0.10', 'v2.0.8');
+  assert.equal(r.source, '');
+  assert.match(r.reason, /explicit upgrade_from/);
+  assert.throws(() => planSource('nightly', history, 'v2.0.10'));
+});
+
+test('latest stable source skips stable releases without images and checks each tag once', () => {
+  const checked = [];
+  const hasImages = (tag) => { checked.push(tag); return tag !== 'v2.0.8'; };
+  const releases = [{ tag_name: 'v2.0.7' }, ...history];
+  assert.equal(planSource('stable', releases, 'v2.0.10', '', hasImages).source, 'v2.0.7');
+  assert.equal(new Set(checked).size, checked.length, 'no tag is checked twice');
 });
 
 function fixture(t) {

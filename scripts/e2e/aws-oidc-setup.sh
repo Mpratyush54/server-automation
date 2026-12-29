@@ -16,7 +16,7 @@
 #
 # Usage:
 #   scripts/e2e/aws-oidc-setup.sh --region <region> [--repo owner/name] [--environment e2e-aws]
-#                                 [--role-name platform-e2e-ci] [--instance-types t3.xlarge,t3a.xlarge]
+#                                 [--role-name platform-e2e-ci] [--instance-types m7i.2xlarge,c7i.2xlarge,t3.xlarge,t3a.xlarge]
 #                                 [--dry-run]
 # --dry-run prints the trust and permission policies without calling AWS.
 set -euo pipefail
@@ -25,7 +25,8 @@ region=""
 repo="Mpratyush54/server-automation"
 environment="e2e-aws"
 role="platform-e2e-ci"
-types="t3.xlarge,t3a.xlarge"
+# Re-running updates the existing role's inline policy (put-role-policy).
+types="m7i.2xlarge,c7i.2xlarge,t3.xlarge,t3a.xlarge"
 dry=false
 while [[ $# -gt 0 ]]; do
   case "$1" in

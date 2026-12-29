@@ -3,7 +3,11 @@
 #
 #   aws-vm.sh keys      generate the SSH client key and the VM's host key
 #   aws-vm.sh launch    security group + instance (spot, on-demand fallback), wait for SSH
-#   aws-vm.sh teardown  terminate this run's instance and delete its security group
+#   aws-vm.sh relaunch  replace this run's instance with an on-demand one (same
+#                       security group), e.g. after a spot interruption
+#   aws-vm.sh state     print the state of this run's instance (running, terminated, ...)
+#   aws-vm.sh teardown  terminate this run's instances and return; the security
+#                       group is deleted now if it is already free, else by the janitor
 #   aws-vm.sh janitor   terminate/delete everything tagged purpose=platform-e2e-ci that is too old
 #
 # Every resource is tagged purpose=platform-e2e-ci, run-id, profile, created-at
@@ -16,16 +20,25 @@
 #   E2E_WORK              private work dir (keys, state)          [launch/teardown]
 #   E2E_RUN_ID            unique run id, e.g. <run_id>-<attempt>  [launch/teardown]
 #   E2E_PROFILE           minimal | full                          [launch/teardown]
-#   E2E_INSTANCE_TYPE     default t3.xlarge
+#   E2E_INSTANCE_TYPE     default m7i.2xlarge (non-burstable: t3 CPU credits ran
+#                         out during provision and slowed every later step)
+#   E2E_FALLBACK_INSTANCE_TYPE  used when the role may not launch E2E_INSTANCE_TYPE
+#                         or no capacity exists (default t3.xlarge, the type
+#                         older roles allow: re-run aws-oidc-setup.sh to allow
+#                         the new default)
 #   E2E_DISK_GB           default 100 (gp3)
 #   E2E_SUBNET_ID         optional subnet (default: the default VPC's default subnets)
 #   E2E_SPOT              true (default) tries spot first, then on-demand
 #   E2E_TTL_MINUTES       VM self-destruct timer, default 150
 #   E2E_MAX_AGE_MINUTES   janitor threshold, default 120 (hourly janitor => nothing lives 3 h)
+#   E2E_SG_MAX_AGE_MINUTES janitor threshold for security groups, default 30 (a
+#                         group still in use cannot be deleted, so this is safe)
 #   E2E_DRY_RUN           janitor: list only
 set -euo pipefail
 
 PURPOSE="platform-e2e-ci"
+DEFAULT_INSTANCE_TYPE="m7i.2xlarge"
+DEFAULT_FALLBACK_INSTANCE_TYPE="t3.xlarge"
 AMI_PARAM="/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 need_aws() {
   : "${AWS_REGION:?AWS_REGION is required}"
@@ -78,10 +91,10 @@ runcmd:
 EOF
 }
 
-run_instance() { # run_instance spot|on-demand SG_ID SUBNET AMI
-  local market=$1 sg=$2 subnet=$3 ami=$4 args
+run_instance() { # run_instance spot|on-demand SG_ID SUBNET AMI [TYPE]
+  local market=$1 sg=$2 subnet=$3 ami=$4 type=${5:-${E2E_INSTANCE_TYPE:-$DEFAULT_INSTANCE_TYPE}} args
   # shellcheck disable=SC2054 # commas are part of single AWS CLI arguments (Key=a,Value=b)
-  args=(ec2 run-instances --image-id "$ami" --instance-type "${E2E_INSTANCE_TYPE:-t3.xlarge}" --count 1
+  args=(ec2 run-instances --image-id "$ami" --instance-type "$type" --count 1
     --user-data "file://$E2E_WORK/user-data.yaml"
     --instance-initiated-shutdown-behavior terminate
     --metadata-options HttpTokens=required,HttpEndpoint=enabled,HttpPutResponseHopLimit=1
@@ -104,7 +117,7 @@ cmd_launch() {
   : "${E2E_RUN_ID:?}" "${E2E_PROFILE:?}"
   [[ "$E2E_RUN_ID" =~ ^[A-Za-z0-9-]+$ && "$E2E_PROFILE" =~ ^[a-z]+$ ]] || die "invalid run id or profile"
   [[ -s "$E2E_WORK/id_ed25519" ]] || die "run '$0 keys' first"
-  local started name created ttl runner_ip ami vpc subnet sg iid market ip i
+  local started name ttl runner_ip ami vpc subnet sg
   started=$(now_epoch)
   ttl="${E2E_TTL_MINUTES:-150}"
   CREATED_AT=$(iso "$started")
@@ -125,7 +138,7 @@ cmd_launch() {
     vpc=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)
   fi
   [[ "$vpc" =~ ^vpc-[0-9a-f]+$ ]] || die "no VPC found: create a default VPC or set E2E_SUBNET_ID"
-  log "region $AWS_REGION, image $ami, type ${E2E_INSTANCE_TYPE:-t3.xlarge}"
+  log "region $AWS_REGION, image $ami, type ${E2E_INSTANCE_TYPE:-$DEFAULT_INSTANCE_TYPE}"
 
   sg=$(aws ec2 create-security-group --group-name "$name" --description "platform e2e run $E2E_RUN_ID ($E2E_PROFILE)" \
     --vpc-id "$vpc" --tag-specifications "[$(tag_spec security-group)]" --query GroupId --output text)
@@ -136,23 +149,43 @@ cmd_launch() {
       {\"IpProtocol\":\"tcp\",\"FromPort\":443,\"ToPort\":443,\"IpRanges\":[{\"CidrIp\":\"0.0.0.0/0\",\"Description\":\"HTTPS\"}]}]" >/dev/null
 
   (umask 077; user_data > "$E2E_WORK/user-data.yaml")
-  iid=""
-  market=on-demand
-  if [[ "${E2E_SPOT:-true}" == true ]]; then
-    if iid=$(run_instance spot "$sg" "$subnet" "$ami" 2> "$E2E_WORK/spot-error.txt"); then
-      market=spot
-    else
-      log "spot capacity unavailable ($(grep -o 'An error occurred ([A-Za-z]*)' "$E2E_WORK/spot-error.txt" | head -1)); falling back to on-demand"
+  state_set SUBNET_ID "$subnet"
+  state_set AMI_ID "$ami"
+  start_instance "$sg" "$subnet" "$ami" "${E2E_SPOT:-true}" "$started"
+}
+
+# start_instance SG SUBNET AMI SPOT(true|false) STARTED: run the instance, wait
+# for SSH (host key verified) and cloud-init, record it in the state.
+start_instance() {
+  local sg=$1 subnet=$2 ami=$3 spot=$4 started=$5 iid="" market=on-demand ip type types fallback
+  types=("${E2E_INSTANCE_TYPE:-$DEFAULT_INSTANCE_TYPE}")
+  fallback="${E2E_FALLBACK_INSTANCE_TYPE:-$DEFAULT_FALLBACK_INSTANCE_TYPE}"
+  [[ -z "$fallback" || "$fallback" == "${types[0]}" ]] || types+=("$fallback")
+  for type in "${types[@]}"; do
+    if [[ "$spot" == true ]]; then
+      if iid=$(run_instance spot "$sg" "$subnet" "$ami" "$type" 2> "$E2E_WORK/spot-error.txt"); then
+        market=spot; break
+      fi
+      log "spot $type unavailable ($(grep -o 'An error occurred ([A-Za-z]*)' "$E2E_WORK/spot-error.txt" | head -1)); falling back to on-demand"
       iid=""
     fi
-  fi
-  if [[ -z "$iid" ]]; then
-    iid=$(run_instance on-demand "$sg" "$subnet" "$ami")
-  fi
+    if iid=$(run_instance on-demand "$sg" "$subnet" "$ami" "$type" 2> "$E2E_WORK/run-error.txt"); then
+      market=on-demand; break
+    fi
+    iid=""
+    cat "$E2E_WORK/run-error.txt" >&2
+    if [[ "$type" != "${types[-1]}" ]]; then
+      log "could not launch $type ($(grep -o 'An error occurred ([A-Za-z.]*)' "$E2E_WORK/run-error.txt" | head -1)); trying $fallback"
+      if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+        echo "::warning title=e2e instance type::could not launch $type; using $fallback. If the IAM role does not allow $type, re-run scripts/e2e/aws-oidc-setup.sh (docs/operations/e2e-ci.md)."
+      fi
+    fi
+  done
   [[ "$iid" =~ ^i-[0-9a-f]+$ ]] || die "run-instances returned no instance id"
+  state_set INSTANCE_TYPE "$type"
   state_set INSTANCE_ID "$iid"
   state_set MARKET "$market"
-  log "instance launched ($market); waiting for it to run"
+  log "instance launched ($type, $market); waiting for it to run"
   aws ec2 wait instance-running --instance-ids "$iid"
   ip=$(aws ec2 describe-instances --instance-ids "$iid" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
   [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "instance has no public IPv4 address (subnet must auto-assign one)"
@@ -160,13 +193,10 @@ cmd_launch() {
   state_set VM_IP "$ip"
   state_set DOMAIN "$ip.sslip.io"
 
-  for i in $(seq 1 60); do
-    if vm_ssh true 2>/dev/null; then break; fi
-    [[ $i -lt 60 ]] || die "SSH did not come up within 5 minutes"
-    sleep 5
-  done
+  wait_ssh 60 || die "SSH did not come up within 5 minutes"
   # Provision installs packages: let cloud-init release the apt/dpkg locks first.
-  vm_ssh 'cloud-init status --wait >/dev/null; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]'
+  # sshd can restart while cloud-init finishes: retry a dropped connection.
+  with_ssh_retry 3 vm_ssh 'cloud-init status --wait >/dev/null; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]'
   phase launch ok $(( $(now_epoch) - started ))
   log "VM ready over SSH (host key verified)"
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
@@ -174,12 +204,43 @@ cmd_launch() {
   fi
 }
 
+# Replace the instance (spot interruption): terminate the old one without
+# waiting and start an on-demand one in the same security group. The host key
+# and admin password stay the same; the address and domain change.
+cmd_relaunch() {
+  source "$(dirname "$0")/lib.sh"
+  : "${E2E_RUN_ID:?}" "${E2E_PROFILE:?}"
+  local old sg subnet ami started ttl
+  started=$(now_epoch)
+  ttl="${E2E_TTL_MINUTES:-150}"
+  CREATED_AT=$(iso "$started")
+  EXPIRES_AT=$(iso $((started + ttl * 60)))
+  old="$(state_get INSTANCE_ID)"
+  sg="$(state_get SG_ID)"
+  subnet="$(state_get SUBNET_ID)"
+  ami="$(state_get AMI_ID)"
+  [[ "$sg" =~ ^sg- && "$ami" =~ ^ami- && -s "$E2E_WORK/user-data.yaml" ]] || die "no launched VM recorded; run '$0 launch' first"
+  if [[ "$old" =~ ^i- ]]; then
+    aws ec2 terminate-instances --instance-ids "$old" >/dev/null || log "could not terminate $old; teardown and the janitor retry"
+  fi
+  log "replacing the instance with an on-demand one"
+  start_instance "$sg" "$subnet" "$ami" false "$started"
+}
+
+cmd_state() {
+  source "$(dirname "$0")/lib.sh"
+  local iid
+  iid="$(state_get INSTANCE_ID)"
+  [[ "$iid" =~ ^i- ]] || { echo unknown; return 0; }
+  aws ec2 describe-instances --instance-ids "$iid" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || echo unknown
+}
+
 # Instances and security groups of THIS run, from state and from tags (in case
 # launch failed between creating a resource and recording it).
 cmd_teardown() {
   source "$(dirname "$0")/lib.sh"
   : "${E2E_RUN_ID:?}" "${E2E_PROFILE:?}"
-  local filters ids sgs sg ok=1 i
+  local filters ids sgs sg ok=1
   # shellcheck disable=SC2054 # commas are part of single AWS CLI arguments (Key=a,Value=b)
   filters=(Name=tag:purpose,Values="$PURPOSE" Name=tag:run-id,Values="$E2E_RUN_ID" Name=tag:profile,Values="$E2E_PROFILE")
   ids=$( { state_get INSTANCE_ID; aws ec2 describe-instances --filters "${filters[@]}" \
@@ -189,28 +250,27 @@ cmd_teardown() {
     # shellcheck disable=SC2086
     aws ec2 terminate-instances --instance-ids $ids >/dev/null || ok=0
     log "terminating $(wc -w <<<"$ids") instance(s)"
-    # shellcheck disable=SC2086
-    aws ec2 wait instance-terminated --instance-ids $ids || ok=0
   fi
+  # No waiting: termination is guaranteed once accepted, and the group stays
+  # "in use" until the instance's network interface is gone (1-3 minutes). One
+  # attempt now; the hourly janitor deletes groups that were still in use.
   sgs=$( { state_get SG_ID; aws ec2 describe-security-groups --filters "${filters[@]}" \
       --query 'SecurityGroups[].GroupId' --output text | tr '\t' '\n'; } | grep -E '^sg-' | sort -u || true)
   for sg in $sgs; do
-    # The group stays "in use" until the instance's network interface is gone.
-    for i in $(seq 1 18); do
-      if aws ec2 delete-security-group --group-id "$sg" 2>/dev/null; then break; fi
-      if [[ $i -eq 18 ]]; then log "could not delete a security group yet; the janitor will retry"; ok=0; fi
-      sleep 10
-    done
+    aws ec2 delete-security-group --group-id "$sg" >/dev/null 2>&1 \
+      || log "security group still in use; the janitor deletes it"
   done
   if [[ $ok -ne 1 ]]; then log "teardown incomplete"; exit 1; fi
   log "teardown complete"
 }
 
 cmd_janitor() {
-  local max now cutoff dry rc=0 id launch expires sg created
+  local max sgmax now cutoff sgcutoff dry rc=0 id launch expires sg created
   max="${E2E_MAX_AGE_MINUTES:-120}"
+  sgmax="${E2E_SG_MAX_AGE_MINUTES:-30}"
   now=$(now_epoch)
   cutoff=$((now - max * 60))
+  sgcutoff=$((now - sgmax * 60))
   dry="${E2E_DRY_RUN:-false}"
   echo "janitor: max age ${max} min, region $AWS_REGION, dry-run=$dry"
   while read -r id launch expires; do
@@ -223,9 +283,11 @@ cmd_janitor() {
       Name=instance-state-name,Values=pending,running,stopping,stopped \
       --query 'Reservations[].Instances[].[InstanceId,LaunchTime,Tags[?Key==`expires-at`]|[0].Value]' --output text)
   # Security groups have no creation time: use the created-at tag (missing => old).
+  # Teardown leaves a run's group behind while its instance shuts down; a group
+  # still in use cannot be deleted, so a shorter threshold is safe.
   while read -r sg created; do
     [[ "$sg" =~ ^sg- ]] || continue
-    if [[ "$created" == None ]] || (( $(to_epoch "$created") < cutoff )); then
+    if [[ "$created" == None ]] || (( $(to_epoch "$created") < sgcutoff )); then
       echo "delete security group $sg (created $created)"
       if [[ "$dry" != true ]]; then
         aws ec2 delete-security-group --group-id "$sg" 2>/dev/null || echo "  still in use; next run retries"
@@ -239,7 +301,9 @@ cmd_janitor() {
 case "${1:-}" in
   keys) cmd_keys ;;
   launch) need_aws; cmd_launch ;;
+  relaunch) need_aws; cmd_relaunch ;;
+  state) need_aws; cmd_state ;;
   teardown) need_aws; cmd_teardown ;;
   janitor) need_aws; cmd_janitor ;;
-  *) echo "usage: $0 keys|launch|teardown|janitor" >&2; exit 2 ;;
+  *) echo "usage: $0 keys|launch|relaunch|state|teardown|janitor" >&2; exit 2 ;;
 esac

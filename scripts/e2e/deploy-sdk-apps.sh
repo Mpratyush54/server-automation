@@ -67,12 +67,14 @@ fi
 [[ -s "$TMP/sdk-token" ]] || die "could not create an SDK token"
 
 step "build images on the runner"
+# provision.sh builds them in the background while the VM provisions; build
+# here only when that did not happen or was for another domain.
+if bash "$E2E_ROOT/scripts/e2e/build-sdk-images.sh" --check; then
+  echo "     reusing the images built during provision"
+else
+  bash "$E2E_ROOT/scripts/e2e/build-sdk-images.sh"
+fi
 cd "$E2E_ROOT"
-# Host network: the platform's host firewall drops forwarded traffic from
-# docker0 when the harness runs on the VM itself (npm installs then hang).
-docker build --network host -q -f examples/sdk-apps/node-api/Dockerfile -t sdk-node-api:local . >/dev/null
-docker build --network host -q -f examples/sdk-apps/react-web/Dockerfile --build-arg "VITE_API_URL=https://${NODE_HOST}" -t sdk-react-web:local . >/dev/null
-docker build --network host -q -f examples/sdk-apps/angular-web/Dockerfile -t sdk-angular-web:local . >/dev/null
 
 step "import images into k3s"
 for img in sdk-node-api sdk-react-web sdk-angular-web; do
