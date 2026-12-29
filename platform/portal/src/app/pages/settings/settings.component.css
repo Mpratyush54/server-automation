@@ -229,3 +229,6 @@
 .st-inline-num { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .st-inline-num input { width: 5.5em; }
 .st-log { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+
+/* Remove a saved secret or token. */
+.st-remove { align-self: flex-start; }

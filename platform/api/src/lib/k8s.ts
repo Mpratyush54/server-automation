@@ -175,6 +175,9 @@ export async function getK8sPods(namespace?: string): Promise<any[]> {
         restarts,
         age: h > 0 ? `${h}h ${m}m` : `${m}m`,
         node: pod.spec?.nodeName || '—',
+        // Every container ready (service health on the status page).
+        ready: containerStatuses.length > 0 && containerStatuses.every((c: any) => c.ready === true),
+        labels: pod.metadata?.labels || {},
       };
     });
   } catch (err: any) {

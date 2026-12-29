@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { SettingsComponent } from './settings.component';
 import { ApiService } from '../../services/api.service';
 import { StepUpService } from '../../services/step-up.service';
+import { DialogService } from '../../shared/feedback/feedback.service';
 
 describe('SettingsComponent rotate passwords', () => {
   let api: jasmine.SpyObj<ApiService>;
@@ -89,5 +90,40 @@ describe('SettingsComponent recovery backups', () => {
     expect(sizes[0]).toBe('2.5 MB in 42 s');
     expect(sizes[1]).toBe('9 s');
     expect(sizes.join(' ')).not.toContain('0 B');
+  });
+});
+
+describe('SettingsComponent remove saved secrets', () => {
+  let api: jasmine.SpyObj<ApiService>;
+  let confirmed: boolean;
+
+  beforeEach(async () => {
+    confirmed = true;
+    api = jasmine.createSpyObj<ApiService>('ApiService', ['saveIntegrations', 'getIntegrations']);
+    api.saveIntegrations.and.returnValue(of({ ok: true }) as any);
+    api.getIntegrations.and.returnValue(of({ githubToken: { set: false, hint: '' } }) as any);
+    await TestBed.configureTestingModule({
+      imports: [SettingsComponent],
+      providers: [
+        provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        { provide: ApiService, useValue: api },
+        { provide: StepUpService, useValue: { run: (fn: () => Promise<unknown>) => fn() } },
+        { provide: DialogService, useValue: { confirm: () => Promise.resolve(confirmed) } },
+      ],
+    }).compileComponents();
+  });
+
+  it('sends null for the removed token after confirmation', async () => {
+    const c = TestBed.createComponent(SettingsComponent).componentInstance;
+    await c.removeSecret('githubToken', 'GitHub token');
+    expect(api.saveIntegrations).toHaveBeenCalledWith({ githubToken: null });
+    expect(c.saveMessage).toBe('GitHub token removed.');
+  });
+
+  it('does nothing when the dialog is cancelled', async () => {
+    confirmed = false;
+    const c = TestBed.createComponent(SettingsComponent).componentInstance;
+    await c.removeSecret('clickupToken', 'ClickUp token');
+    expect(api.saveIntegrations).not.toHaveBeenCalled();
   });
 });

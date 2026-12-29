@@ -12,8 +12,8 @@ func TestAllComponents(t *testing.T) {
 	if len(all) == 0 {
 		t.Fatal("All() returned no components")
 	}
-	if len(all) != 26 { // Infisical removed; ingress (early TLS); kyverno (#28); storage-scoped (#36); telemetry (#37); synthetics (#42); Longhorn + monitoring (#50); PostgreSQL HA backups + monitoring (#51); KEDA (#56); source builds + registry GC (#55); ingress metrics
-		t.Errorf("expected 26 components, got %d", len(all))
+	if len(all) != 27 { // platform alert routing; Infisical removed; ingress (early TLS); kyverno (#28); storage-scoped (#36); telemetry (#37); synthetics (#42); Longhorn + monitoring (#50); PostgreSQL HA backups + monitoring (#51); KEDA (#56); source builds + registry GC (#55); ingress metrics
+		t.Errorf("expected 27 components, got %d", len(all))
 	}
 }
 

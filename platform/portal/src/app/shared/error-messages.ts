@@ -112,6 +112,8 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
     { message: 'Logs, metrics and traces need the full install profile.' },
   invalid_query:
     { message: 'The query is not valid.', useServerText: true },
+  invalid_cursor:
+    { message: 'This page of the list is out of date. Reload the page.' },
 };
 
 /** Looks like an error code (`step_up_required`, `HOST_OPERATION_RUNNING`), not a sentence. */

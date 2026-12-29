@@ -17,6 +17,7 @@
  */
 import * as crypto from 'crypto';
 import { GitProviderApp } from '../entities/GitProviderApp';
+import { integrationValue } from './integration-settings';
 import { decryptAppSecret, encryptAppSecret, loadProviderApp, recordHealth, saveProviderApp } from './git-app-store';
 
 export const GITLAB_OAUTH_SCOPES = 'read_user read_api';
@@ -169,14 +170,14 @@ export async function loadGitlabApp(): Promise<GitlabAppCredentials | null> {
 /** API token for GitLab project calls: the kept bootstrap token first, then GITLAB_TOKEN. */
 export async function gitlabApiToken(): Promise<string> {
   const app = await loadGitlabApp();
-  return app?.apiToken || process.env.GITLAB_TOKEN || '';
+  return app?.apiToken || await integrationValue('gitlabToken');
 }
 
 /** Token + hook secret for registering GitLab project webhooks: stored first, env fallback. */
 export async function gitlabWebhookCredentials(): Promise<{ apiToken: string; secret: string }> {
   const app = await loadGitlabApp();
   return {
-    apiToken: app?.apiToken || process.env.GITLAB_TOKEN || '',
+    apiToken: app?.apiToken || await integrationValue('gitlabToken'),
     secret: app?.webhookSecret || process.env.GITLAB_WEBHOOK_SECRET || process.env.GITLAB_WEBHOOK_TOKEN || '',
   };
 }

@@ -140,6 +140,9 @@ func provisionGraph(c *config.Config) []stepDef {
 		{name: "auto-update", deps: []string{"argocd", "platform"}, skip: !c.AutoUpdate,
 			args: install("auto-update"), fn: components.InstallAutoUpdate},
 		{name: "telemetry", deps: []string{"longhorn", "platform", "monitoring", "routing"}, skip: !components.FullTelemetry(c), args: install("telemetry"), fn: components.InstallTelemetry},
+		// Platform alerts (no project label) to the API webhook. Standard installs
+		// only: the full profile layers the same values in telemetry.
+		{name: "alert-routing", deps: []string{"monitoring"}, skip: !c.InstallMonitoring || components.FullTelemetry(c), args: install("alert-routing"), fn: components.ReconcileAlertRouting, warnOnly: true},
 		// Synthetic monitoring (#42): namespace, quotas, egress policies, API RBAC (full profile).
 		{name: "synthetics", deps: []string{"telemetry"}, skip: !components.FullTelemetry(c), args: install("synthetics"), fn: components.InstallSynthetics},
 		{name: "keda", deps: []string{"telemetry"}, skip: !components.KEDAEnabled(c), args: install("keda"), fn: components.InstallKEDA},

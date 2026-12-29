@@ -85,6 +85,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           <input id="st-gh-client" [(ngModel)]="loginForm.githubClientId" placeholder="Client ID, e.g. Ov23li…" autocomplete="off" aria-label="Client ID">
           <input id="st-gh-secret" type="password" [(ngModel)]="loginForm.githubClientSecret" [placeholder]="loginHints.githubClientSecret?.hint || 'Client secret'" autocomplete="off" aria-label="Client secret">
           <span class="form-hint">{{ loginHints.githubClientSecret?.set ? 'A secret is saved. Leave it empty to keep it.' : 'Both are needed to turn sign-in on.' }}</span>
+          @if (loginHints.githubClientSecret?.set) {
+            <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('githubClientSecret', 'GitHub client secret')" [disabled]="savingIntegrations">Remove</button>
+          }
         </div>
       </div>
       <div class="st-row">
@@ -126,6 +129,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           <input id="st-gl-client" [(ngModel)]="loginForm.gitlabClientId" placeholder="Application ID" autocomplete="off" aria-label="Application ID">
           <input id="st-gl-secret" type="password" [(ngModel)]="loginForm.gitlabClientSecret" [placeholder]="loginHints.gitlabClientSecret?.hint || 'Application secret'" autocomplete="off" aria-label="Application secret">
           <span class="form-hint">{{ loginHints.gitlabClientSecret?.set ? 'A secret is saved. Leave it empty to keep it.' : 'Both are needed to turn sign-in on.' }}</span>
+          @if (loginHints.gitlabClientSecret?.set) {
+            <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('gitlabClientSecret', 'GitLab application secret')" [disabled]="savingIntegrations">Remove</button>
+          }
         </div>
       </div>
       <div class="st-row">
@@ -174,6 +180,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </div>
           <div class="st-field">
             <input id="st-gh-token" type="password" [(ngModel)]="integrations.githubToken" [placeholder]="loginHints.githubToken?.set ? 'Saved. Leave empty to keep it.' : 'ghp_…'" autocomplete="off">
+            @if (loginHints.githubToken?.set) {
+              <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('githubToken', 'GitHub token')" [disabled]="savingIntegrations">Remove</button>
+            }
             <span class="form-hint">Sign-in is set up on the Sign-in tab.</span>
           </div>
         </div>
@@ -217,6 +226,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </div>
           <div class="st-field">
             <input id="st-gl-token" type="password" [(ngModel)]="integrations.gitlabToken" [placeholder]="loginHints.gitlabToken?.set ? 'Saved. Leave empty to keep it.' : 'glpat-…'" autocomplete="off">
+            @if (loginHints.gitlabToken?.set) {
+              <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('gitlabToken', 'GitLab token')" [disabled]="savingIntegrations">Remove</button>
+            }
           </div>
         </div>
         <div class="st-row">
@@ -258,6 +270,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </div>
           <div class="st-field">
             <input id="st-cu-token" type="password" [(ngModel)]="integrations.clickupToken" [placeholder]="loginHints.clickupToken?.set ? 'Saved. Leave empty to keep it.' : 'pk_…'" autocomplete="off">
+            @if (loginHints.clickupToken?.set) {
+              <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('clickupToken', 'ClickUp token')" [disabled]="savingIntegrations">Remove</button>
+            }
           </div>
         </div>
       }
@@ -698,6 +713,18 @@ export class SettingsComponent implements OnInit {
       gitlabClientId: this.loginForm.gitlabClientId,
       gitlabClientSecret: this.loginForm.gitlabClientSecret,
     }, 'Sign-in settings saved. The buttons appear on the login page once both ID and secret are set.');
+  }
+
+  /** Delete a saved secret or token (the API clears it on null). */
+  async removeSecret(field: 'githubClientSecret' | 'gitlabClientSecret' | 'githubToken' | 'gitlabToken' | 'clickupToken', label: string) {
+    const ok = await this.dialog.confirm({
+      title: `Remove the ${label}?`,
+      message: 'Cairn stops using it right away. If the server has one set in its environment, that one is used instead.',
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (!ok) return;
+    await this.persistIntegrations({ [field]: null }, `${label[0].toUpperCase()}${label.slice(1)} removed.`);
   }
 
   saveGitHubToken() {

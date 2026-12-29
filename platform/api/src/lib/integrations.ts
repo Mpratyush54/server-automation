@@ -1,7 +1,24 @@
+/**
+ * Integration settings (Settings > Integrations): GitHub, GitLab and ClickUp tokens, default
+ * org/group/list, and the OAuth apps for sign-in.
+ *
+ * Saved values win; the environment the API started with is the fallback. The API never writes
+ * saved values into process.env, so process.env stays that boot environment: clearing a saved
+ * value really clears it (the env value, if any, applies again), and every replica reads the
+ * same row. Readers go through integrationValue (lib/integration-settings.ts) or
+ * resolveIntegrations, which read the database at use time with at most a short
+ * per-process cache; nothing depends on replicas sharing memory.
+ */
 import { getDb } from '../config/database';
 import { IntegrationSettings } from '../entities/IntegrationSettings';
 import { loadGithubApp } from './github-app';
 import { loadGitlabApp } from './gitlab-app';
+import { rememberIntegrationRow } from './integration-settings';
+
+export {
+  configuredGitlabUrl, integrationValue, invalidateIntegrationsCache, loadIntegrationRow, primeIntegrations, INTEGRATION_ENV,
+} from './integration-settings';
+export type { IntegrationField } from './integration-settings';
 
 export type ResolvedIntegrations = {
   row: IntegrationSettings | null;
@@ -47,6 +64,7 @@ export async function getOrCreateIntegrationSettings(): Promise<IntegrationSetti
       gitlabUrl: process.env.GITLAB_URL || 'https://gitlab.com',
     }));
   }
+  rememberIntegrationRow(row);
   return row;
 }
 
@@ -85,25 +103,6 @@ export async function resolveIntegrations(): Promise<ResolvedIntegrations> {
     githubSource: sourceOf(ghFromApp, row?.githubClientId, process.env.GITHUB_CLIENT_ID),
     gitlabSource: sourceOf(glFromApp, row?.gitlabClientId, process.env.GITLAB_CLIENT_ID),
   };
-}
-
-/** Apply saved tokens into process.env so webhook/CI code picks them up without restart. */
-export function applyIntegrationsToEnv(cfg: ResolvedIntegrations) {
-  if (cfg.githubToken) process.env.GITHUB_TOKEN = cfg.githubToken;
-  if (cfg.githubOrg) process.env.GITHUB_ORG = cfg.githubOrg;
-  if (cfg.gitlabToken) process.env.GITLAB_TOKEN = cfg.gitlabToken;
-  if (cfg.gitlabUrl) process.env.GITLAB_URL = cfg.gitlabUrl;
-  if (cfg.gitlabGroup) process.env.GITLAB_GROUP = cfg.gitlabGroup;
-  if (cfg.clickupToken) process.env.CLICKUP_API_TOKEN = cfg.clickupToken;
-  if (cfg.clickupListId) process.env.CLICKUP_LIST_ID = cfg.clickupListId;
-  if (cfg.githubClientId) process.env.GITHUB_CLIENT_ID = cfg.githubClientId;
-  if (cfg.githubClientSecret) process.env.GITHUB_CLIENT_SECRET = cfg.githubClientSecret;
-  if (cfg.gitlabClientId) process.env.GITLAB_CLIENT_ID = cfg.gitlabClientId;
-  if (cfg.gitlabClientSecret) process.env.GITLAB_CLIENT_SECRET = cfg.gitlabClientSecret;
-}
-
-export async function hydrateIntegrationsEnv(): Promise<void> {
-  applyIntegrationsToEnv(await resolveIntegrations());
 }
 
 export function publicAuthProviders(cfg: ResolvedIntegrations) {

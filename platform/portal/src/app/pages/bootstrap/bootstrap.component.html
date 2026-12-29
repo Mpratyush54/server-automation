@@ -117,7 +117,7 @@
                   <span class="status"
                     [class.status-ok]="s.status === 'running'"
                     [class.status-warn]="s.status === 'degraded'"
-                    [class.status-down]="s.status !== 'running' && s.status !== 'degraded' && s.status !== 'unknown'">{{ s.status }}</span>
+                    [class.status-down]="s.status === 'offline'">{{ statusLabel(s.status) }}</span>
                 </td>
                 <td class="bs-right secondary">{{ s.pods || '—' }}</td>
               </tr>

@@ -6,11 +6,21 @@ View audit logs for all user actions and search application logs.
 
 ## `GET` /api/audit-logs
 
-Returns the 100 most recent audit log entries, ordered by timestamp descending. Requires DEVOPS or TECH_LEAD role.
+Returns audit log entries, newest first. Requires DEVOPS or TECH_LEAD role. A Tech Lead sees only entries of the projects they belong to.
 
 Audit logs track actions such as user creation, project updates, deployments, secret access, and role changes.
 
 **Auth:** Bearer token (DEVOPS, TECH_LEAD)
+
+**Query Parameters:**
+| Param     | Type   | Description |
+|-----------|--------|-------------|
+| limit     | number | Entries per page, 1 to 200 (default: 100) |
+| before    | string | Cursor from the previous page's `X-Next-Cursor` header |
+| projectId | uuid   | Only entries of this project |
+| action    | string | Exact action, or a prefix: `deploy` matches `deploy.started` |
+
+The body is an array. When more entries exist, the response has an `X-Next-Cursor` header. Pass it as `before` to get the next page. A bad cursor returns `400` with `{ "error": "invalid_cursor" }`.
 
 **Response `200`:**
 ```json

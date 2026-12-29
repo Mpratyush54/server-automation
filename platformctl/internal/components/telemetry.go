@@ -120,6 +120,11 @@ func InstallTelemetry(c *config.Config) error {
 		return err
 	}
 	defer os.Remove(base)
+	routing, err := temporaryManifest(alertRoutingValues, c)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(routing)
 	full, err := temporaryManifest("telemetry-grafana-values.yaml", c)
 	if err != nil {
 		return err
@@ -134,7 +139,7 @@ func InstallTelemetry(c *config.Config) error {
 		return err
 	}
 
-	if err := helmValues("kube-prometheus", "kube-prometheus-stack", "monitoring", map[string]any{"grafana": map[string]string{"adminPassword": c.GrafanaPassword}}, append([]string{"-f", base, "-f", full, "--set", "grafana.assertNoLeakedSecrets=false", "--set", fmt.Sprintf("prometheus.prometheusSpec.retention=%dd", days), "--wait", "--timeout", "10m"}, prometheusHAArgs(c)...)...); err != nil {
+	if err := helmValues("kube-prometheus", "kube-prometheus-stack", "monitoring", map[string]any{"grafana": map[string]string{"adminPassword": c.GrafanaPassword}}, append([]string{"-f", base, "-f", routing, "-f", full, "--set", "grafana.assertNoLeakedSecrets=false", "--set", fmt.Sprintf("prometheus.prometheusSpec.retention=%dd", days), "--wait", "--timeout", "10m"}, prometheusHAArgs(c)...)...); err != nil {
 		return err
 	}
 	// Enforce the collector trust boundary before its first pod is exposed.

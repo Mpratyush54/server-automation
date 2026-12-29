@@ -12,7 +12,7 @@ import { UserRole } from '../entities/User';
 import { GitAppInstallation } from '../entities/GitAppInstallation';
 import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { apiBase, portalBase } from '../lib/oauth-login';
-import { applyIntegrationsToEnv, resolveIntegrations } from '../lib/integrations';
+import { invalidateIntegrationsCache, resolveIntegrations } from '../lib/integrations';
 import { GITHUB_INSTALL_GUIDANCE, deleteProviderApp, loadProviderApp, publicAppView } from '../lib/git-app-store';
 import {
   GithubAppError, checkGithubAppHealth, clearInstallationTokenCache, completeManifestFlow,
@@ -63,8 +63,9 @@ function userId(req: Request): string {
   return (req as AuthenticatedRequest).user?.id || '';
 }
 
+/** Integration settings are read at use time; drop this replica's short cache after a change. */
 async function refreshEnv() {
-  try { applyIntegrationsToEnv(await resolveIntegrations()); } catch { /* best effort */ }
+  invalidateIntegrationsCache();
 }
 
 // ── Status ───────────────────────────────────────────────────────────────────
@@ -81,7 +82,7 @@ router.get('/settings/integrations/git', expressAuthenticate, devopsRead, async 
         installations: installations.length,
         loginSource: resolved.githubSource,
         loginEnabled: resolved.githubLoginEnabled,
-        linkingTokenFallback: Boolean(process.env.GITHUB_TOKEN),
+        linkingTokenFallback: Boolean(resolved.githubToken),
       },
       gitlab: {
         ...publicAppView(gl),

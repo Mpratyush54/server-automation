@@ -28,7 +28,7 @@ type componentChange struct {
 }
 
 // stepMarker is the done marker each graph step records ("" = none).
-var stepMarker = map[string]string{"ingress-nginx": "ingress", "ingress": "", "storage-scoped": "", "ingress-metrics": ""}
+var stepMarker = map[string]string{"ingress-nginx": "ingress", "ingress": "", "storage-scoped": "", "ingress-metrics": "", "alert-routing": components.AlertRoutingMarker}
 
 // reappliedSteps are idempotent and re-applied on every upgrade so value
 // changes in a release reach existing installs; Helm/kubectl only restart
@@ -53,8 +53,9 @@ var reappliedSteps = map[string]string{
 }
 
 var installRestarts = map[string]string{
-	"telemetry":  "Grafana and Prometheus (kube-prometheus values change); legacy loki-stack without a volume is replaced",
-	"synthetics": "none",
+	"alert-routing": "none (Alertmanager reloads its configuration)",
+	"telemetry":     "Grafana and Prometheus (kube-prometheus values change); legacy loki-stack without a volume is replaced",
+	"synthetics":    "none",
 }
 
 // componentPlan lists what the reconcile does for the configured profile.

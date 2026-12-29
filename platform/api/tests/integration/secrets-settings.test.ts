@@ -33,6 +33,7 @@ const SMTP_ID   = 'smt11111-1111-1111-1111-111111111111';
 const STOR_ID   = 'str11111-1111-1111-1111-111111111111';
 const DBCONN_ID = 'dbc11111-1111-1111-1111-111111111111';
 
+import { fakeAuditQuery } from '../helpers/fake-audit-query';
 import crypto from 'crypto';
 import { encryptValue as realEncrypt } from '../../src/lib/secrets-encryption';
 // Match production: master key is hashed via sha256 inside encryptValue
@@ -128,8 +129,10 @@ const storageRepo = {
   update:  jest.fn().mockResolvedValue({ affected: 1 }),
 };
 
+const auditRows = [{ id: 'a1', action: 'LOGIN', userId: 'uid-devops', performedAt: new Date().toISOString() }];
 const auditRepo = {
-  find:   jest.fn().mockResolvedValue([{ id: 'a1', action: 'LOGIN', userId: 'uid-devops', performedAt: new Date().toISOString() }]),
+  find:   jest.fn().mockResolvedValue(auditRows),
+  createQueryBuilder: () => fakeAuditQuery(auditRows),
   create: jest.fn().mockImplementation((d: any) => d),
   save:   jest.fn().mockResolvedValue({}),
 };

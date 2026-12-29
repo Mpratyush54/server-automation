@@ -54,6 +54,8 @@ export const API_ERROR_CODES = [
   // Observability
   'observability_disabled',
   'invalid_query',
+  // Audit log
+  'invalid_cursor',
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

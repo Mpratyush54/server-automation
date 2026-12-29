@@ -10,6 +10,8 @@ import { triggerPipeline } from '../lib/gitlab';
 import { getK8sNodes, getK8sNodeMetrics, getK8sNamespaces, getK8sPods, getPodLogs, deletePod, checkK8sConnection } from '../lib/k8s';
 import { withTimeout } from '../lib/with-timeout';
 import { resolveIntegrations } from '../lib/integrations';
+import { resolveEmailConfig } from '../lib/email-config';
+import { PodLike, servicesHealth, ServiceHealth } from '../lib/service-health';
 
 const router = Router();
 
@@ -45,41 +47,49 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
     return connected() ? 'running' : 'offline';
   };
 
-  // Real pod counts per namespace, fetched in parallel.
-  const probeK8s = async (): Promise<{ ok: boolean; podCounts: Record<string, number> }> => {
+  // Pods per namespace, fetched in parallel; null when a namespace could not be read.
+  const probeK8s = async (): Promise<{ ok: boolean; podCounts: Record<string, number>; pods: Record<string, PodLike[] | null> }> => {
     const podCounts: Record<string, number> = {};
-    if (!(await checkK8sConnection())) return { ok: false, podCounts };
+    const pods: Record<string, PodLike[] | null> = {};
+    if (!(await checkK8sConnection())) return { ok: false, podCounts, pods };
     // Reuse lib/k8s's shared client: loading @kubernetes/client-node and
     // building a KubeConfig inside the request was slow and synchronous.
     const namespaces = ['platform', 'databases', 'monitoring', 'storage', 'argocd', 'portainer', 'cert-manager', 'ingress-nginx'];
     await Promise.all(namespaces.map(async (ns) => {
       try {
-        const pods = await getK8sPods(ns);
-        podCounts[ns] = pods.filter((p: any) => p.status === 'Running').length;
-      } catch { podCounts[ns] = 0; }
+        const list = await getK8sPods(ns);
+        pods[ns] = list;
+        podCounts[ns] = list.filter((p: any) => p.status === 'Running').length;
+      } catch {
+        pods[ns] = null;
+        podCounts[ns] = 0;
+      }
     }));
-    return { ok: true, podCounts };
+    return { ok: true, podCounts, pods };
   };
 
   // Saved integration settings live in the same Postgres the probe uses.
   // Statically imported: a request-time import() compiles the module on first
   // use, which blocks the event loop (and these timeouts) on a cold start.
   const probeIntegrations = () => resolveIntegrations();
+  // Settings > Email first, then SMTP_* env (lib/email-config.ts).
+  const probeEmail = async (): Promise<boolean> => Boolean(await resolveEmailConfig());
 
   // Every lookup runs concurrently and each is bounded, so the endpoint
   // answers within ~PROBE_TIMEOUT_MS even when every dependency is down.
-  const [pgStatus, mongoStatus, k8s, cfg] = await Promise.all([
+  const [pgStatus, mongoStatus, k8s, cfg, emailOk] = await Promise.all([
     withTimeout(probePostgres(), PROBE_TIMEOUT_MS, 'offline'),
     withTimeout(probeMongo(), PROBE_TIMEOUT_MS, 'offline'),
-    withTimeout(probeK8s(), PROBE_TIMEOUT_MS, { ok: false, podCounts: {} as Record<string, number> }),
+    withTimeout(probeK8s(), PROBE_TIMEOUT_MS, { ok: false, podCounts: {} as Record<string, number>, pods: {} as Record<string, PodLike[] | null> }),
     withTimeout(probeIntegrations(), PROBE_TIMEOUT_MS, null),
+    withTimeout(probeEmail(), PROBE_TIMEOUT_MS, false),
   ]);
   const k8sOk = k8s.ok;
   const podCounts = k8s.podCounts;
 
-  // Helper: map pod count to status string
-  const podStatus = (ns: string, min = 1) =>
-    !k8sOk ? 'unknown' : (podCounts[ns] || 0) >= min ? 'running' : podCounts[ns] === 0 ? 'offline' : 'degraded';
+  // Each built-in service by its chart labels (lib/service-health.ts).
+  const health: Record<string, ServiceHealth> = k8sOk ? servicesHealth(k8s.pods) : {};
+  const svc = (key: string) => (k8sOk ? health[key]?.status || 'unknown' : 'unknown');
 
   // ── Integration presence (saved settings, then env vars) ─────────────────
   // A connected GitHub App / GitLab application (#35) counts as configured.
@@ -93,10 +103,10 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
     github:    githubOk,
     gitlab:    gitlabOk,
     clickup:   clickupOk,
-    smtp:      !!(process.env.SMTP_PROVIDER || process.env.SMTP_HOST || process.env.SENDGRID_API_KEY),
+    smtp:      emailOk,
     argocd:    !!(process.env.ARGOCD_URL || process.env.ARGOCD_TOKEN || k8sOk),
     minio:     externalObjectStorage || !!(process.env.MINIO_ENDPOINT || process.env.MINIO_ACCESS_KEY),
-    grafana:   !!(process.env.GRAFANA_URL || podStatus('monitoring') === 'running'),
+    grafana:   !!(process.env.GRAFANA_URL || svc('grafana') === 'running'),
   };
 
   // ── Build services map ────────────────────────────────────────────────────
@@ -105,15 +115,15 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
     'platform-portal':    'running',  // if this API responded, portal is up
     'postgresql':     pgStatus,
     'mongodb':        mongoStatus,
-    'redis':          k8sOk ? podStatus('databases') : 'unknown',
-    ...(externalObjectStorage ? {} : { 'minio': podStatus('storage') }),
-    'argocd':         podStatus('argocd'),
-    'grafana':        podStatus('monitoring'),
-    'prometheus':     podStatus('monitoring'),
-    'loki':           podStatus('monitoring'),
-    'portainer':      podStatus('portainer'),
-    'cert-manager':   podStatus('cert-manager'),
-    'ingress-nginx':  podStatus('ingress-nginx'),
+    'redis':          svc('redis'),
+    ...(externalObjectStorage ? {} : { 'minio': svc('minio') }),
+    'argocd':         svc('argocd'),
+    'grafana':        svc('grafana'),
+    'prometheus':     svc('prometheus'),
+    'loki':           svc('loki'),
+    'portainer':      svc('portainer'),
+    'cert-manager':   svc('cert-manager'),
+    'ingress-nginx':  svc('ingress-nginx'),
   };
 
   const overallHealthy = pgStatus === 'running' && mongoStatus === 'running';
@@ -126,6 +136,10 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
     objectStorage: externalObjectStorage ? 'external' : 'bundled',
     podCounts,
     services,
+    // Ready / total pods per built-in service (the status page's "Copies running").
+    servicePods: Object.fromEntries(Object.entries(health)
+      .filter(([key]) => key in services)
+      .map(([key, h]) => [key, { ready: h.ready, total: h.total }])),
     integrations,
   });
 });
