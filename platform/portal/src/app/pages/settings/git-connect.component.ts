@@ -101,7 +101,7 @@ import { DialogService, errorText } from '../../shared/feedback/feedback.service
         <dl class="facts st-facts">
           <dt>Address</dt><dd class="mono">{{ gl.baseUrl }}</dd>
           <dt>Scope</dt><dd>{{ gl.ownerType === 'group' ? 'Group ' + gl.owner : 'Whole server' }}</dd>
-          <dt>Push events</dt><dd>{{ gl.hasApiToken ? 'Set up automatically' : 'Use the GitLab token on Git linking' }}</dd>
+          <dt>Push events</dt><dd>{{ gl.hasApiToken ? 'Cairn adds a webhook when you link a project to a GitLab repository. Check it under Configuration on the project page.' : 'Add a GitLab token under Git linking. Then register the webhook under Configuration on each project page.' }}</dd>
           <dt>Sign-in</dt><dd>{{ gl.loginEnabled ? 'On' : 'Off' }} <span class="muted">(from {{ sourceLabel(gl.loginSource) }})</span></dd>
           @if (gl.health?.checkedAt) {
             <dt>Last check</dt><dd>{{ gl.health.checkedAt | date:'short' }}{{ gl.health.error ? ': ' + gl.health.error : '' }}</dd>

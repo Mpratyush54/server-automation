@@ -1,5 +1,5 @@
 import { getDb } from '../config/database';
-import { Deployment } from '../entities/Deployment';
+import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { Environment, EnvironmentName } from '../entities/Environment';
 import { terminateK8sPreview } from './k8s';
 import { registerLeaderJob } from './scheduler';
@@ -33,6 +33,17 @@ export function startPreviewDecayScheduler(): void {
   }
 }
 
+/**
+ * Which deployments are previews: any row with a recorded preview resource name (webhook previews
+ * have no environment), plus rows of the "preview" environments.
+ */
+export function staleDeploymentWhere(previewEnvIds: string[]): { sql: string; params: Record<string, unknown> } {
+  const byName = `d.metadata ->> 'previewResourceName' IS NOT NULL`;
+  return previewEnvIds.length
+    ? { sql: `(${byName} OR d.environment_id IN (:...envIds))`, params: { envIds: previewEnvIds } }
+    : { sql: byName, params: {} };
+}
+
 /** One decay pass. Throws on a scheduler-level error so the run is counted as failed. */
 export async function runDecayCheck(): Promise<void> {
   console.log(`[decay] run started (${process.env.HOSTNAME || 'local'})`);
@@ -40,17 +51,15 @@ export async function runDecayCheck(): Promise<void> {
   const deploymentRepo = ds.getRepository(Deployment);
   const envRepo = ds.getRepository(Environment);
 
-  // Find all preview environments
-  const previewEnvs = await envRepo.find({ where: { name: EnvironmentName.PREVIEW } });
-  if (previewEnvs.length === 0) return;
-
-  const previewEnvIds = previewEnvs.map((e) => e.id);
+  // Previews from the portal live in a "preview" environment; previews from Git webhooks have
+  // no environment. Both record their resource name, which is what decay keys on.
+  const previewEnvIds = (await envRepo.find({ where: { name: EnvironmentName.PREVIEW } })).map((e) => e.id);
   const cutoff = new Date(Date.now() - PREVIEW_TTL_MS);
+  const where = staleDeploymentWhere(previewEnvIds);
 
-  // Find deployed/preview deployments older than 72h
   const staleDeployments = await deploymentRepo
     .createQueryBuilder('d')
-    .where('d.environment_id IN (:...envIds)', { envIds: previewEnvIds })
+    .where(where.sql, where.params)
     .andWhere('d.status IN (:...statuses)', { statuses: ['deployed', 'building', 'deploying'] })
     .andWhere('d.created_at < :cutoff', { cutoff })
     .andWhere('d.preview_url IS NOT NULL')
@@ -60,9 +69,25 @@ export async function runDecayCheck(): Promise<void> {
 
   console.log(`[decay] Found ${staleDeployments.length} expired preview deployments`);
 
+  // A preview that got a newer commit within the TTL keeps its workload (same resource name).
+  const names = [...new Set(staleDeployments.map((d) => d.metadata?.previewResourceName).filter((n): n is string => typeof n === 'string'))];
+  const fresh = new Set<string>(names.length ? (await deploymentRepo
+    .createQueryBuilder('d')
+    .select(`d.metadata ->> 'previewResourceName'`, 'name')
+    .where(`d.metadata ->> 'previewResourceName' IN (:...names)`, { names })
+    .andWhere('d.status IN (:...statuses)', { statuses: ['deployed', 'building', 'deploying'] })
+    .andWhere('d.created_at >= :cutoff', { cutoff })
+    .getRawMany()).map((r: any) => r.name) : []);
+
   for (const dep of staleDeployments) {
     try {
-      if (!await terminateK8sPreview(dep.branch, dep.projectId, dep.metadata?.previewResourceName as string | undefined)) throw new Error('Preview termination failed');
+      const name = dep.metadata?.previewResourceName;
+      if (typeof name === 'string' && fresh.has(name)) {
+        dep.status = DeploymentStatus.SUPERSEDED;
+        await deploymentRepo.save(dep);
+        continue;
+      }
+      if (!await terminateK8sPreview(dep.branch, dep.projectId, dep.metadata?.previewResourceName as string | undefined, dep.metadata?.previewNamespace as string | undefined)) throw new Error('Preview termination failed');
       dep.status = 'expired' as any;
       dep.terminatedAt = new Date();
       dep.metadata = { ...(dep.metadata as any), decayReason: '72h-ttl-expired' };

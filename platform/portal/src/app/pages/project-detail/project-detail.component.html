@@ -244,7 +244,8 @@
                   <td class="secondary">{{ (dep.deployedAt || dep.createdAt) | date:'short' }}</td>
                   <td>
                     <div class="actions">
-                      @if (!depNeverRan(dep)) {
+                      <!-- Rollback and Restart act on what runs now: the environment's current release. -->
+                      @if (!depNeverRan(dep) && isCurrentDep(dep)) {
                         @if (role !== 'developer') {
                           <button type="button" class="btn btn-sm" (click)="rollback(dep.id)">Rollback</button>
                         }
@@ -378,6 +379,23 @@
             <span class="form-hint">GitHub or GitLab. If you use the SDK, its <span class="mono">repositoryUrl</span> must be this same address.</span>
           </div>
         </div>
+        @if (project?.repositoryUrl && (role === 'devops' || role === 'admin' || role === 'tech_lead')) {
+          <div class="cfg-row" data-testid="git-webhook">
+            <div class="cfg-label">
+              <span class="cfg-label-text">Push webhook</span>
+              <p>Pushes and pull requests reach Cairn through it.</p>
+            </div>
+            <div class="cfg-field">
+              <p class="form-hint" role="status">{{ webhookText }}</p>
+              <div class="actions">
+                <button type="button" class="btn btn-sm" (click)="checkWebhook()" [disabled]="webhookBusy">Check webhook</button>
+                @if (isGitlabRepo) {
+                  <button type="button" class="btn btn-sm" (click)="registerWebhook()" [disabled]="webhookBusy">Register webhook</button>
+                }
+              </div>
+            </div>
+          </div>
+        }
         <div class="cfg-row">
           <div class="cfg-label">
             <label for="settings-domain">Domain</label>

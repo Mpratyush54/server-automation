@@ -354,6 +354,9 @@ export class ApiService {
   getDockerfile(stack: string): Observable<any> { return this.http.get(`${this.base}/cicd/dockerfile`, { params: { stack } }); }
   getHelmChart(projectName: string, stack: string): Observable<any> { return this.http.get(`${this.base}/cicd/helm`, { params: { projectName, stack } }); }
   getK8sManifests(projectName: string): Observable<any> { return this.http.get(`${this.base}/cicd/kubernetes`, { params: { projectName } }); }
+  /** Push webhook of the project's repository: GitLab project hook, or the GitHub App installation. */
+  getWebhookStatus(projectId: string): Observable<any> { return this.http.get(`${this.base}/cicd/webhook-status/${projectId}`); }
+  registerWebhook(projectId: string): Observable<any> { return this.http.post(`${this.base}/cicd/register-webhook/${projectId}`, {}); }
 
   // Alerts
   getAlerts(projectId?: string): Observable<any> { return this.http.get(`${this.base}/alerts`, { params: projectId ? { projectId } : {} }); }

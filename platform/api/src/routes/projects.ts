@@ -34,6 +34,22 @@ import { argoRepoUrl, requestRepoCredentialSync } from '../lib/argocd-repo-creds
 import { RepositoryInUseError, isRepositoryConflict, repositoryKey, setProjectRepository } from '../lib/repository-binding';
 import { IsNull, Not } from 'typeorm';
 import { deployerIds, listedDeployments } from '../lib/project-list';
+import { gitlabHookUrl, requestGitlabHookSync } from '../lib/gitlab-webhook';
+
+/** GitLab: register the push webhook for a newly linked repository (in the background, audited). */
+function syncGitlabHook(req: Request, project: Project): void {
+  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+  requestGitlabHookSync(project, gitlabHookUrl(req.get('host'), proto), (result) => {
+    Promise.resolve(logAudit({
+      userId: (req as AuthenticatedRequest).user?.id,
+      action: result.ok ? 'cicd.webhook.registered' : 'cicd.webhook.failed',
+      targetType: 'Project',
+      targetId: project.id,
+      metadata: { provider: 'gitlab', via: 'project-link', ...(result.ok ? { result: result.action } : { error: String(result.error).slice(0, 300) }) },
+      ip: req.ip,
+    })).catch(() => undefined);
+  });
+}
 
 /** Unique violation of the active-name index (a concurrent create or rename won the name). */
 function isProjectNameConflict(err: any): boolean {
@@ -166,6 +182,8 @@ router.post('/projects', expressAuthenticate, expressRequireRole([UserRole.ADMIN
     requestTelemetryOriginsSync(); // environment hosts are browser origins
     // Argo CD needs the GitHub App credential to clone a private repository.
     if (argoRepoUrl(saved.repositoryUrl)) requestRepoCredentialSync(saved);
+    // GitLab sends pushes only after a project webhook exists: add it now.
+    syncGitlabHook(req, saved);
     // Every environment gets its namespace baseline and Secrets now, not on its first deploy.
     requestProjectEnvironmentBaselines(saved.id);
     return res.status(201).json(withRelations || saved);
@@ -312,6 +330,7 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
     if (updated.repositoryUrl !== previousRepositoryUrl && (argoRepoUrl(previousRepositoryUrl) || argoRepoUrl(updated.repositoryUrl))) {
       requestRepoCredentialSync(updated);
     }
+    if (updated.repositoryUrl && updated.repositoryUrl !== previousRepositoryUrl) syncGitlabHook(req, updated);
     const fresh = await repo.findOne({ where: { id: updated.id }, relations: ['environments', 'deployments'] });
     return res.json(fresh || updated);
   } catch (err: any) {

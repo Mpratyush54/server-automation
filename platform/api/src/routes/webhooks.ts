@@ -3,12 +3,9 @@ import { explainIgnoredPush, recordIgnoredPush } from '../lib/push-decision';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
-import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { triggerPipeline } from '../lib/gitlab';
 import { postComment, formatPreviewComment, extractTaskId } from '../lib/clickup';
-import { generatePreviewUrl } from '../lib/preview';
-import { terminateK8sPreview } from '../lib/k8s';
-import { deployPreviewPush, PreviewPushResult } from '../lib/preview-push';
+import { deployPreviewPush, PreviewPushResult, teardownPreview } from '../lib/preview-push';
 import { githubWebhookSecrets, handleInstallationWebhook, verifyHubSignature } from '../lib/github-app';
 import { gitlabWebhookSecrets, verifyGitlabTokenAgainst } from '../lib/gitlab-app';
 import { claimWebhookDelivery, releaseWebhookDelivery, webhookDeliveryId, WebhookProvider } from '../lib/webhook-dedupe';
@@ -132,25 +129,15 @@ router.post('/webhooks/github', async (req: Request, res: Response) => {
 
       const branch = pr.head?.ref || '';
       const repoUrl = pr.base?.repo?.clone_url || '';
-      const ds = await getDb();
       const project = await projectForRepository(repoUrl);
 
       if (!project) return res.json({ success: false, message: 'No matching project' });
 
-      if (action === 'closed' && !pr.merged) {
-        const projectSlug = project.name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
-        const previewUrl = generatePreviewUrl(branch, projectSlug, undefined, project.id);
-        const deployment = await ds.getRepository(Deployment).findOne({
-          where: { projectId: project.id, branch, previewUrl },
-          order: { createdAt: 'DESC' },
-        });
-        if (deployment) {
-          if (!await terminateK8sPreview(branch, project.id, deployment.metadata?.previewResourceName as string | undefined)) throw new Error('Preview termination failed');
-          deployment.status = DeploymentStatus.TERMINATED;
-          deployment.terminatedAt = new Date();
-          await ds.getRepository(Deployment).save(deployment);
-        }
-        return res.json({ success: true, message: 'Preview terminated' });
+      // Closed, merged or not: the preview goes away, with every row recorded for it.
+      if (action === 'closed') {
+        const merged = pr.merged === true;
+        const { terminated } = await teardownPreview(project.id, branch, { merged });
+        return res.json({ success: true, merged, terminated, message: terminated ? 'Preview terminated' : 'No preview to terminate' });
       }
 
       if (action === 'opened' || action === 'synchronize') {
@@ -213,28 +200,20 @@ router.post('/webhooks/gitlab', async (req: Request, res: Response) => {
 
       const branch = mr.source_branch || '';
       const repoUrl = payload.project?.http_url || payload.project?.clone_url || '';
-      const ds = await getDb();
       const project = await projectForRepository(repoUrl);
 
       if (!project) return res.json({ success: false, message: 'No matching project' });
 
       if (action === 'close' || action === 'merge') {
-        const projectSlug = project.name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-').replace(/^-|-$/g, '');
-        const previewUrl = generatePreviewUrl(branch, projectSlug, undefined, project.id);
-        const deployment = await ds.getRepository(Deployment).findOne({
-          where: { projectId: project.id, branch, previewUrl },
-          order: { createdAt: 'DESC' },
-        });
-        if (deployment) {
-          if (!await terminateK8sPreview(branch, project.id, deployment.metadata?.previewResourceName as string | undefined)) throw new Error('Preview termination failed');
-          deployment.status = action === 'merge' ? DeploymentStatus.DEPLOYED : DeploymentStatus.TERMINATED;
-          deployment.terminatedAt = new Date();
-          await ds.getRepository(Deployment).save(deployment);
-        }
-        return res.json({ success: true, message: `Preview ${action === 'merge' ? 'merged' : 'terminated'}` });
+        const merged = action === 'merge';
+        const { terminated } = await teardownPreview(project.id, branch, { merged });
+        return res.json({ success: true, merged, terminated, message: terminated ? `Preview terminated${merged ? ' (merged)' : ''}` : 'No preview to terminate' });
       }
 
-      if (action === 'open' || action === 'update') {
+      if (action === 'open' || action === 'reopen' || action === 'update') {
+        // GitLab sends "update" for title, label and assignee changes too; only new commits
+        // (oldrev is set) change what the preview runs.
+        if (action === 'update' && !mr.oldrev) return res.json({ success: true, message: 'Merge request updated without new commits; preview unchanged' });
         const commitSha = mr.last_commit?.id || 'unknown';
         await triggerPipeline(project.id, branch);
         const preview = await deployPreviewPush(project, { provider: 'gitlab', branch, commitSha, buildsEnabled: buildsEnabled(),

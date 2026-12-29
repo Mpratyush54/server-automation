@@ -2,7 +2,9 @@
 
 Deploy, rollback, terminate, restart, and scale application deployments.
 
-**Deployment Statuses:** `pending`, `building`, `deploying`, `deployed`, `failed`, `rolled_back`, `terminated`, `expired`
+**Deployment Statuses:** `pending`, `building`, `deploying`, `deployed`, `failed`, `rolled_back`, `terminated`, `expired`, `superseded`
+
+Each environment has one current release: its newest `deployed` row. When a newer deployment succeeds, the older `deployed` rows become `superseded`. A deploy of a branch records the commit Argo CD synced in `commitSha`.
 
 ---
 
@@ -160,7 +162,7 @@ Terminates a deployment by setting its status to `terminated`. Requires DEVOPS, 
 
 ## `POST` /api/deployments/:id/restart
 
-Restarts a deployment by resetting its status to `pending`. Simulates a fresh deploy after 2 seconds. Requires DEVOPS role.
+Restarts the pods of the environment's current release, whichever row of that environment is given. No status changes. Answers `409` when nothing runs in the environment. Requires DEVOPS role. Audit-logged as `deployment.restarted`.
 
 **Auth:** Bearer token (DEVOPS)
 
@@ -169,8 +171,9 @@ Restarts a deployment by resetting its status to `pending`. Simulates a fresh de
 {
   "message": "Restart triggered",
   "deployment": {
-    "id": "uuid",
-    "status": "pending"
+    "id": "uuid-of-the-current-release",
+    "status": "deployed",
+    "metadata": { "lastRestartAt": "2026-12-29T10:00:00.000Z" }
   }
 }
 ```
@@ -204,32 +207,28 @@ Scales a deployment by updating its replica count in metadata. Requires DEVOPS r
 
 ## `POST` /api/rollback
 
-Rolls back a deployment to a previous version. Marks the current deployment as `rolled_back` and creates a new deployment record with the previous version. Triggers a GitLab pipeline. Requires DEVOPS or TECH_LEAD role. Audit-logged.
+Rolls back the environment's current release to the release before it. Only the current release can be rolled back (`409` otherwise). The target is the newest earlier `deployed` or `superseded` release that is not the one running now; releases already `rolled_back` are skipped. A rollback counts from the release it restored, so a second rollback goes further back. The target must have a pinned commit: otherwise the answer is `409` with `code: "rollback_target_unpinned"`. When the new rollout succeeds, the release it replaced is marked `rolled_back`. Requires DEVOPS or TECH_LEAD role and a `reason`. Audit-logged.
 
 **Auth:** Bearer token (DEVOPS, TECH_LEAD)
 
 **Request Body:**
 ```json
 {
-  "deploymentId": "uuid-of-deployment-to-rollback",
-  "previousVersion": "1.0.0"
+  "deploymentId": "uuid-of-the-current-release",
+  "reason": "Latency regression"
 }
 ```
 
 **Response `201`:**
 ```json
 {
-  "rolledBack": {
-    "id": "uuid",
-    "status": "rolled_back",
-    "terminatedAt": "2026-07-01T12:00:00.000Z"
-  },
   "newDeployment": {
     "id": "uuid",
     "version": "1.0.0",
-    "status": "deployed",
-    "deployedAt": "2026-07-01T12:00:00.000Z"
-  }
+    "status": "pending",
+    "metadata": { "rollbackFrom": "uuid-of-the-current-release", "rollbackTarget": "uuid-of-the-earlier-release" }
+  },
+  "operationId": "op-uuid"
 }
 ```
 
@@ -244,6 +243,7 @@ Rolls back a deployment to a previous version. Marks the current deployment as `
 | 404    | `Deployment not found`       | Invalid deployment ID                |
 | 400    | `invalid_deploy_folder`      | `gitPath` is absolute, contains `..` or invalid characters |
 | 409    | `host_conflict`              | Another environment or project already uses the host |
+| 409    | `rollback_target_unpinned`   | The earlier release has no recorded commit |
 
 ---
 

@@ -12,6 +12,8 @@ export enum DeploymentStatus {
   ROLLED_BACK = 'rolled_back',
   TERMINATED = 'terminated',
   EXPIRED = 'expired',
+  /** An older successful release; a newer deployment of the environment replaced it. */
+  SUPERSEDED = 'superseded',
 }
 
 @Entity('deployments')

@@ -105,3 +105,11 @@ it('cancels a run with step-up', async () => {
   expect(res.body.status).toBe('cancelled');
   expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'app.command.cancelled' }));
 });
+
+it('answers a run that could not start with its reason as the error, and keeps the run', async () => {
+  (startCommandRun as jest.Mock).mockImplementationOnce(async () => ({ ...runRow, status: 'error', reason: 'The app has no running pod to copy.' }));
+  const res = await request(app).post(base).set('x-role', 'devops').set('x-mfa', '1').send(body);
+  expect(res.status).toBe(502);
+  expect(res.body.error).toBe('The app has no running pod to copy.');
+  expect(res.body).toMatchObject({ id: 'run-1', status: 'error', reason: 'The app has no running pod to copy.' });
+});

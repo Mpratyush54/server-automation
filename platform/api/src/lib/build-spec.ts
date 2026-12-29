@@ -1,5 +1,6 @@
 import { Build } from '../entities/Build';
 import { REGISTRY_INTERNAL_HOST, buildRepository } from './registry-token';
+import { UserFacingError } from './user-error';
 
 export const BUILD_NAMESPACE = 'builds';
 export const BUILD_IMAGES = {
@@ -29,10 +30,13 @@ export function positiveBuildInt(value: string | undefined, fallback: number, ma
   return Number.isInteger(n) && n > 0 && n <= max ? n : fallback;
 }
 
+/** A branch name or commit SHA that cannot be built (shown to people as-is). */
+export class BuildRefError extends UserFacingError {}
+
 export function validateBuildRef(branch: unknown, commit: unknown): void {
   if (typeof branch !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(branch)
     || branch.includes('..') || branch.endsWith('/') || typeof commit !== 'string' || !/^[a-f0-9]{40}$/.test(commit)) {
-    throw new Error('A branch and a full commit SHA are required');
+    throw new BuildRefError('A branch and a full commit SHA are required');
   }
 }
 

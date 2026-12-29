@@ -33,6 +33,11 @@ export const API_ERROR_CODES = [
   // Deploys and hosts
   'invalid_deploy_folder',
   'host_conflict',
+  'rollback_target_unpinned',
+  // Git webhooks
+  'gitlab_hook_not_configured',
+  'gitlab_hook_failed',
+  'gitlab_repository_unsupported',
   // Domains and DNS
   'invalid_domain',
   'invalid_custom_domain',

@@ -301,3 +301,39 @@ describe('retention', () => {
     expect(registryManifest).not.toHaveBeenCalledWith(expect.anything(), 'DELETE');
   });
 });
+
+describe('two quick pushes', () => {
+  const twoBuilds = async () => {
+    const a = await enqueueBuild(project, env, 'main', 'a'.repeat(40), 'push', { headCheckedAt: new Date(1000) });
+    // A's Job was already admitted, so B's push does not cancel it.
+    await mockRepos.Build.update(a.id, { jobSubmittedAt: new Date() });
+    const b = await enqueueBuild(project, env, 'main', 'b'.repeat(40), 'push', { headCheckedAt: new Date(2000) });
+    return { a, b };
+  };
+  const deploymentOf = (build: any) => mockRepos.Deployment.save({ id: build.id, environmentId: 'e', status: 'deployed', deployedAt: new Date(),
+    createdAt: new Date(Date.now() + 1000), metadata: { sourceBuild: true, buildId: build.id } });
+
+  it('deploys the newer commit even when the older build finished and deployed first', async () => {
+    const { a, b } = await twoBuilds();
+    await deploymentOf(a);
+    await runOperation(b.id);
+    expect(mockDeploy).toHaveBeenCalledTimes(1);
+    expect(mockRepos.Build.rows.find((r: any) => r.id === b.id).error).toBeFalsy();
+  });
+
+  it('does not deploy the older commit over the newer one, and says why on the build', async () => {
+    const { a, b } = await twoBuilds();
+    await deploymentOf(b);
+    await runOperation(a.id);
+    expect(mockDeploy).not.toHaveBeenCalled();
+    expect(mockRepos.Build.rows.find((r: any) => r.id === a.id).error).toBe(`Not deployed: a newer commit (${'b'.repeat(12)}) was already deployed.`);
+  });
+
+  it('a manual deploy started after the build was queued still replaces it, with the reason saved', async () => {
+    const build = await enqueueBuild(project, env, 'main', 'a'.repeat(40), 'push');
+    await mockRepos.Deployment.save({ id: 'manual-1234', environmentId: 'e', status: 'deployed', createdAt: new Date(Date.now() + 1000), metadata: {} });
+    await runOperation(build.id);
+    expect(mockDeploy).not.toHaveBeenCalled();
+    expect(mockRepos.Build.rows.find((r: any) => r.id === build.id).error).toBe('Not deployed: deployment manual-1 was started after this build was queued.');
+  });
+});
