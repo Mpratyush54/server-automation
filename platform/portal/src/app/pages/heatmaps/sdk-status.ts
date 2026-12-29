@@ -2,7 +2,7 @@
  * What the browser SDKs report about themselves (`GET /api/projects/:id/browser-sdk/status`)
  * and the empty-state wording built from it, shared by the Heatmaps and Replays panels.
  */
-export type HeatmapDiagnosis = 'sdk-not-reporting' | 'privacy-blocked' | 'consent-missing' | 'waiting-for-data';
+export type HeatmapDiagnosis = 'sdk-not-reporting' | 'privacy-blocked' | 'consent-missing' | 'waiting-for-data' | 'domain-missing';
 
 export interface BrowserSdkStatus {
   heatmaps: {
@@ -15,7 +15,7 @@ export interface BrowserSdkStatus {
   privacy: { analyticsDefault: boolean; replayDefault: boolean };
 }
 
-const KNOWN: HeatmapDiagnosis[] = ['sdk-not-reporting', 'privacy-blocked', 'consent-missing', 'waiting-for-data'];
+const KNOWN: HeatmapDiagnosis[] = ['sdk-not-reporting', 'privacy-blocked', 'consent-missing', 'waiting-for-data', 'domain-missing'];
 
 /**
  * Which hint the empty Heatmaps panel shows. "Set heatmaps: true" only when the SDK has not

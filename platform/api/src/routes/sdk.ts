@@ -565,6 +565,8 @@ const handleSdkLogs = async (req: Request, res: Response) => {
     branch: log.branch || 'main',
     commitSha: log.commitSha || 'unknown',
     hostname: log.hostname || 'localhost',
+    ...(typeof log.serviceName === 'string' && log.serviceName.trim()
+      ? { serviceName: log.serviceName.trim().slice(0, 200) } : {}),
     level: String(log.level || 'INFO').toUpperCase(),
     message: log.message,
     fields: log.metadata || log.fields || {},

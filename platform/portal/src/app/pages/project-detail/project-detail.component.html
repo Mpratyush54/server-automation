@@ -651,6 +651,9 @@
         @defer (on immediate) {
           <app-errors [projectId]="project.id" [embedded]="true" [issueId]="monitoringIssue" />
         }
+        @defer (on immediate) {
+          <app-bug-reports [projectId]="project.id" />
+        }
       }
       @case ('logs') {
         @if (observabilityEnabled) {

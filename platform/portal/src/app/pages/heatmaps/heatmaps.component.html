@@ -54,6 +54,9 @@
           @case ('waiting-for-data') {
             <p>A visitor gave consent a moment ago. Clicks show up here within a few minutes.</p>
           }
+          @case ('domain-missing') {
+            <p data-test="hm-domain-missing">Heatmaps need your app's domain set on the environment. You can also list your app's origins in the <code>TELEMETRY_ALLOWED_ORIGINS</code> config key. Then set <code>heatmaps: true</code> in the browser SDK's <code>rum</code> options.</p>
+          }
           @default {
             <p>To start collecting, set <code>heatmaps: true</code> in the browser SDK's <code>rum</code> options.</p>
           }

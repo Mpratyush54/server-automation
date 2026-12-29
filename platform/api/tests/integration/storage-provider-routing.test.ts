@@ -60,3 +60,43 @@ it('fails closed when a recorded provider is missing', async () => {
   expect(result.body.error).toBe('Original storage provider is unavailable');
   expect(mockSend).not.toHaveBeenCalled();
 });
+
+describe('signed download links (?presigned=1)', () => {
+  const { BUNDLED_STORAGE_ID } = require('../../src/lib/storage-providers');
+  const { presignTtl } = require('../../src/routes/storage');
+  afterEach(() => { delete process.env.UPLOADS_S3_PUBLIC_ENDPOINT; });
+
+  function storedFile(providerId: string) {
+    const id = randomUUID();
+    mockFiles.set(id, { id, projectId: mockProject, isDeleted: false, storageProviderId: providerId, storageKey: `uploads/${id}`, bucket: 'b', mimeType: 'text/plain', originalName: 'a.txt' });
+    return id;
+  }
+
+  it('returns a signed URL that honours expiresIn', async () => {
+    process.env.UPLOADS_S3_PUBLIC_ENDPOINT = 'https://objects.example.com';
+    mockProviders.set(BUNDLED_STORAGE_ID, { id: BUNDLED_STORAGE_ID, name: 'bundled', providerType: 'minio', isDefault: true, bucketName: 'b', endpointUrl: 'http://minio:9000', credentials: { accessKeyId: 'key', secretAccessKey: 'secret' } });
+    const id = storedFile(BUNDLED_STORAGE_ID);
+    const r = await request(app).get(`/api/storage/file/${id}?presigned=1&expiresIn=3600`).expect(200);
+    expect(r.body.expiresIn).toBe(3600);
+    expect(r.body.url).toMatch(/^https:\/\/objects\.example\.com\//);
+    expect(r.body.url).toContain('X-Amz-Expires=3600');
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('answers presign_unsupported instead of streaming when the store cannot sign', async () => {
+    const provider = { id: randomUUID(), name: 'other', providerType: 's3', isDefault: false, bucketName: 'b', endpointUrl: 'https://objects.example.com', credentials: { accessKeyId: 'key', secretAccessKey: 'secret' } };
+    mockProviders.set(provider.id, provider);
+    const id = storedFile(provider.id);
+    const r = await request(app).get(`/api/storage/file/${id}?presigned=1`).expect(501);
+    expect(r.body.code).toBe('presign_unsupported');
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('clamps expiresIn to 60 s .. 7 days', () => {
+    expect(presignTtl(undefined)).toBe(900);
+    expect(presignTtl('abc')).toBe(900);
+    expect(presignTtl('5')).toBe(60);
+    expect(presignTtl(String(30 * 86400))).toBe(7 * 86400);
+    expect(presignTtl('3600')).toBe(3600);
+  });
+});

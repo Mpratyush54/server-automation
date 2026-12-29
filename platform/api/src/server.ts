@@ -37,6 +37,18 @@ export const jsonBodyParser = express.json({
 });
 
 /**
+ * Routes that read the raw request stream themselves (SDK `storage.upload()` streams the file
+ * to PUT /api/storage/upload-raw/:id with the file's own Content-Type). The global JSON and
+ * form parsers would consume a JSON or form file before the handler pipes it.
+ */
+export const RAW_BODY_PATH = /^\/api\/storage\/upload-raw\/[^/]+\/?$/;
+
+/** Run `parser` except on RAW_BODY_PATH routes. */
+export function unlessRawBody(parser: express.RequestHandler): express.RequestHandler {
+  return (req, res, next) => (RAW_BODY_PATH.test(req.path) ? next() : parser(req, res, next));
+}
+
+/**
  * Request URL for access logs with every query-string value redacted. OAuth `code`/`state`,
  * one-time exchange codes and any legacy `?token=` must never reach log storage.
  */
@@ -160,8 +172,9 @@ export function buildApp(): express.Express {
   app.use('/mcp', mcpLimiter);
 
   // Keep the raw body for webhook signature verification (req.rawBody).
-  app.use(jsonBodyParser);
-  app.use(express.urlencoded({ extended: true }));
+  // Not on raw-body routes (upload-raw): they stream the request themselves.
+  app.use(unlessRawBody(jsonBodyParser));
+  app.use(unlessRawBody(express.urlencoded({ extended: true })));
 
   // Token endpoint (needs the parsed body to tell clients apart): static OIDC clients keep the
   // credential limiter; public remote MCP clients refresh every hour, so they get their own,

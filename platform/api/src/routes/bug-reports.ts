@@ -28,8 +28,10 @@ router.get('/bug-reports', expressAuthenticate, async (req: Request, res: Respon
       filter.$or = ids.length ? await Promise.all(ids.map(id => projectIdMongoFilter(ds, id))) : [{ projectId: { $in: [] } }];
     }
 
+    const take = Math.min(100, Math.max(1, parseInt(String(limit ?? '20'), 10) || 20));
+    const skip = Math.max(0, parseInt(String(offset ?? '0'), 10) || 0);
     const [reports, total] = await Promise.all([
-      BugReportModel.find(filter).sort({ timestamp: -1 }).skip(parseInt(offset || '0', 10)).limit(parseInt(limit || '20', 10)).lean(),
+      BugReportModel.find(filter).sort({ timestamp: -1 }).skip(skip).limit(take).lean(),
       BugReportModel.countDocuments(filter),
     ]);
     return res.json({ reports, total });

@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import type { PlatformConfig } from './context';
+import { ApiMetricsBatcher, ApiMetricsBatcherOptions, normalizeApiRoute, sendWithKeepalive } from './api-metrics';
 
 /** Headers for every Platform SDK API call. */
 export function platformHeaders(config: PlatformConfig): Record<string, string> {
@@ -15,30 +16,54 @@ function isSdkRoute(url: string | undefined): boolean {
   return !!url && /(^|\/)api\/sdk\//.test(url);
 }
 
-interface MetricPayload {
-  route: string;
-  method: string;
-  statusCode: number;
-  durationMs: number;
+export interface AttachMetricsOptions {
+  /** Flush after this many ms (default 5000). */
+  flushMs?: number;
+  /** Flush as soon as this many metrics are queued (default 20). */
+  maxBatch?: number;
+  /** Window-like object for the `pagehide` flush (tests). Defaults to the global window. */
+  win?: ApiMetricsBatcherOptions['win'];
+}
+
+/** Low-cardinality, credential-free route for a metered request. */
+export function metricRoute(url: string | undefined): string {
+  return redactSensitive(normalizeApiRoute(url || ''));
 }
 
 /**
- * Meter every request made through `api`, posting metrics with `telemetry`
- * (a different instance). Returns a function that removes the interceptors.
+ * Meter every request made through `api`, posting metrics in batches with
+ * `telemetry` (a different instance). Returns a function that removes the
+ * interceptors and sends anything still queued.
  */
 export function attachMetrics(
   api: AxiosInstance,
   telemetry: AxiosInstance,
   config: PlatformConfig,
+  options: AttachMetricsOptions = {},
 ): () => void {
-  const send = (payload: MetricPayload) => {
-    telemetry
-      .post('/api/sdk/api-metrics', {
-        projectId: config.projectId,
-        environment: config.environment || 'production',
-        ...payload,
-      })
-      .catch(() => {});
+  const environment = config.environment || 'production';
+  const metricsUrl = `${(config.apiBase || '').replace(/\/+$/, '')}/api/sdk/api-metrics`;
+  const batcher = new ApiMetricsBatcher({
+    projectId: config.projectId,
+    flushMs: options.flushMs,
+    maxBatch: options.maxBatch,
+    win: options.win,
+    send: (body, unloading) => {
+      // sendBeacon cannot carry the Bearer token, so use a keepalive fetch on page unload.
+      if (unloading && sendWithKeepalive(metricsUrl, config.token, body)) return;
+      telemetry.post('/api/sdk/api-metrics', body).catch(() => {});
+    },
+  });
+
+  const record = (url: string | undefined, method: string | undefined, statusCode: number, start: number | undefined) => {
+    batcher.add({
+      route: metricRoute(url),
+      method: (method || 'get').toUpperCase(),
+      statusCode,
+      durationMs: Date.now() - (start || Date.now()),
+      environment,
+      timestamp: new Date().toISOString(),
+    });
   };
 
   const reqId = api.interceptors.request.use((cfg) => {
@@ -49,23 +74,13 @@ export function attachMetrics(
   const resId = api.interceptors.response.use(
     (res) => {
       if (!isSdkRoute(res.config.url)) {
-        send({
-          route: redactSensitive(res.config.url || ''),
-          method: (res.config.method || 'get').toUpperCase(),
-          statusCode: res.status,
-          durationMs: Date.now() - ((res.config as any).__startTime || Date.now()),
-        });
+        record(res.config.url, res.config.method, res.status, (res.config as any).__startTime);
       }
       return res;
     },
     (err) => {
       if (err.config && !isSdkRoute(err.config.url)) {
-        send({
-          route: redactSensitive(err.config.url || ''),
-          method: (err.config.method || 'get').toUpperCase(),
-          statusCode: err.response?.status || 0,
-          durationMs: Date.now() - ((err.config as any).__startTime || Date.now()),
-        });
+        record(err.config.url, err.config.method, err.response?.status || 0, (err.config as any).__startTime);
       }
       return Promise.reject(err);
     },
@@ -74,6 +89,7 @@ export function attachMetrics(
   return () => {
     api.interceptors.request.eject(reqId);
     api.interceptors.response.eject(resId);
+    batcher.stop();
   };
 }
 

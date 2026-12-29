@@ -222,6 +222,11 @@ describe('HeatmapsComponent', () => {
     fixture.detectChanges();
     expect(empty.textContent).toContain('Allow analytics by default');
     expect(el.querySelector('[data-test="hm-empty"] a[href*="tab=privacy"]')).not.toBeNull();
+
+    // No app domain: say so plainly.
+    fixture.componentInstance.emptyHint = 'domain-missing';
+    fixture.detectChanges();
+    expect(empty.textContent).toContain("Heatmaps need your app's domain set on the environment");
     http.verify();
   });
 });

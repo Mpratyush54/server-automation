@@ -46,6 +46,8 @@ export const API_ERROR_CODES = [
   'OPERATION_IN_PROGRESS',
   'IDEMPOTENCY_KEY_REUSED',
   'IDEMPOTENCY_IN_PROGRESS',
+  // Object storage
+  'presign_unsupported',
   // Observability
   'observability_disabled',
   'invalid_query',

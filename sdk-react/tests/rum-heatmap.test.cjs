@@ -328,3 +328,34 @@ test('setConsent({ replay, heatmaps }) applies both; setConsent({ replay }) does
   assert.equal(hm.getHeatmaps(), null);
   hm.resetHeatmapsForTests();
 });
+
+test('initRum starts heatmaps without Faro when the observability profile is off', async () => {
+  hm.resetHeatmapsForTests();
+  const b = fakeBrowser();
+  let faroLoaded = false;
+  const load = async () => { faroLoaded = true; return { startFaro: () => null }; };
+  const telemetry = { enabled: false, faroEndpoint: null, browserToken: null, heatmapsEndpoint: CONFIG.endpoint };
+  const env = { win: b.win, nav: {}, storage: null };
+  assert.equal(await sdk.initRum({ telemetry, heatmaps: true }, { apiBase: 'https://platform.example.test', token: 'sdk_live_browser' }, { load, env }), null);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(faroLoaded, false, 'Faro is not loaded');
+  assert.ok(hm.getHeatmaps(), 'heatmaps run');
+  assert.ok(b.listeners['doc:click']);
+  sdk.stopRum();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(hm.getHeatmaps(), null, 'stopRum stops them');
+  hm.resetHeatmapsForTests();
+});
+
+test('without a heatmap endpoint in telemetry, heatmaps fall back to the API base', async () => {
+  hm.resetHeatmapsForTests();
+  const b = fakeBrowser();
+  const load = async () => ({ startFaro: () => null });
+  const env = { win: b.win, nav: {}, storage: null };
+  await sdk.initRum({ telemetry: { enabled: false }, heatmaps: true }, { apiBase: 'https://platform.example.test/', token: 'sdk_live_browser' }, { load, env });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(hm.getHeatmaps());
+  sdk.stopRum();
+  await new Promise((r) => setTimeout(r, 20));
+  hm.resetHeatmapsForTests();
+});

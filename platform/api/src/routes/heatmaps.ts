@@ -8,7 +8,7 @@ import { createLimiterStore } from '../lib/rate-limit-store';
 import { looksLikeIngestToken, originAllowed, verifyIngestToken } from '../lib/telemetry-tokens';
 import { getProjectConsentDefaults, resolveConsent } from '../lib/privacy-consent';
 import { bufferHeatmapAggregates } from '../lib/heatmap-buffer';
-import { diagnoseHeatmaps, getBrowserSdkStatus, parseHeatmapStatus, recordHeatmapStatus } from '../lib/browser-sdk-status';
+import { diagnoseHeatmaps, getBrowserSdkStatus, parseHeatmapStatus, projectHasBrowserOrigin, recordHeatmapStatus } from '../lib/browser-sdk-status';
 import {
   MAX_BATCH_BYTES,
   aggregateHeatmapEvents,
@@ -147,10 +147,12 @@ router.get('/projects/:projectId/browser-sdk/status', expressAuthenticate, async
     const access = await requireProjectAccess(req as AuthenticatedRequest, projectId, ProjectAccessRole.VIEWER);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
     const db = await getDb();
-    const [status, defaults] = await Promise.all([getBrowserSdkStatus(db, projectId), getProjectConsentDefaults(db, projectId)]);
+    const [status, defaults, hasBrowserOrigin] = await Promise.all([
+      getBrowserSdkStatus(db, projectId), getProjectConsentDefaults(db, projectId), projectHasBrowserOrigin(db, projectId),
+    ]);
     return res.json({
       heatmaps: {
-        diagnosis: diagnoseHeatmaps(status, { analyticsDefault: defaults.analytics }),
+        diagnosis: diagnoseHeatmaps(status, { analyticsDefault: defaults.analytics, hasBrowserOrigin }),
         reportedAt: status?.heatmapsReportedAt ?? null,
         consentGrantedAt: status?.heatmapsGrantedAt ?? null,
         consentPendingAt: status?.heatmapsPendingAt ?? null,

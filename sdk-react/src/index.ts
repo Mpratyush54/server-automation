@@ -2,6 +2,7 @@ export { PlatformProvider, usePlatform, PlatformConfig, PlatformContextValue, Pl
 export { ErrorBoundary, ErrorBoundaryProps } from './error-boundary';
 export { BugReporterWidget, BugReporterWidgetProps } from './bug-reporter';
 export { redactSensitive, maskSensitiveInputs, SENSITIVE_INPUT_SELECTOR } from './telemetry';
+export { normalizeApiRoute } from './api-metrics';
 export {
   initRum,
   setRumView,

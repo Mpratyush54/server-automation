@@ -69,7 +69,7 @@ storage.upload(
 
 ---
 
-### `signedUrl(fileId, options?)` — Get download URL
+### `signedUrl(fileId, options?)` — Get a signed download link
 
 ```typescript
 storage.signedUrl(
@@ -78,7 +78,9 @@ storage.signedUrl(
 ): Promise<string>
 ```
 
-Returns a full URL pointing to the file at `{baseURL}/api/storage/file/{fileId}`.
+Returns a signed link to the file that works without the SDK token, for example in a browser. It calls `GET /api/storage/file/{fileId}?presigned=1`. `expiresIn` is in seconds: 60 s to 7 days, 15 minutes by default.
+
+Signed links need an object store Cairn can sign for (set `UPLOADS_S3_PUBLIC_ENDPOINT`). When the file's store cannot sign, `signedUrl()` throws.
 
 ---
 
@@ -145,4 +147,5 @@ main();
 
 - `upload()` returns `null` on any failure (network error, API rejection) and logs a warning.
 - `delete()` returns `false` on failure.
-- The **only** exception thrown is when methods are called before `configure()` — in that case `upload()` and `signedUrl()` throw `'SDK Storage not initialized'`.
+- `upload()` and `signedUrl()` throw `'SDK Storage not initialized'` when called before `configure()`.
+- `signedUrl()` also throws when the file's store cannot make signed links, or the request fails.

@@ -17,6 +17,7 @@ describe('browser SDK status hints', () => {
     expect(heatmapEmptyHint(status({}, 'privacy-blocked'))).toBe('privacy-blocked');
     expect(heatmapEmptyHint(status({}, 'waiting-for-data'))).toBe('waiting-for-data');
     expect(heatmapEmptyHint({ heatmaps: { diagnosis: 'something-new' } } as any)).toBe('sdk-not-reporting');
+    expect(heatmapEmptyHint(status({}, 'domain-missing'))).toBe('domain-missing');
   });
 
   it('formats the replay sample rate the SDK reported', () => {
