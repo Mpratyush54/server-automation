@@ -12,6 +12,7 @@ import {
   requireHumanJwt,
   logAudit,
   expressRequireRole,
+  tagGate,
   agentActingFor,
 } from '../middleware/auth';
 import { UserRole } from '../entities/User';
@@ -29,7 +30,7 @@ const COMMAND_VALIDATOR_ROLES = [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_
  * Agent tokens pass through (their scopes were already checked).
  */
 function requireHumanRoleIfHuman(roles: UserRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) return next();
     if (!authReq.user) {
@@ -39,7 +40,7 @@ function requireHumanRoleIfHuman(roles: UserRole[]) {
       return res.status(403).json({ error: 'Forbidden: Insufficient role for agent commands', requiredAnyOf: roles });
     }
     return next();
-  };
+  }, { kind: 'humanRoleIfHuman' });
 }
 
 function isConnectedAssistant(authReq: AuthenticatedRequest): boolean {

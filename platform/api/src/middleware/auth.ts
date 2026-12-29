@@ -378,8 +378,30 @@ export async function expressAuthenticate(req: Request, res: Response, next: Nex
   next();
 }
 
+/**
+ * Description attached to every access-gate middleware, read by tests/unit/role-parity.test.ts to
+ * list each route's gate. It has no effect on the request.
+ */
+export interface GateInfo {
+  kind: 'role' | 'permission' | 'agentScopeOrRole' | 'humanRoleIfHuman';
+  /** Named gate or permission(s) from config/permissions.ts, when the route uses one. */
+  name?: string;
+  scopes?: string[];
+}
+
+export const GATE_INFO = Symbol.for('cairn.gateInfo');
+
+export function tagGate<T extends Function>(fn: T, info: GateInfo): T {
+  (fn as any)[GATE_INFO] = info;
+  return fn;
+}
+
+export function gateInfoOf(fn: unknown): GateInfo | undefined {
+  return typeof fn === 'function' ? (fn as any)[GATE_INFO] : undefined;
+}
+
 export function expressRequireRole(roles: UserRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) {
       return res.status(403).json({ error: 'Forbidden: Agent tokens cannot use role-gated human endpoints' });
@@ -392,7 +414,7 @@ export function expressRequireRole(roles: UserRole[]) {
       return next();
     }
     return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
-  };
+  }, { kind: 'role' });
 }
 
 /**
@@ -400,7 +422,7 @@ export function expressRequireRole(roles: UserRole[]) {
  * Used for MCP-facing read endpoints (pods, audit logs, etc.).
  */
 export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) {
       const agent = authReq.agentToken;
@@ -427,11 +449,11 @@ export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
       return next();
     }
     return expressRequireRole(roles)(req, res, next);
-  };
+  }, { kind: 'agentScopeOrRole', scopes: [...scopes] });
 }
 
 export function requirePermission(...permissions: Permission[]) {
-  return async (req: Request, res: Response, next: NextFunction) => {
+  return tagGate(async (req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
 
     // SDK credentials never satisfy RBAC permissions.
@@ -468,7 +490,7 @@ export function requirePermission(...permissions: Permission[]) {
       });
     }
     next();
-  };
+  }, { kind: 'permission', name: permissions.join(',') });
 }
 
 /**
