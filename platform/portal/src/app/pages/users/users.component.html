@@ -57,13 +57,17 @@
             <td class="us-when">{{ u.lastLogin ? (u.lastLogin | date:'medium') : 'Never' }}</td>
             @if (canManage) {
               <td class="us-right">
-                <div class="us-actions">
-                  <button type="button" class="btn btn-sm" (click)="openEditModal(u)">Edit</button>
-                  @if (isAdmin && u.mfaEnabled) {
-                    <button type="button" class="btn btn-sm mfa-reset" (click)="resetMfa(u)" title="Remove this user's authenticator app, for a lost phone. This is recorded in the audit log.">Reset two-factor</button>
-                  }
-                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteUser(u.id)">Delete</button>
-                </div>
+                @if (canEditUser(u)) {
+                  <div class="us-actions">
+                    <button type="button" class="btn btn-sm" (click)="openEditModal(u)">Edit</button>
+                    @if (isAdmin && u.mfaEnabled) {
+                      <button type="button" class="btn btn-sm mfa-reset" (click)="resetMfa(u)" title="Remove this user's authenticator app, for a lost phone. This is recorded in the audit log.">Reset two-factor</button>
+                    }
+                    <button type="button" class="btn btn-danger btn-sm" (click)="deleteUser(u.id)">Delete</button>
+                  </div>
+                } @else {
+                  <span class="us-sub" data-testid="admin-only">Only admins can change admins.</span>
+                }
               </td>
             }
           </tr>
@@ -106,7 +110,9 @@
             <option value="developer">Developer</option>
             <option value="tech_lead">Tech lead</option>
             <option value="devops">DevOps</option>
-            <option value="admin">Admin</option>
+            @if (isAdmin) {
+              <option value="admin">Admin</option>
+            }
           </select>
           <span class="form-hint">Viewers can look; developers deploy; DevOps and admins also manage the server and users.</span>
         </div>

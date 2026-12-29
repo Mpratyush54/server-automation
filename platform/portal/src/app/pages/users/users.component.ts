@@ -67,6 +67,11 @@ export class UsersComponent implements OnInit {
     }
   }
 
+  /** The API lets only admins change or delete an admin account (and grant the admin role). */
+  canEditUser(u: any): boolean {
+    return this.canManage && (this.isAdmin || u?.role !== 'admin');
+  }
+
   async ngOnInit() {
     this.canManage = this.auth.canManageUsers();
     this.isAdmin = this.auth.isAdmin();
@@ -102,7 +107,7 @@ export class UsersComponent implements OnInit {
   }
 
   openEditModal(user: any) {
-    if (!this.canManage) return;
+    if (!this.canEditUser(user)) return;
     this.isEditMode = true;
     this.currentUser = {
       id: user.id,

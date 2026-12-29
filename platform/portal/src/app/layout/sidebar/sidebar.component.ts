@@ -131,7 +131,8 @@ export class SidebarComponent implements OnInit, OnDestroy {
     operate.push({ label: 'Portainer', icon: 'portainer', href: this.portainerUrl });
     groups.push({ label: 'Operate', items: operate });
     const admin: NavItem[] = [];
-    if (this.canManageUsers) admin.push({ label: 'Users', icon: 'users', route: '/users' });
+    // GET /users allows tech leads too; the page is read-only for them (no edit or delete).
+    if (this.canManageUsers || this.isTechLeadOrDevOps) admin.push({ label: 'Users', icon: 'users', route: '/users' });
     admin.push({ label: 'Settings', icon: 'settings', route: '/settings' });
     groups.push({ label: 'Admin', items: admin });
     return groups;

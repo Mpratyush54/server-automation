@@ -170,10 +170,14 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
 
 <!-- Git access -->
 @if (activeTab === 'integrations') {
+  @if (!isDevOps) {
+    <!-- GET/PUT /settings/integrations are for DevOps and admins only. -->
+    <p class="st-msg" role="note" data-testid="integrations-readonly">Ask a DevOps user to change these.</p>
+  }
   <section class="card card-flush st-section" aria-labelledby="st-gh-link">
     <div class="card-header"><h2 id="st-gh-link">GitHub token</h2></div>
     <div class="st-rows">
-      @if (isDevOps || isTechLeadOrDevOps) {
+      @if (isDevOps) {
         <div class="st-row">
           <div class="st-label">
             <label for="st-gh-token">Personal access token</label>
@@ -204,11 +208,13 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
         </div>
         <div class="st-field">
           <input id="st-gh-webhook" class="mono st-readonly" [value]="apiBase + '/webhooks/github'" [readonly]="true" aria-label="Webhook address">
-          <span class="form-hint">Secret: <span class="mono">{{ loginHints.webhookSecret?.hint || 'Not set' }}</span></span>
+          @if (isDevOps) {
+            <span class="form-hint">Secret: <span class="mono">{{ loginHints.webhookSecret?.hint || 'Not set' }}</span></span>
+          }
         </div>
       </div>
     </div>
-    @if (isDevOps || isTechLeadOrDevOps) {
+    @if (isDevOps) {
       <div class="st-footer">
         <a class="st-learn" href="https://cairnpaas.dev/docs/guides/git-providers" target="_blank" rel="noopener">Learn more</a>
         <button type="button" class="btn btn-primary" (click)="saveGitHubToken()" [disabled]="savingIntegrations">Save</button>
@@ -219,7 +225,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
   <section class="card card-flush st-section" aria-labelledby="st-gl-link">
     <div class="card-header"><h2 id="st-gl-link">GitLab token</h2></div>
     <div class="st-rows">
-      @if (isDevOps || isTechLeadOrDevOps) {
+      @if (isDevOps) {
         <div class="st-row">
           <div class="st-label">
             <label for="st-gl-token">Personal access token</label>
@@ -253,7 +259,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
         </div>
       </div>
     </div>
-    @if (isDevOps || isTechLeadOrDevOps) {
+    @if (isDevOps) {
       <div class="st-footer">
         <button type="button" class="btn btn-primary" (click)="saveGitLabToken()" [disabled]="savingIntegrations">Save</button>
       </div>
@@ -263,7 +269,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
   <section class="card card-flush st-section" aria-labelledby="st-clickup">
     <div class="card-header"><h2 id="st-clickup">ClickUp</h2></div>
     <div class="st-rows">
-      @if (isDevOps || isTechLeadOrDevOps) {
+      @if (isDevOps) {
         <div class="st-row">
           <div class="st-label">
             <label for="st-cu-token">API token</label>
@@ -283,11 +289,11 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
           <p>New tasks go to this list.</p>
         </div>
         <div class="st-field">
-          <input id="st-cu-list" [(ngModel)]="integrations.clickupListId" [readonly]="!isDevOps && !isTechLeadOrDevOps" placeholder="901234567890">
+          <input id="st-cu-list" [(ngModel)]="integrations.clickupListId" [readonly]="!isDevOps" placeholder="901234567890">
         </div>
       </div>
     </div>
-    @if (isDevOps || isTechLeadOrDevOps) {
+    @if (isDevOps) {
       <div class="st-footer">
         <button type="button" class="btn btn-primary" (click)="saveClickupConfig()" [disabled]="savingIntegrations">Save</button>
       </div>
@@ -614,7 +620,8 @@ export class SettingsComponent implements OnInit {
     if (this.isDevOps) void this.loadMfaPolicy();
     this.isTechLeadOrDevOps = this.auth.isTechLeadOrDevOps();
 
-    this.activeTab = this.isDevOps ? 'login' : 'integrations';
+    // Without DevOps the Git linking tab is read-only, so open Capacity, which everyone can use.
+    this.activeTab = this.isDevOps ? 'login' : 'capacity';
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
