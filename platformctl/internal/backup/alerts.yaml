@@ -14,6 +14,7 @@ spec:
           for: 26h
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: Platform backup status is missing
         - alert: PlatformBackupFailed
@@ -21,6 +22,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: Platform off-site backup failed
         - alert: PlatformBackupStale
@@ -28,6 +30,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: No successful platform backup in 26 hours
         - alert: PlatformRestoreTestFailed
@@ -35,6 +38,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: Postgres backup restore test failed
         - alert: PlatformRestoreTestStale
@@ -42,6 +46,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: No successful platform restore test in eight days
         - alert: PlatformBackupCronJobFailed
@@ -49,6 +54,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: Platform backup CronJob failed before status publication
         - alert: PlatformBackupLocalOnly
@@ -56,6 +62,7 @@ spec:
           for: 1h
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: Backups are stored only on this server
             description: If the server or its disk is lost, the backups are lost too. Add an off-site target with `sudo platformctl backup target set` (docs/operations/backups.md).
@@ -66,6 +73,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: PostgreSQL cannot archive WAL to the backup target
             description: Point-in-time recovery stops at the last archived WAL. Check `kubectl -n databases describe cluster postgresql` and `sudo platformctl backup target test`.
@@ -74,6 +82,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: No PostgreSQL WAL archived in two hours
         - alert: PlatformPostgresBaseBackupStale
@@ -81,5 +90,6 @@ spec:
           for: 30m
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: No PostgreSQL base backup in 36 hours

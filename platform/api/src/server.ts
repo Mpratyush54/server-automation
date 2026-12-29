@@ -98,7 +98,8 @@ export function buildApp(): express.Express {
       });
     }
     const origin = req.header('Origin');
-    cb(null, { origin: !!origin && allowedOrigins.has(origin.replace(/\/+$/, '')), credentials: false });
+    // X-Next-Cursor: the audit log's next page (GET /audit-logs).
+    cb(null, { origin: !!origin && allowedOrigins.has(origin.replace(/\/+$/, '')), credentials: false, exposedHeaders: ['X-Next-Cursor'] });
   };
 
   // Middleware
@@ -271,9 +272,10 @@ async function bootstrap() {
     startBackgroundWork();
 
     try {
-      const { hydrateIntegrationsEnv } = await import('./lib/integrations');
-      await hydrateIntegrationsEnv();
-      console.log('[server] Integration credentials loaded');
+      // Saved settings are read at use time; this only warms the cache for URL parsing.
+      const { primeIntegrations } = await import('./lib/integrations');
+      await primeIntegrations();
+      console.log('[server] Integration settings loaded');
     } catch (integErr: any) {
       console.warn(`[server] Integration hydrate skipped: ${integErr.message}`);
     }

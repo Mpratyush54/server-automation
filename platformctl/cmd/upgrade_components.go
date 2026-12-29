@@ -28,7 +28,7 @@ type componentChange struct {
 }
 
 // stepMarker is the done marker each graph step records ("" = none).
-var stepMarker = map[string]string{"ingress-nginx": "ingress", "ingress": "", "storage-scoped": ""}
+var stepMarker = map[string]string{"ingress-nginx": "ingress", "ingress": "", "storage-scoped": "", "alert-routing": components.AlertRoutingMarker}
 
 // reappliedSteps are idempotent and re-applied on every upgrade so value
 // changes in a release reach existing installs; Helm/kubectl only restart
@@ -51,6 +51,7 @@ var reappliedSteps = map[string]string{
 }
 
 var installRestarts = map[string]string{
+	"alert-routing": "none (Alertmanager reloads its configuration)",
 	"telemetry":  "Grafana and Prometheus (kube-prometheus values change); legacy loki-stack without a volume is replaced",
 	"synthetics": "none",
 }

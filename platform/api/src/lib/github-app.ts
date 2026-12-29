@@ -21,6 +21,7 @@ import { GitAppInstallation } from '../entities/GitAppInstallation';
 import { createCodeStore } from './oidc-codes';
 import { redisKey, stateBackend, withRedis } from './redis';
 import { parseGitRemote } from './git-remote';
+import { integrationValue } from './integration-settings';
 import {
   decryptAppSecret, encryptAppSecret, githubInstallUrl, loadProviderApp, recordHealth, saveProviderApp,
 } from './git-app-store';
@@ -358,7 +359,9 @@ export async function githubAuthorizationFor(owner: string, repo: string): Promi
   } catch (err: any) {
     console.warn(`[github-app] installation token unavailable, falling back: ${err?.message || err}`);
   }
-  return process.env.GITHUB_TOKEN ? `Bearer ${process.env.GITHUB_TOKEN}` : null;
+  // Settings > Integrations, else GITHUB_TOKEN (read at use time: a removed token stops).
+  const token = await integrationValue('githubToken');
+  return token ? `Bearer ${token}` : null;
 }
 
 /**

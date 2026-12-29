@@ -109,22 +109,28 @@ sudo platformctl provision`;
 
       // Map to display list
       this.statusServices = [
-        { label: 'Platform API',      namespace: 'platform', status: services['platform-api']      || 'unknown', detail: 'Backend REST API' },
-        { label: 'Platform Portal',   namespace: 'platform', status: services['platform-portal']   || 'unknown', detail: 'Angular Frontend' },
-        { label: 'PostgreSQL',    namespace: 'databases',      status: services['postgresql']    || 'unknown', detail: 'Primary database' },
-        { label: 'MongoDB',       namespace: 'databases',      status: services['mongodb']       || 'unknown', detail: 'Log & metrics store' },
-        { label: 'Redis',         namespace: 'databases',      status: services['redis']         || 'unknown', detail: 'Cache & session store' },
-        { label: 'MinIO',         namespace: 'storage',        status: services['minio']         || 'unknown', detail: 'Backup object storage' },
-        { label: 'ArgoCD',        namespace: 'argocd',         status: services['argocd']        || 'unknown', detail: 'GitOps controller' },
-        { label: 'Grafana',       namespace: 'monitoring',     status: services['grafana']       || 'unknown', detail: 'Metrics dashboards' },
-        { label: 'Prometheus',    namespace: 'monitoring',     status: services['prometheus']    || 'unknown', detail: 'Metrics collection' },
-        { label: 'Loki',          namespace: 'monitoring',     status: services['loki']          || 'unknown', detail: 'Log aggregation' },
-        { label: 'Portainer',     namespace: 'portainer',      status: services['portainer']     || 'unknown', detail: 'Container management' },
-        { label: 'ingress-nginx', namespace: 'ingress-nginx',  status: services['ingress-nginx'] || 'unknown', detail: 'HTTP routing' },
-        { label: 'cert-manager',  namespace: 'cert-manager',   status: services['cert-manager']  || 'unknown', detail: 'TLS certificates' },
+        { key: 'platform-api', label: 'Platform API',      namespace: 'platform', status: services['platform-api']      || 'unknown', detail: 'Backend REST API' },
+        { key: 'platform-portal', label: 'Platform Portal',   namespace: 'platform', status: services['platform-portal']   || 'unknown', detail: 'Angular Frontend' },
+        { key: 'postgresql', label: 'PostgreSQL',    namespace: 'databases',      status: services['postgresql']    || 'unknown', detail: 'Primary database' },
+        { key: 'mongodb', label: 'MongoDB',       namespace: 'databases',      status: services['mongodb']       || 'unknown', detail: 'Log & metrics store' },
+        { key: 'redis', label: 'Redis',         namespace: 'databases',      status: services['redis']         || 'unknown', detail: 'Cache & session store' },
+        { key: 'minio', label: 'MinIO',         namespace: 'storage',        status: services['minio']         || 'unknown', detail: 'Backup object storage' },
+        { key: 'argocd', label: 'ArgoCD',        namespace: 'argocd',         status: services['argocd']        || 'unknown', detail: 'GitOps controller' },
+        { key: 'grafana', label: 'Grafana',       namespace: 'monitoring',     status: services['grafana']       || 'unknown', detail: 'Metrics dashboards' },
+        { key: 'prometheus', label: 'Prometheus',    namespace: 'monitoring',     status: services['prometheus']    || 'unknown', detail: 'Metrics collection' },
+        { key: 'loki', label: 'Loki',          namespace: 'monitoring',     status: services['loki']          || 'unknown', detail: 'Log aggregation' },
+        { key: 'portainer', label: 'Portainer',     namespace: 'portainer',      status: services['portainer']     || 'unknown', detail: 'Container management' },
+        { key: 'ingress-nginx', label: 'ingress-nginx', namespace: 'ingress-nginx',  status: services['ingress-nginx'] || 'unknown', detail: 'HTTP routing' },
+        { key: 'cert-manager', label: 'cert-manager',  namespace: 'cert-manager',   status: services['cert-manager']  || 'unknown', detail: 'TLS certificates' },
       ];
       // External object storage (#176) has no bundled MinIO pods to report.
       if (res?.objectStorage === 'external') this.statusServices = this.statusServices.filter(s => s.label !== 'MinIO');
+      // Ready / total pods for the services found by their labels.
+      const pods = res?.servicePods || {};
+      this.statusServices = this.statusServices.map(s => {
+        const p = pods[s.key];
+        return p && p.total > 0 ? { ...s, pods: `${p.ready} of ${p.total}` } : s;
+      });
 
       // Also update integration configured status from backend env check
       if (res?.integrations) {
@@ -137,6 +143,18 @@ sudo platformctl provision`;
       this.statusServices = this.statusServices.map(s => ({ ...s, status: 'unknown' }));
     }
     this.loadingStatus = false;
+  }
+
+  /** Words for the status column; `not_installed` is an optional service that is not set up. */
+  statusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      running: 'Running',
+      degraded: 'Degraded',
+      offline: 'Offline',
+      not_installed: 'Not installed',
+      unknown: 'Unknown',
+    };
+    return labels[status] || status;
   }
 
   copyInstallCmd() {

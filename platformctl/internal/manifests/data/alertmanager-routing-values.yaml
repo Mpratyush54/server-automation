@@ -1,0 +1,50 @@
+# Alertmanager routing for platform alerts (kube-prometheus-stack values).
+#
+# Backup, restore-test, Postgres WAL archiving, Longhorn and telemetry disk
+# alerts carry no `project` label, so no per-project AlertmanagerConfig
+# routes them, and the chart's default route sends them to `null`. These
+# routes send them to the platform API webhook, which notifies the active
+# admin and devops users (platform/api/src/lib/platform-alerts.ts).
+#
+# Matching: `platform="true"` (set on every platform rule), or the platform
+# rule names for rules installed before that label existed. `project=""`
+# keeps project alerts out. Keep the name pattern in sync with
+# PLATFORM_ALERT_NAME in platform-alerts.ts.
+#
+# Helm replaces lists, so the chart's Watchdog route and `null` receiver are
+# restated. The bearer token is the API's webhook token (HMAC of
+# SECRETS_ENCRYPTION_KEY), the same one per-project routes use.
+alertmanager:
+  config:
+    route:
+      receiver: "null"
+      routes:
+        - receiver: "null"
+          matchers:
+            - alertname = "Watchdog"
+        - receiver: platform-api
+          matchers:
+            - platform = "true"
+            - project = ""
+          group_by: [alertname]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 12h
+        - receiver: platform-api
+          matchers:
+            - alertname =~ "(Platform|Longhorn|PostgresHA|Telemetry)[A-Za-z0-9_]+"
+            - project = ""
+          group_by: [alertname]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 12h
+    receivers:
+      - name: "null"
+      - name: platform-api
+        webhook_configs:
+          - url: http://platform-api.platform.svc.cluster.local:3000/api/alerting/alertmanager/webhook
+            send_resolved: true
+            http_config:
+              authorization:
+                type: Bearer
+                credentials: "{{ALERTMANAGER_WEBHOOK_TOKEN}}"

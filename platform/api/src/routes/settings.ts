@@ -10,8 +10,8 @@ import { User, UserRole } from '../entities/User';
 import { IntegrationSettings } from '../entities/IntegrationSettings';
 import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import {
-  applyIntegrationsToEnv,
   getOrCreateIntegrationSettings,
+  invalidateIntegrationsCache,
   maskSecret,
   publicAuthProviders,
   resolveIntegrations,
@@ -246,26 +246,41 @@ router.put('/settings/integrations', expressAuthenticate, expressRequireRole([Us
     const ds = await getDb();
     const row = await getOrCreateIntegrationSettings();
     const b = req.body || {};
+    // Text settings: '' or null clears. Secrets: null clears ("Remove" in the portal); '' or a
+    // missing field keeps the saved value (the portal's "leave empty to keep it").
+    const text = (v: unknown) => (v == null ? null : String(v).trim() || null);
+    const cleared: string[] = [];
+    const secret = (key: 'githubClientSecret' | 'githubToken' | 'gitlabClientSecret' | 'gitlabToken' | 'clickupToken') => {
+      const v = b[key];
+      if (v === null) {
+        if (row[key]) cleared.push(key);
+        row[key] = null;
+      } else if (v !== undefined && String(v).trim()) {
+        row[key] = String(v).trim();
+      }
+    };
     if (b.githubLoginEnabled !== undefined) row.githubLoginEnabled = Boolean(b.githubLoginEnabled);
-    if (b.githubClientId !== undefined) row.githubClientId = String(b.githubClientId || '').trim() || null;
-    if (b.githubClientSecret) row.githubClientSecret = String(b.githubClientSecret);
-    if (b.githubToken) row.githubToken = String(b.githubToken);
-    if (b.githubOrg !== undefined) row.githubOrg = String(b.githubOrg || '').trim() || null;
+    if (b.githubClientId !== undefined) row.githubClientId = text(b.githubClientId);
+    secret('githubClientSecret');
+    secret('githubToken');
+    if (b.githubOrg !== undefined) row.githubOrg = text(b.githubOrg);
     if (b.gitlabLoginEnabled !== undefined) row.gitlabLoginEnabled = Boolean(b.gitlabLoginEnabled);
-    if (b.gitlabUrl !== undefined) row.gitlabUrl = String(b.gitlabUrl || '').replace(/\/$/, '') || 'https://gitlab.com';
-    if (b.gitlabClientId !== undefined) row.gitlabClientId = String(b.gitlabClientId || '').trim() || null;
-    if (b.gitlabClientSecret) row.gitlabClientSecret = String(b.gitlabClientSecret);
-    if (b.gitlabToken) row.gitlabToken = String(b.gitlabToken);
-    if (b.gitlabGroup !== undefined) row.gitlabGroup = String(b.gitlabGroup || '').trim() || null;
-    if (b.clickupToken) row.clickupToken = String(b.clickupToken);
-    if (b.clickupListId !== undefined) row.clickupListId = String(b.clickupListId || '').trim() || null;
+    if (b.gitlabUrl !== undefined) row.gitlabUrl = String(b.gitlabUrl || '').trim().replace(/\/+$/, '') || 'https://gitlab.com';
+    if (b.gitlabClientId !== undefined) row.gitlabClientId = text(b.gitlabClientId);
+    secret('gitlabClientSecret');
+    secret('gitlabToken');
+    if (b.gitlabGroup !== undefined) row.gitlabGroup = text(b.gitlabGroup);
+    secret('clickupToken');
+    if (b.clickupListId !== undefined) row.clickupListId = text(b.clickupListId);
     await ds.getRepository(IntegrationSettings).save(row);
-    applyIntegrationsToEnv(await resolveIntegrations());
+    // Readers resolve from the database at use time; other replicas follow within the cache TTL.
+    invalidateIntegrationsCache();
     await logAudit({
       userId: (req as AuthenticatedRequest).user?.id,
       action: 'settings.integrations.updated',
       targetType: 'IntegrationSettings',
       targetId: row.id,
+      ...(cleared.length ? { metadata: { removed: cleared } } : {}),
       ip: req.ip,
     });
     const authUser = (req as AuthenticatedRequest).user;

@@ -22,6 +22,7 @@ jest.mock('../../src/schemas/MetricsRaw', () => ({ MetricsRawModel: { find: (...
 const mockLogFind = jest.fn((..._args: any[]) => mockLogChain);
 jest.mock('../../src/schemas/Log', () => ({ LogModel: { find: (...args: any[]) => mockLogFind(...args), countDocuments: jest.fn().mockResolvedValue(0) } }));
 
+import { fakeAuditQuery } from '../helpers/fake-audit-query';
 import deployments from '../../src/routes/deployments';
 import projects from '../../src/routes/projects';
 import connections from '../../src/routes/db-connections';
@@ -57,7 +58,8 @@ beforeEach(() => {
   mockRepos.Alert = repo([{ id: 'alert', projectId: foreign }]);
   mockRepos.SdkCredential = repo([]);
   mockRepos.Notification = repo([{ id: 'foreign-notification', userId: 'caller', metadata: { projectId: foreign } }, { id: 'own-notification', userId: 'caller', metadata: { projectId: own } }]);
-  mockRepos.AuditLog = repo([{ targetType: 'Project', targetId: foreign }, { targetType: 'Project', targetId: own }]);
+  const auditRows = [{ targetType: 'Project', targetId: foreign }, { targetType: 'Project', targetId: own }];
+  mockRepos.AuditLog = { ...repo(auditRows), createQueryBuilder: () => fakeAuditQuery(auditRows) };
   (operateProjectWorkloads as jest.Mock).mockResolvedValue(undefined);
   process.env.GITHUB_WEBHOOK_SECRET = 'github-test-secret';
   process.env.GITLAB_WEBHOOK_SECRET = 'gitlab-test-secret';

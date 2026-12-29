@@ -21,6 +21,7 @@ jest.mock('../../src/lib/k8s', () => ({
 }));
 
 // MOCK DATABASE & MONGO CONNECTIONS
+import { fakeAuditQuery } from '../helpers/fake-audit-query';
 import bcrypt from 'bcryptjs';
 
 const TEST_PASSWORD = 'TestPass123';
@@ -93,6 +94,7 @@ const mockEnvironmentRepository = {
 
 const mockAuditLogRepository = {
   find: jest.fn().mockResolvedValue([mockAuditLog]),
+  createQueryBuilder: () => fakeAuditQuery([mockAuditLog]),
   create: jest.fn().mockImplementation((data) => data),
   save: jest.fn().mockImplementation((data) => Promise.resolve(data)),
 };

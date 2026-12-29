@@ -43,6 +43,7 @@ jest.mock('dns', () => {
 import alerting from '../../../src/routes/alerting';
 import alerts from '../../../src/routes/alerts';
 import { alertmanagerWebhookToken } from '../../../src/lib/alerting-k8s';
+import { setPlatformAlertDepsForTests } from '../../../src/lib/platform-alerts';
 
 process.env.SECRETS_ENCRYPTION_KEY = 'test-key-for-alerting-routes';
 
@@ -301,6 +302,43 @@ describe('Alertmanager webhook', () => {
     expect(mockRepo('AlertIncident').rows[0]).toMatchObject({ dedupeKey: `monitor:${MON}`, status: 'firing', title: 'CPU high', severity: 'critical' });
     await request(app()).post('/alerting/alertmanager/webhook').set('Authorization', auth).send(payload('resolved'));
     expect(mockRepo('AlertIncident').rows[0].status).toBe('resolved');
+  });
+});
+
+describe('platform alerts on the Alertmanager webhook', () => {
+  afterEach(() => setPlatformAlertDepsForTests(null));
+
+  it('notifies admins and devops of platform rules without a project label', async () => {
+    const notified: { ids: string[]; title: string }[] = [];
+    const sent = new Set<string>();
+    setPlatformAlertDepsForTests({
+      sent: async (key) => sent.has(key),
+      recipients: async () => [{ id: ADMIN, email: 'admin@example.com' }, { id: OPS, email: null }],
+      notify: async (ids, n) => { notified.push({ ids, title: n.title }); sent.add(String(n.metadata.dedupeKey)); },
+      email: async () => {},
+      locked: async (_k, fn) => fn(),
+    });
+    const body = {
+      alerts: [
+        { status: 'firing', fingerprint: 'aa11bb22cc33dd44', startsAt: '2026-12-01T00:00:00Z', labels: { alertname: 'PlatformBackupFailed', severity: 'critical', platform: 'true' }, annotations: { summary: 'Platform off-site backup failed' } },
+        { status: 'firing', fingerprint: 'ee55ff6600112233', startsAt: '2026-12-01T00:00:00Z', labels: { alertname: 'LonghornVolumeFaulted', severity: 'critical' }, annotations: { summary: 'Longhorn volume pvc-1 is faulted' } },
+        // Chart default rule without the platform label: not delivered.
+        { status: 'firing', fingerprint: '9988776655443322', labels: { alertname: 'KubePodCrashLooping', namespace: 'x' } },
+      ],
+    };
+    // Same bearer token as project alerts; nothing new is public.
+    expect((await request(app()).post('/alerting/alertmanager/webhook').send(body)).status).toBe(401);
+    const auth = `Bearer ${alertmanagerWebhookToken()}`;
+    const r = await request(app()).post('/alerting/alertmanager/webhook').set('Authorization', auth).send(body);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ accepted: 0, platform: 2 });
+    expect(notified.map((n) => n.title)).toEqual(['Critical: Platform off-site backup failed', 'Critical: Longhorn volume pvc-1 is faulted']);
+    expect(notified[0].ids).toEqual([ADMIN, OPS]);
+    // Alertmanager repeats the group: no second notification.
+    await request(app()).post('/alerting/alertmanager/webhook').set('Authorization', auth).send(body);
+    expect(notified).toHaveLength(2);
+    // Project alerts never become incidents through the platform path.
+    expect(mockRepo('AlertIncident').rows).toHaveLength(0);
   });
 });
 

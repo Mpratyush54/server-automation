@@ -89,6 +89,7 @@ func All() []Component {
 		{"minio", "S3-compatible object storage", InstallMinIO},
 		{"argocd", "ArgoCD GitOps", InstallArgoCD},
 		{"monitoring", "Grafana + Prometheus + Loki", InstallMonitoring},
+		{"alert-routing", "Route platform alerts (backups, WAL archiving, Longhorn, disks) from Alertmanager to the platform API", ReconcileAlertRouting},
 		{"telemetry", "Full profile telemetry backends and collector", InstallTelemetry},
 		{"registry-gc", "Collect unreferenced registry blobs during a maintenance window", InstallRegistryGC},
 		{"builds", "Source builds and authenticated S3 registry (opt-in)", InstallBuilds},
@@ -171,6 +172,7 @@ func writeTemplatedManifest(name string, cfg *config.Config, dest string) error 
 		"{{OIDC_SECRET_ARGOCD}}", cfg.OIDCSecretArgoCD,
 		"{{OIDC_SECRET_OAUTH2_PROXY}}", cfg.OIDCSecretOAuth2Proxy,
 		"{{OIDC_SECRET_MINIO}}", cfg.OIDCSecretMinio,
+		"{{ALERTMANAGER_WEBHOOK_TOKEN}}", alertmanagerWebhookToken(cfg),
 	)
 	// Values files can carry client secrets: keep them private.
 	return os.WriteFile(dest, []byte(r.Replace(vals)), 0600)
@@ -444,6 +446,11 @@ func InstallMonitoring(cfg *config.Config) error {
 		return err
 	}
 	defer os.Remove(tmpFile)
+	routingFile, err := temporaryManifest(alertRoutingValues, cfg)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(routingFile)
 
 	secretFile, cleanup, err := privateJSON(map[string]any{"grafana": map[string]string{"adminPassword": cfg.GrafanaPassword}})
 	if err != nil {
@@ -469,6 +476,7 @@ func InstallMonitoring(cfg *config.Config) error {
 		helm upgrade --install kube-prometheus %[4]s \
 			--namespace monitoring --create-namespace \
 			-f %[1]s \
+			-f %[5]s \
 			-f %[2]s \
 			--set grafana.assertNoLeakedSecrets=false \
 			--set prometheus.prometheusSpec.retention=30d \
@@ -476,11 +484,14 @@ func InstallMonitoring(cfg *config.Config) error {
 		rc=$?
 		wait "$loki_pid" || { echo "WARN: loki install failed (non-fatal):"; tail -20 /var/log/platformctl/loki-install.log; }
 		exit $rc
-	`, shellQuote(tmpFile), shellQuote(secretFile), chart("loki-stack"), chart("kube-prometheus-stack")))
+	`, shellQuote(tmpFile), shellQuote(secretFile), chart("loki-stack"), chart("kube-prometheus-stack"), shellQuote(routingFile)))
 	if err != nil {
 		return err
 	}
 	color.Green("  ✓ Monitoring stack installed")
+	if err := state.MarkDone(AlertRoutingMarker); err != nil {
+		return err
+	}
 	return state.MarkDone("monitoring")
 }
 

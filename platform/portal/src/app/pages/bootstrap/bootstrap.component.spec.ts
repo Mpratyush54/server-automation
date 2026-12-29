@@ -51,6 +51,24 @@ describe('BootstrapComponent', () => {
     expect(component.loadingStatus).toBeFalse();
   });
 
+  it('shows optional services that are absent as Not installed, with ready copies', async () => {
+    apiService.getBootstrapStatus.and.returnValue(of({
+      services: { portainer: 'not_installed', grafana: 'running', redis: 'offline' },
+      servicePods: { grafana: { ready: 1, total: 1 }, portainer: { ready: 0, total: 0 } },
+    }));
+
+    const fixture = TestBed.createComponent(BootstrapComponent);
+    const component = fixture.componentInstance;
+    await component.loadStatus();
+
+    const byLabel = (label: string) => component.statusServices.find(s => s.label === label);
+    expect(byLabel('Portainer')?.status).toBe('not_installed');
+    expect(component.statusLabel('not_installed')).toBe('Not installed');
+    expect(component.statusLabel('offline')).toBe('Offline');
+    expect(byLabel('Grafana')?.pods).toBe('1 of 1');
+    expect(byLabel('Portainer')?.pods).toBeUndefined();
+  });
+
   it('should mark integrations configured from the status response', async () => {
     apiService.getBootstrapStatus.and.returnValue(of({
       services: {},

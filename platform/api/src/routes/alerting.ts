@@ -43,6 +43,7 @@ import { evaluateSlo, httpQuery, projectNamespaces } from '../lib/alerting-evalu
 import { scheduleRulesSync, verifyAlertmanagerToken, mirrorSilence, expireMirroredSilence } from '../lib/alerting-k8s';
 import { alertingMode, lokiRulerEnabled } from '../lib/alerting-config';
 import { AlertEvent } from '../lib/alert-events';
+import { handlePlatformAlert, isPlatformAlert } from '../lib/platform-alerts';
 
 const router = Router();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -692,17 +693,28 @@ router.post('/projects/:projectId/alerting/test-event', expressAuthenticate, wra
 // Alertmanager receiver (full profile)
 // ---------------------------------------------------------------------------
 
-/** Alertmanager webhook v4 -> AlertEvents. Only alerts of rules the API generated are accepted. */
+/**
+ * Alertmanager webhook v4 -> AlertEvents. Only alerts of rules the API generated are accepted,
+ * plus platform alerts (no project label; backups, WAL archiving, Longhorn, telemetry disks),
+ * which notify the admin and devops users (lib/platform-alerts.ts).
+ */
 router.post('/alerting/alertmanager/webhook', wrap(async (req, res) => {
   if (!verifyAlertmanagerToken(req.get('authorization'))) return res.status(401).json({ error: 'Unauthorized' });
   const alerts = Array.isArray(req.body?.alerts) ? req.body.alerts.slice(0, 500) : [];
   const ds = await getDb();
   let accepted = 0;
+  let platform = 0;
   for (const a of alerts) {
     const labels: Record<string, string> = a?.labels || {};
     const ann: Record<string, string> = a?.annotations || {};
     const projectId = String(labels.project || '');
-    if (!UUID.test(projectId)) continue;
+    if (!UUID.test(projectId)) {
+      if (isPlatformAlert(a)) {
+        await handlePlatformAlert(a);
+        platform++;
+      }
+      continue;
+    }
     let dedupeKey: string;
     let source: AlertEvent['source'];
     let tab: string;
@@ -737,7 +749,7 @@ router.post('/alerting/alertmanager/webhook', wrap(async (req, res) => {
     });
     accepted++;
   }
-  res.json({ accepted });
+  res.json({ accepted, platform });
 }));
 
 export default router;

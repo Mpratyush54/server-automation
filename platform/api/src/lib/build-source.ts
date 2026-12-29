@@ -2,6 +2,7 @@ import { parseGitRemote } from './git-remote';
 import { mintScopedInstallationToken, revokeInstallationToken } from './github-app';
 import { gitlabApiToken } from './gitlab-app';
 import { RepositorySource, repositoryApproved } from './repository-binding';
+import { configuredGitlabUrl } from './integration-settings';
 
 /**
  * Source access for builds. Every clone gets its own narrowly scoped, short-lived credential:
@@ -17,7 +18,7 @@ export interface CloneCredential { url: string; header: string; secret: string; 
 
 const GITLAB_DEPLOY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 
-function gitlabOrigin(): string { return new URL(process.env.GITLAB_URL || 'https://gitlab.com').origin; }
+function gitlabOrigin(): string { return new URL(configuredGitlabUrl()).origin; }
 
 function basicHeader(user: string, secret: string): string {
   return `Authorization: Basic ${Buffer.from(`${user}:${secret}`).toString('base64')}`;
