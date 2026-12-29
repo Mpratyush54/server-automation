@@ -3,7 +3,8 @@ import jwt from 'jsonwebtoken';
 import * as crypto from 'crypto';
 import { getDb } from '../config/database';
 import { User, UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, requireHumanJwt, hasRecentMfa, stepUpMaxAgeSec, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireHumanJwt, hasRecentMfa, stepUpMaxAgeSec, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { findOidcClient, isRegisteredRedirectUri, verifyClientSecret, OidcClient } from '../lib/oidc-clients';
 import { getOidcSigningKey, getOidcVerificationKeys, rotateOidcSigningKey } from '../lib/oidc-keys';
 import { getOidcIssuer } from '../lib/oidc-issuer';
@@ -854,7 +855,7 @@ router.post('/auth/exchange', async (req: Request, res: Response) => {
  * the platform-oidc-signing-key Secret with the old one kept as `previous`
  * (still in JWKS), then the API is restarted so every replica loads it.
  */
-router.post('/oauth/signing-key/rotate', expressAuthenticate, requireHumanJwt, expressRequireRole([UserRole.ADMIN]), async (req: Request, res: Response) => {
+router.post('/oauth/signing-key/rotate', expressAuthenticate, requireHumanJwt, requireRoleGate('role.oauth.signing-key.rotate'), async (req: Request, res: Response) => {
   try {
     const key = await rotateOidcSigningKey();
     const authReq = req as AuthenticatedRequest;

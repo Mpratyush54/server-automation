@@ -4,7 +4,8 @@ import { Environment } from '../entities/Environment';
 import { AppCommandRun } from '../entities/AppCommandRun';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { UserRole } from '../entities/User';
-import { AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireRecentMfa } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate, logAudit, requireRecentMfa } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { requireProjectAccess } from '../lib/project-access';
 import { CommandRunError, parseCommandInput } from '../lib/app-command';
 import { cancelCommandRun, commandTargets, reconcileCommandRun, startCommandRun } from '../lib/app-command-k8s';
@@ -13,13 +14,13 @@ import { cancelCommandRun, commandTargets, reconcileCommandRun, startCommandRun 
  * "Run command": one-off commands in an app's container, run as a Kubernetes Job built from the
  * app's Deployment (lib/app-command.ts explains why a Job and not exec).
  *
- * People only (agent tokens are refused by expressRequireRole) with the DevOps or Tech Lead role
+ * People only (agent tokens are refused by the role gate) with the DevOps or Tech Lead role
  * (admins included), developer access or more to the project, and for starting or stopping a run
  * a recent MFA step-up, as for other destructive actions. Every start and finish is audit-logged.
  */
 const router = Router();
 const base = '/projects/:projectId/environments/:environmentId/commands';
-const roles = expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]);
+const roles = requireRoleGate('role.app-commands.run');
 
 type Ctx = { env: Environment; repo: any; req: AuthenticatedRequest };
 

@@ -9,7 +9,8 @@ import { Environment, EnvironmentName } from '../entities/Environment';
 import { SdkCredential, SDK_TOKEN_KINDS, isSdkTokenKind, normalizeSdkTokenKind } from '../entities/SdkCredential';
 import { User } from '../entities/User';
 import { ProjectMember, ProjectAccessRole } from '../entities/ProjectMember';
-import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { ProjectDeleteConflict, deletionView, latestProjectDelete, startProjectDelete } from '../lib/project-delete';
 import { LockBusyError, lockBusyBody } from '../lib/locks';
 import { UserRole } from '../entities/User';
@@ -89,7 +90,7 @@ router.get('/projects', expressAuthenticate, async (req: Request, res: Response)
   }
 });
 
-router.post('/projects', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.post('/projects', expressAuthenticate, requireRoleGate('role.projects.create'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -328,7 +329,7 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
  * Needs the devops role, project owner access and a recent MFA step-up. Runs in the
  * background (202 + operationId); calling it again after a failure retries from where it stopped.
  */
-router.delete('/projects/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), requireRecentMfa(), async (req: Request, res: Response) => {
+router.delete('/projects/:id', expressAuthenticate, requireRoleGate('role.projects.delete'), requireRecentMfa(), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const access = await requireProjectAccess(authReq, req.params.id, ProjectAccessRole.OWNER);
@@ -398,7 +399,7 @@ router.get('/projects/:projectId/tokens', expressAuthenticate, async (req: Reque
   }
 });
 
-router.post('/projects/:projectId/tokens', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.post('/projects/:projectId/tokens', expressAuthenticate, requireRoleGate('role.sdk-tokens.manage'), async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
@@ -451,7 +452,7 @@ router.post('/projects/:projectId/tokens', expressAuthenticate, expressRequireRo
 });
 
 // Same platform roles as token creation: whoever can mint an SDK token can revoke it.
-router.delete('/projects/:projectId/tokens/:tokenId', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.delete('/projects/:projectId/tokens/:tokenId', expressAuthenticate, requireRoleGate('role.sdk-tokens.manage'), async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });

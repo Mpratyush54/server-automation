@@ -4,13 +4,14 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { LockBusyError, lockBusyBody } from '../lib/locks';
 import { idempotency } from '../middleware/idempotency';
 
 const router = Router();
 
-router.post('/projects/:projectId/databases/provision', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), idempotency('POST /projects/:projectId/databases/provision'), async (req: Request, res: Response) => {
+router.post('/projects/:projectId/databases/provision', expressAuthenticate, requireRoleGate('role.databases.provision'), idempotency('POST /projects/:projectId/databases/provision'), async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });

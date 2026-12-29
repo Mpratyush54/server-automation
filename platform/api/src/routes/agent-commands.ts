@@ -11,25 +11,23 @@ import {
   requireAgentScope,
   requireHumanJwt,
   logAudit,
-  expressRequireRole,
   agentActingFor,
 } from '../middleware/auth';
-import { UserRole } from '../entities/User';
+import { gateRoles, requireRoleGate } from '../lib/role-gate';
+import { tagGate } from '../lib/gate-info';
+import { RoleGate } from '../config/permissions';
 
 const router = Router();
 const APPROVAL_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-/** Roles allowed to execute guarded commands or approve/reject them as a human. */
-const COMMAND_OPERATOR_ROLES = [UserRole.ADMIN, UserRole.DEVOPS];
-/** Roles allowed to validate commands (and thereby open approval requests) as a human. */
-const COMMAND_VALIDATOR_ROLES = [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD];
-
 /**
  * Human JWTs bypass agent scope checks in requireAgentScope, so gate them by role here.
- * Agent tokens pass through (their scopes were already checked).
+ * Agent tokens pass through (their scopes were already checked). role.agent-commands.review may
+ * validate commands (and so open approval requests); role.agent-commands.operate may execute them.
  */
-function requireHumanRoleIfHuman(roles: UserRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+function requireHumanRoleIfHuman(gate: RoleGate) {
+  const roles = gateRoles(gate);
+  return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) return next();
     if (!authReq.user) {
@@ -39,7 +37,7 @@ function requireHumanRoleIfHuman(roles: UserRole[]) {
       return res.status(403).json({ error: 'Forbidden: Insufficient role for agent commands', requiredAnyOf: roles });
     }
     return next();
-  };
+  }, { kind: 'humanRoleIfHuman', name: gate });
 }
 
 function isConnectedAssistant(authReq: AuthenticatedRequest): boolean {
@@ -117,7 +115,7 @@ router.post(
   '/agent/commands/validate',
   expressAuthenticate,
   requireAgentScope('commands:validate'),
-  requireHumanRoleIfHuman(COMMAND_VALIDATOR_ROLES),
+  requireHumanRoleIfHuman('role.agent-commands.review'),
   async (req: Request, res: Response) => {
     const { command } = req.body || {};
     if (!command || typeof command !== 'string') {
@@ -183,7 +181,7 @@ router.post(
   '/agent/commands/execute',
   expressAuthenticate,
   requireAgentScope('commands:execute'),
-  requireHumanRoleIfHuman(COMMAND_OPERATOR_ROLES),
+  requireHumanRoleIfHuman('role.agent-commands.operate'),
   async (req: Request, res: Response) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -323,7 +321,7 @@ router.get(
   '/agent/commands/pending',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD]),
+  requireRoleGate('role.agent-commands.review'),
   async (_req: Request, res: Response) => {
     try {
       const ds = await getDb();
@@ -344,7 +342,7 @@ router.post(
   '/agent/commands/:id/approve',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole(COMMAND_OPERATOR_ROLES),
+  requireRoleGate('role.agent-commands.operate'),
   async (req: Request, res: Response) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -403,7 +401,7 @@ router.post(
   '/agent/commands/:id/reject',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole(COMMAND_OPERATOR_ROLES),
+  requireRoleGate('role.agent-commands.operate'),
   async (req: Request, res: Response) => {
     try {
       const authReq = req as AuthenticatedRequest;

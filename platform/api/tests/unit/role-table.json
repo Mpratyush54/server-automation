@@ -1,0 +1,4393 @@
+[
+  {
+    "method": "GET",
+    "path": "/agent-tokens",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-tokens.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/agent-tokens",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-tokens.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/agent-tokens/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-tokens.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/agent-tokens/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-tokens.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/agent-tokens/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-tokens.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/agent-tokens/me",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/agent-tokens/mine",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanSession"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/agent-tokens/mine",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanSession",
+      "stepUpIfEnrolled"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/agent-tokens/mine/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanSession"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/agent/actions",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/agent/actions",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/agent/actions/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/agent/actions/:id/approve",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-actions.review",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/agent/actions/:id/reject",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-actions.review",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/agent/actions/pending",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-actions.review",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/agent/commands/:id/approve",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-commands.operate",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/agent/commands/:id/reject",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-commands.operate",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/agent/commands/execute",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>",
+      "gate:humanRoleIfHuman"
+    ],
+    "gates": [
+      {
+        "kind": "humanRoleIfHuman",
+        "name": "role.agent-commands.operate",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/agent/commands/pending",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-commands.review",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/agent/commands/validate",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>",
+      "gate:humanRoleIfHuman"
+    ],
+    "gates": [
+      {
+        "kind": "humanRoleIfHuman",
+        "name": "role.agent-commands.review",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/agent/pending-count",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.agent-actions.review",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/alerting/alertmanager/webhook",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/alerting/incidents",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/alerting/status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/alerts",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/alerts",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.alerts.write",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/alerts/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.alerts.delete",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/alerts/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.alerts.write",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/alerts/evaluate",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/audit-logs",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:agentScopeOrRole"
+    ],
+    "gates": [
+      {
+        "kind": "agentScopeOrRole",
+        "name": "role.audit-logs.read",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/auth/exchange",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/auth/github",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/auth/github/callback",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/auth/gitlab",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/auth/gitlab/callback",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/login",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/challenge",
+    "middleware": [
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/disable",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/enroll",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/recovery-codes",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/auth/mfa/status",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/step-up",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/verify",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/auth/providers",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/auth/set-password",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/history",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.bootstrap.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/bootstrap/init",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.bootstrap.init",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/namespaces",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:agentScopeOrRole"
+    ],
+    "gates": [
+      {
+        "kind": "agentScopeOrRole",
+        "name": "role.cluster.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/node-metrics",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:agentScopeOrRole"
+    ],
+    "gates": [
+      {
+        "kind": "agentScopeOrRole",
+        "name": "role.cluster.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/nodes",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:agentScopeOrRole"
+    ],
+    "gates": [
+      {
+        "kind": "agentScopeOrRole",
+        "name": "role.cluster.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/pods",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:agentScopeOrRole"
+    ],
+    "gates": [
+      {
+        "kind": "agentScopeOrRole",
+        "name": "role.cluster.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/bootstrap/pods/:namespace/:podName",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.cluster.pods.delete",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/pods/:namespace/:podName/logs",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:agentScopeOrRole"
+    ],
+    "gates": [
+      {
+        "kind": "agentScopeOrRole",
+        "name": "role.cluster.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": true
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/bootstrap/status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/bug-reports",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/bug-reports/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.bug-reports.delete",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/cicd/dockerfile",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/cicd/gitlab-ci",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/cicd/helm",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/cicd/kubernetes",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/cicd/register-webhook/:projectId",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.cicd.register-webhook",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/cluster/capacity",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/config",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.config.delete",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/config",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/config",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.config.update",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/config/feature-flags",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.config.feature-flags",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/db-connections",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/db-connections",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.db-connections.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/db-connections/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.db-connections.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/db-connections/:id/test",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/deploy",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.deployments.trigger",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead",
+          "developer"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/deployments/:id/restart",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.deployments.restart",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/deployments/:id/scale",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.deployments.scale",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/deployments/:id/terminate",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.deployments.terminate",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead",
+          "developer"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/deployments/:projectId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/dns/records",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.dns-records.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/dns/records/check",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.dns-records.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/errors/rum",
+    "middleware": [
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/health",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/health/ready",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/health/schema",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/integrations/clickup/status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/integrations/clickup/webhook",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/license",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.license.read",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/logs/ingest",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/logs/search",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/mcp/connections",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/mcp/connections/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/metrics",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/metrics/aggregated",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/metrics/jobs",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.metrics.jobs.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/notifications",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/:id/read",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/read-all",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/.well-known/oauth-authorization-server",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/.well-known/openid-configuration",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/authorize",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/authorize",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/clients/:id",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/consent",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/jwks",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/register",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/revoke",
+    "middleware": [
+      "urlencodedParser"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/signing-key/rotate",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.oauth.signing-key.rotate",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/oauth/token",
+    "middleware": [
+      "urlencodedParser"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/oauth/userinfo",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/observability/fleet",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/observability/status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/openapi.json",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/operations",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/operations/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/permissions",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/platform/upgrade",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.platform.upgrade",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/platform/upgrade",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "requireHostOps",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.platform.upgrade",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/platform/upgrade/operations/:name",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.platform.upgrade",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/platform/version",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/privacy/defaults",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.projects.create",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.projects.delete",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:id/deletion",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:id/errors",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:id/errors/:issueId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PATCH",
+    "path": "/projects/:id/errors/:issueId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:id/members",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:id/members",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:id/members/:memberId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:id/members/:memberId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:id/releases/:version/sourcemaps",
+    "middleware": [
+      "<anonymous>",
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/channels",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/channels",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/alerting/channels/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/alerting/channels/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/channels/:id/test",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/incidents",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/incidents/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/incidents/:id/ack",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/incidents/:id/resolve",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/monitors",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/monitors",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/alerting/monitors/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/alerting/monitors/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/policies",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/policies",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/alerting/policies/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/alerting/policies/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/schedules",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/schedules",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/alerting/schedules/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/alerting/schedules/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/silences",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/silences",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/alerting/silences/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/slos",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/slos",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/alerting/slos/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/alerting/slos/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/alerting/slos/:id/status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/alerting/test-event",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/argocd-status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/argocd/refresh",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/argocd/sync",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/backups/coverage",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/browser-sdk/status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/builds",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/builds",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/builds/:buildId/logs",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/builds/repository-approval",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/builds/repository-approval",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PATCH",
+    "path": "/projects/:projectId/builds/settings",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/databases/backup",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.databases.backup",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/databases/backups",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/databases/backups/:backupId/restore",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.databases.restore",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/databases/insights",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/databases/provision",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.databases.provision",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/deploy/validate",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/domain/check",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environment",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/environment/:key",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/environment/:key",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:envId/topology",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/autoscaling",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/environments/:environmentId/autoscaling",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.autoscaling.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/environments/:environmentId/autoscaling/validate",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.autoscaling.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/certificates",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/commands",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-commands.run",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/environments/:environmentId/commands",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-commands.run",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/commands/:runId",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-commands.run",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/environments/:environmentId/commands/:runId/cancel",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-commands.run",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/commands/targets",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-commands.run",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/environments/:environmentId/deploy-folder",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/environments/:environmentId/domain",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/env-status",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/events",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/pods",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/pods/:podName/logs",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/environments/:environmentId/resources",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-resources.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/resources",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/environments/:environmentId/resources",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-resources.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/environments/:environmentId/resources/validate",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.app-resources.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/sdk-secret",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/environments/:environmentId/sdk-secret/rotate",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.project-secrets.write",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/environments/:environmentId/secret-migration",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/git/branches",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/git/commits",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/git/releases",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/heatmaps",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/heatmaps/pages",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/endpoints",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/infra",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/profiles/meta",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/query/loki",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/query/prom",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/query/pyroscope",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/query/tempo",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/red",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/service-graph",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/services",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/summary",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/observability/traces/:traceId",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/privacy",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/privacy/consent",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/privacy/consent",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/privacy/consent-defaults",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/privacy/gdpr-delete",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/privacy/retention",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/privacy/scrubbing",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/registry-credential",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.project-secrets.write",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/registry-credential",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/registry-credential",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.project-secrets.write",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/releases",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/releases/:id/comparison",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/replays",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/replays/:sessionId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/replays/:sessionId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/replays/:sessionId/chunks/:seq",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/replays/:sessionId/snapshot",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/secret-migration/adopt-aliases",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.project-secrets.write",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/secrets",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/secrets",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.create",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/secrets/:secretId",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.delete",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/secrets/:secretId/rollback/:version",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.rollback",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/secrets/:secretId/versions",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/secrets/bulk",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.import",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/secrets/export/:environmentId",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.export",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/secrets/reveal",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission",
+      "<anonymous>",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "secrets.reveal",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/status-page",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/status-page",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/status-page/incidents",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/status-page/incidents",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/status-page/incidents/:id",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/status-page/incidents/:id/updates",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/synthetics/checks",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/synthetics/checks",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/synthetics/checks/:checkId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/synthetics/checks/:checkId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/synthetics/checks/:checkId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/synthetics/checks/:checkId/results",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/synthetics/checks/:checkId/run",
+    "middleware": [
+      "expressAuthenticate",
+      "<anonymous>",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/synthetics/results/:resultId/screenshot",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/synthetics/status-feed",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/tokens",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/projects/:projectId/tokens",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.sdk-tokens.manage",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/projects/:projectId/tokens/:tokenId",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.sdk-tokens.manage",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/usage",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/usage/export.csv",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/projects/:projectId/usage/quota",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/:projectId/usage/quota",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.usage.quota.update",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/public/status/:slug",
+    "middleware": [
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/public/status/:slug/atom",
+    "middleware": [
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/public/status/:slug/rss",
+    "middleware": [
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/registry/token",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/registry/token",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/roles",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/roles",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.create",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/roles/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.delete",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/roles/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/roles/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/roles/:id/permissions/validate",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/rollback",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.deployments.rollback",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/sdk/api-metrics",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/api-metrics",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/bug-report",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/sdk/config",
+    "middleware": [
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/sdk/db-credentials",
+    "middleware": [
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/deregister",
+    "middleware": [
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/errors",
+    "middleware": [
+      "<anonymous>",
+      "allowBrowserSdkToken",
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/heartbeat",
+    "middleware": [
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/heatmap/events",
+    "middleware": [
+      "<anonymous>",
+      "allowBrowserSdkToken",
+      "heatmapAuth",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/heatmap/status",
+    "middleware": [
+      "<anonymous>",
+      "allowBrowserSdkToken",
+      "heatmapAuth",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/logs",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/sdk/privacy/consent",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/sdk/privacy/consent",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/sdk/privacy/replay-allowed",
+    "middleware": [
+      "allowBrowserSdkToken",
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/register",
+    "middleware": [
+      "sdkTokenAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/sdk/replay/allowed",
+    "middleware": [
+      "replaySdkAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/replay/chunks",
+    "middleware": [
+      "<anonymous>",
+      "unloadEnvelope",
+      "replaySdkAuth",
+      "rawChunk"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/sdk/replay/consent",
+    "middleware": [
+      "replaySdkAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/sdk/replay/status",
+    "middleware": [
+      "<anonymous>",
+      "replaySdkAuth"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/settings/backups",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/settings/backups/destination",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.configure",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/backups/key",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.configure",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/backups/metrics",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/backups/operations/:name",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/backups/restore-test",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.configure",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/backups/run",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.configure",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/settings/backups/schedule",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.configure",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/backups/setup",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.backups.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/settings/email",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.email",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/email",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.email",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/settings/email",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "requireHumanJwt",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.email",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/email/test",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "requireHumanJwt"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.email",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/integrations",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.integrations.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/settings/integrations",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.integrations.update",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/settings/integrations/:provider/app",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/integrations/:provider/check",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/integrations/git",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/integrations/github/installations",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/integrations/github/installations/sync",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/integrations/github/manifest",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/integrations/github/manifest/complete",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/integrations/github/repositories",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.git.repositories.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/integrations/gitlab/connect",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.git.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/mfa",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.mfa.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/settings/mfa",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.mfa.manage",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/rotate-secrets",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role",
+      "<anonymous>",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.rotate-secrets",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/settings/storage",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.storage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/storage",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.storage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/settings/storage/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.storage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/storage/:id/migrate-local",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.storage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/settings/storage/:id/set-default",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.storage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/settings/storage/:id/test",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.settings.storage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/storage/analytics/:projectId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/storage/confirm",
+    "middleware": [
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/storage/delete",
+    "middleware": [
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/storage/file/:id",
+    "middleware": [
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/storage/project/:projectId",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/storage/upload-raw/:fileId",
+    "middleware": [
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/storage/upload-url",
+    "middleware": [
+      "sdkOrUserAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/synthetics/capabilities",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/synthetics/runner/checks/:checkId",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/synthetics/runner/checks/:checkId/results",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/synthetics/templates",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "ALL",
+    "path": "/telemetry/ingest-auth",
+    "middleware": [
+      "validateIngestToken",
+      "<anonymous>"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/usage",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.usage.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/usage/export.csv",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.usage.read",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/usage/settings",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.usage.settings",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/usage/settings",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.usage.settings",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/users",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.users.list",
+        "roles": [
+          "admin",
+          "devops",
+          "tech_lead"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/users",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.users.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/users/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.users.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/users/:id",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:role"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.users.manage",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/users/:id/mfa/reset",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt",
+      "gate:role",
+      "<anonymous>"
+    ],
+    "gates": [
+      {
+        "kind": "role",
+        "name": "role.users.mfa-reset",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/users/:id/permissions",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PATCH",
+    "path": "/users/:id/role",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.assign-role",
+        "roles": [
+          "admin"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/users/invite",
+    "middleware": [
+      "expressAuthenticate",
+      "gate:permission"
+    ],
+    "gates": [
+      {
+        "kind": "permission",
+        "name": "users.create",
+        "roles": [
+          "admin",
+          "devops"
+        ],
+        "agent": false
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/users/me",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PATCH",
+    "path": "/users/me",
+    "middleware": [
+      "expressAuthenticate"
+    ],
+    "gates": []
+  },
+  {
+    "method": "GET",
+    "path": "/users/me/notification-prefs",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "PUT",
+    "path": "/users/me/notification-prefs",
+    "middleware": [
+      "expressAuthenticate",
+      "requireHumanJwt"
+    ],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/webhooks/github",
+    "middleware": [],
+    "gates": []
+  },
+  {
+    "method": "POST",
+    "path": "/webhooks/gitlab",
+    "middleware": [],
+    "gates": []
+  }
+]

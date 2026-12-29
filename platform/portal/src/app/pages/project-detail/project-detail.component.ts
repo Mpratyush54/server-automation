@@ -15,6 +15,7 @@ import { EnvironmentDomainComponent } from './environment-domain.component';
 import { DnsCheckTableComponent, DnsCheckReport } from '../../shared/dns-check-table.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { UiGateName } from '../../role-gates';
 import { ArgocdPanelComponent } from './argocd-panel.component';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
 import { EnvironmentTabComponent } from './environment-tab/environment-tab.component';
@@ -144,9 +145,25 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   newMember = { email: '', role: 'developer' };
   memberBusy = false;
   memberError = '';
+  /** This person's role in the project (from the members list), or null when not a member. */
+  myProjectRole: string | null = null;
+  // Gated actions, from AuthService.can (role-gates.ts): the permission and project role the API
+  // route checks. Refreshed when the members list loads.
   canManageAccess = false;
-  /** Deleting needs the devops (or admin) role; the API also asks for a recent step-up. */
+  /** Deleting needs role.projects.delete and project owner access; the API also asks for a recent step-up. */
   canDeleteProject = false;
+  canCreateSdkTokens = false;
+  canRevokeSdkTokens = false;
+  canRollback = false;
+  canRestart = false;
+  canRunCommand = false;
+  canEditAutoscaling = false;
+  canEditResources = false;
+  canEditDomain = false;
+  canEditSettings = false;
+  canProvisionDb = false;
+  canRemoveDbConnection = false;
+  canBackupDb = false;
   deleteDialogProject: { id: string; name: string } | null = null;
   newFileCategoryRoute = { category: '', provider: 'local' };
   searchLogQuery = { level: '', search: '' };
@@ -213,8 +230,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   async ngOnInit() {
     this.role = (this.auth.getRole() || 'developer').toLowerCase();
-    this.canManageAccess = this.role === 'admin' || this.role === 'devops' || this.auth.canManageUsers?.() === true;
-    this.canDeleteProject = this.role === 'admin' || this.role === 'devops';
+    this.refreshPermissions();
     this.applyTabParam();
     this.api.getObservabilityStatus?.()?.subscribe({
       next: (s: any) => { this.observabilityEnabled = !!s?.enabled; this.observabilityChecked = true; },
@@ -267,12 +283,30 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       this.members = await firstValueFrom(this.api.getProjectMembers(this.project.id));
       const me = this.auth.getUser();
       const myMembership = this.members.find((m: any) => m.userId === me?.id || m.user?.email === me?.email);
-      if (myMembership?.role === 'owner' || myMembership?.role === 'devops') {
-        this.canManageAccess = true;
-      }
+      this.myProjectRole = myMembership?.role || null;
     } catch {
       this.members = [];
     }
+    this.refreshPermissions();
+  }
+
+  /** Recompute the gated actions for the current role and project membership. */
+  refreshPermissions() {
+    const can = (gate: UiGateName) => this.auth.can(gate, this.myProjectRole);
+    this.canManageAccess = can('manageMembers');
+    this.canDeleteProject = can('deleteProject');
+    this.canCreateSdkTokens = can('createSdkToken');
+    this.canRevokeSdkTokens = can('revokeSdkToken');
+    this.canRollback = can('rollbackDeployment');
+    this.canRestart = can('restartDeployment');
+    this.canRunCommand = can('runCommand');
+    this.canEditAutoscaling = can('editAutoscaling');
+    this.canEditResources = can('editResources');
+    this.canEditDomain = can('editDomain');
+    this.canEditSettings = can('editProjectSettings');
+    this.canProvisionDb = can('provisionDatabase');
+    this.canRemoveDbConnection = can('removeDbConnection');
+    this.canBackupDb = can('backupDatabase');
   }
 
   async grantMember() {
@@ -1025,16 +1059,6 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       if (focus) el.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
     });
-  }
-
-  /** SDK token create: API allows platform admin, devops and tech_lead. */
-  get canCreateSdkTokens(): boolean {
-    return this.role === 'admin' || this.role === 'devops' || this.role === 'tech_lead';
-  }
-
-  /** SDK token revoke: API allows platform admin and devops. */
-  get canRevokeSdkTokens(): boolean {
-    return this.role === 'admin' || this.role === 'devops';
   }
 
   /** Keep the active tab visible in the horizontally scrolling tab bar. */

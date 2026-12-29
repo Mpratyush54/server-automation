@@ -4,13 +4,13 @@ import { getDb } from '../config/database';
 import { User, UserRole } from '../entities/User';
 import {
   expressAuthenticate,
-  expressRequireRole,
   requireHumanJwt,
   requireRecentMfa,
   logAudit,
   stepUpMaxAgeSec,
   AuthenticatedRequest,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { createLimiterStore } from '../lib/rate-limit-store';
 import {
   MfaStateError,
@@ -279,7 +279,7 @@ router.post(
   '/users/:id/mfa/reset',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole([UserRole.ADMIN]),
+  requireRoleGate('role.users.mfa-reset'),
   requireRecentMfa(),
   async (req: Request, res: Response) => {
     try {
@@ -303,7 +303,7 @@ router.post(
 );
 
 /** GET /api/settings/mfa — the `mfa.requiredRoles` policy. */
-router.get('/settings/mfa', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req: Request, res: Response) => {
+router.get('/settings/mfa', expressAuthenticate, requireRoleGate('role.settings.mfa.read'), async (_req: Request, res: Response) => {
   try {
     const policy = await getMfaRequiredRoles();
     return res.json({
@@ -322,7 +322,7 @@ router.put(
   '/settings/mfa',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole([UserRole.ADMIN]),
+  requireRoleGate('role.settings.mfa.manage'),
   requireRecentMfa(),
   async (req: Request, res: Response) => {
     try {

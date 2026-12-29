@@ -10,6 +10,7 @@ import { SdkCredential, SdkTokenKind, normalizeSdkTokenKind } from '../entities/
 import { Project } from '../entities/Project';
 import { Environment } from '../entities/Environment';
 import { Permission, ROLE_PRESETS } from '../config/permissions';
+import { tagGate } from '../lib/gate-info';
 import { getJwtSecret } from '../config/security-env';
 import { PermissionInvalidationBus, permissionPubSubEnabled } from '../lib/perm-invalidation';
 import { ACCESS_TOKEN_PREFIX, verifyAccessToken } from '../lib/mcp-oauth';
@@ -378,8 +379,11 @@ export async function expressAuthenticate(req: Request, res: Response, next: Nex
   next();
 }
 
+export { GATE_INFO, tagGate, gateInfoOf } from '../lib/gate-info';
+export type { GateInfo } from '../lib/gate-info';
+
 export function expressRequireRole(roles: UserRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) {
       return res.status(403).json({ error: 'Forbidden: Agent tokens cannot use role-gated human endpoints' });
@@ -392,7 +396,7 @@ export function expressRequireRole(roles: UserRole[]) {
       return next();
     }
     return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
-  };
+  }, { kind: 'role' });
 }
 
 /**
@@ -400,7 +404,7 @@ export function expressRequireRole(roles: UserRole[]) {
  * Used for MCP-facing read endpoints (pods, audit logs, etc.).
  */
 export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) {
       const agent = authReq.agentToken;
@@ -427,11 +431,11 @@ export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
       return next();
     }
     return expressRequireRole(roles)(req, res, next);
-  };
+  }, { kind: 'agentScopeOrRole', scopes: [...scopes] });
 }
 
 export function requirePermission(...permissions: Permission[]) {
-  return async (req: Request, res: Response, next: NextFunction) => {
+  return tagGate(async (req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
 
     // SDK credentials never satisfy RBAC permissions.
@@ -468,7 +472,7 @@ export function requirePermission(...permissions: Permission[]) {
       });
     }
     next();
-  };
+  }, { kind: 'permission', name: permissions.join(',') });
 }
 
 /**

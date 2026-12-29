@@ -2,8 +2,9 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { User, UserRole } from '../entities/User';
 import { Role } from '../entities/Role';
-import { expressAuthenticate, expressRequireRole, requirePermission, logAudit, clearPermissionCache, getUserPermissions, AuthenticatedRequest } from '../middleware/auth';
-import { Permission, ROLE_RANK, isKnownPermission } from '../config/permissions';
+import { expressAuthenticate, requirePermission, logAudit, clearPermissionCache, getUserPermissions, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
+import { Permission, ROLE_RANK, isKnownPermission, gatesForRole } from '../config/permissions';
 import { v4 as uuidv4 } from 'uuid';
 
 import bcrypt from 'bcryptjs';
@@ -212,7 +213,7 @@ router.post('/auth/set-password', expressAuthenticate, async (req: Request, res:
   }
 });
 
-router.get('/users', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.get('/users', expressAuthenticate, requireRoleGate('role.users.list'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const users = await ds.getRepository(User).find({
@@ -229,7 +230,7 @@ router.get('/users', expressAuthenticate, expressRequireRole([UserRole.ADMIN, Us
   }
 });
 
-router.post('/users', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.post('/users', expressAuthenticate, requireRoleGate('role.users.manage'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -288,7 +289,7 @@ router.post('/users', expressAuthenticate, expressRequireRole([UserRole.ADMIN, U
   }
 });
 
-router.put('/users/:id', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.put('/users/:id', expressAuthenticate, requireRoleGate('role.users.manage'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -334,7 +335,7 @@ router.put('/users/:id', expressAuthenticate, expressRequireRole([UserRole.ADMIN
   }
 });
 
-router.delete('/users/:id', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.delete('/users/:id', expressAuthenticate, requireRoleGate('role.users.manage'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const repo = ds.getRepository(User);
@@ -386,7 +387,17 @@ router.get('/users/me', expressAuthenticate, async (req: Request, res: Response)
     });
     if (!user) return res.status(404).json({ error: 'User not found' });
     const { passwordHash: _, ...safe } = user as any;
-    return res.json({ ...safe, hasPassword: !!user.passwordHash });
+    // What the portal checks before showing an action: RBAC permissions (preset + custom role) and
+    // the named role gates (config/permissions.ts ROLE_GATES) this person's role passes.
+    // A failed custom-role lookup leaves the list out; the portal then falls back to the role.
+    let permissions: string[] | undefined;
+    try {
+      const rbac = await getUserPermissions({ id: user.id, role: user.role, roleId: user.roleId ?? null });
+      permissions = [...new Set([...rbac, ...gatesForRole(user.role)])].sort();
+    } catch {
+      permissions = undefined;
+    }
+    return res.json({ ...safe, hasPassword: !!user.passwordHash, ...(permissions ? { permissions } : {}) });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

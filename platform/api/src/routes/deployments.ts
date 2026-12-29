@@ -8,7 +8,8 @@ import { Project } from '../entities/Project';
 import { Environment, EnvironmentName } from '../entities/Environment';
 import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { In, LessThan } from 'typeorm';
 import { releaseVersion } from '../lib/release-version';
 import { extractTaskId } from '../lib/clickup';
@@ -79,7 +80,7 @@ router.get('/deployments/:projectId', expressAuthenticate, async (req: Request, 
   }
 });
 
-router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD, UserRole.DEVELOPER]), idempotency('POST /deploy'), async (req: Request, res: Response) => {
+router.post('/deploy', expressAuthenticate, requireRoleGate('role.deployments.trigger'), idempotency('POST /deploy'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -217,7 +218,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
   }
 });
 
-router.post('/rollback', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), idempotency('POST /rollback'), async (req: Request, res: Response) => {
+router.post('/rollback', expressAuthenticate, requireRoleGate('role.deployments.rollback'), idempotency('POST /rollback'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     if (!body?.deploymentId) {
@@ -275,7 +276,7 @@ router.post('/rollback', expressAuthenticate, expressRequireRole([UserRole.DEVOP
   }
 });
 
-router.post('/deployments/:id/restart', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), idempotency('POST /deployments/:id/restart'), async (req: Request, res: Response) => {
+router.post('/deployments/:id/restart', expressAuthenticate, requireRoleGate('role.deployments.restart'), idempotency('POST /deployments/:id/restart'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const repo = ds.getRepository(Deployment);
@@ -302,7 +303,7 @@ router.post('/deployments/:id/restart', expressAuthenticate, expressRequireRole(
   }
 });
 
-router.patch('/deployments/:id/scale', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), idempotency('PATCH /deployments/:id/scale'), async (req: Request, res: Response) => {
+router.patch('/deployments/:id/scale', expressAuthenticate, requireRoleGate('role.deployments.scale'), idempotency('PATCH /deployments/:id/scale'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -338,7 +339,7 @@ router.patch('/deployments/:id/scale', expressAuthenticate, expressRequireRole([
   }
 });
 
-router.post('/deployments/:id/terminate', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD, UserRole.DEVELOPER]), idempotency('POST /deployments/:id/terminate'), async (req: Request, res: Response) => {
+router.post('/deployments/:id/terminate', expressAuthenticate, requireRoleGate('role.deployments.terminate'), idempotency('POST /deployments/:id/terminate'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const repo = ds.getRepository(Deployment);

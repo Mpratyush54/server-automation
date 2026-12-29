@@ -68,8 +68,9 @@ export class UsersComponent implements OnInit {
   }
 
   async ngOnInit() {
-    this.canManage = this.auth.canManageUsers();
-    this.isAdmin = this.auth.isAdmin();
+    // Same names the API routes check (role-gates.ts): POST/PUT/DELETE /users, POST /users/:id/mfa/reset.
+    this.canManage = this.auth.can('manageUsers');
+    this.isAdmin = this.auth.can('resetUserMfa');
     await this.loadUsers();
   }
 

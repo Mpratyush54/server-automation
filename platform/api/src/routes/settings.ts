@@ -7,7 +7,8 @@ import { StorageProvider } from '../entities/StorageProvider';
 import { Project } from '../entities/Project';
 import { User, UserRole } from '../entities/User';
 import { IntegrationSettings } from '../entities/IntegrationSettings';
-import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import {
   getOrCreateIntegrationSettings,
   invalidateIntegrationsCache,
@@ -34,7 +35,7 @@ const router = Router();
 
 router.use(storageSettingsRouter);
 
-router.post('/projects/:projectId/databases/backup', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.post('/projects/:projectId/databases/backup', expressAuthenticate, requireRoleGate('role.databases.backup'), async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
@@ -135,7 +136,7 @@ router.get('/projects/:projectId/databases/backups', expressAuthenticate, async 
   }
 });
 
-router.post('/projects/:projectId/databases/backups/:backupId/restore', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.post('/projects/:projectId/databases/backups/:backupId/restore', expressAuthenticate, requireRoleGate('role.databases.restore'), async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
@@ -199,7 +200,7 @@ router.post('/projects/:projectId/databases/backups/:backupId/restore', expressA
   }
 });
 
-router.get('/settings/integrations', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.get('/settings/integrations', expressAuthenticate, requireRoleGate('role.settings.integrations.read'), async (req: Request, res: Response) => {
   try {
     const row = await getOrCreateIntegrationSettings();
     const resolved = await resolveIntegrations();
@@ -240,7 +241,7 @@ router.get('/settings/integrations', expressAuthenticate, expressRequireRole([Us
   }
 });
 
-router.put('/settings/integrations', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.put('/settings/integrations', expressAuthenticate, requireRoleGate('role.settings.integrations.update'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const row = await getOrCreateIntegrationSettings();
@@ -298,7 +299,7 @@ router.put('/settings/integrations', expressAuthenticate, expressRequireRole([Us
   }
 });
 
-router.post('/settings/rotate-secrets', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), requireRecentMfa(), idempotency('POST /settings/rotate-secrets'), async (req: Request, res: Response) => {
+router.post('/settings/rotate-secrets', expressAuthenticate, requireRoleGate('role.settings.rotate-secrets'), requireRecentMfa(), idempotency('POST /settings/rotate-secrets'), async (req: Request, res: Response) => {
   try {
     const confirm = String(req.body?.confirm || '');
     if (confirm !== 'ROTATE') {

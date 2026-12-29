@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as k8s from '@kubernetes/client-node';
-import { expressAuthenticate, expressRequireRole } from '../middleware/auth';
+import { expressAuthenticate } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { loadKubeConfig } from '../lib/kube-config';
 import { parseLicenseStatus } from '../lib/license-status';
@@ -20,7 +21,7 @@ export async function readLicenseConfigMap(): Promise<string | null> {
 
 export const deps = { read: readLicenseConfigMap };
 
-router.get('/license', expressAuthenticate, expressRequireRole([UserRole.ADMIN]), async (_req, res) => {
+router.get('/license', expressAuthenticate, requireRoleGate('role.license.read'), async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   return res.json(parseLicenseStatus(await deps.read()));
 });

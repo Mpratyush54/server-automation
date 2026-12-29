@@ -5,11 +5,13 @@
  * (any signed-in person, their own only).
  */
 import { Router, Request, Response } from 'express';
+import { Not } from 'typeorm';
 import { getDb } from '../config/database';
 import { SmtpConfig, SmtpProvider } from '../entities/SmtpConfig';
 import {
-  AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireHumanJwt, requireRecentMfa,
+  AuthenticatedRequest, expressAuthenticate, logAudit, requireHumanJwt, requireRecentMfa,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import {
   EMAIL_PRESETS, EmailConfigError, envEmailConfig, envMode, envVarsSet, fromRow, parseEmailSettingsInput,
   loadDefaultRow, portalUrl, publicEmailConfig, resolveEmailConfig,
@@ -20,7 +22,7 @@ import { deliverMail, lastMailStatus } from '../lib/mail';
 import { getPrefs, parsePrefsInput, PrefsInputError, setPrefs, NOTIFICATION_TYPES } from '../lib/notification-prefs';
 
 const router = Router();
-const adminOnly = expressRequireRole([]); // UserRole.ADMIN always passes expressRequireRole
+const adminOnly = requireRoleGate('role.settings.email'); // admins only
 
 /** Settings are locked while env vars override them. */
 function envOverrides(): boolean {
@@ -113,6 +115,9 @@ router.put('/settings/email', expressAuthenticate, adminOnly, requireHumanJwt, r
       isDefault: true,
     });
     const saved = await repo.save(row);
+    // One default row: the sender reads the marked row, so any other row still marked would
+    // compete with the settings just saved.
+    await repo.update({ isDefault: true, id: Not(saved.id) }, { isDefault: false });
     await logAudit({
       userId: authReq.user?.id,
       action: existing ? 'settings.email.updated' : 'settings.email.created',

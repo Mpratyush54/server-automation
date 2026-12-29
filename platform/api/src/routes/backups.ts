@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as k8s from '@kubernetes/client-node';
-import { AuthenticatedRequest, expressAuthenticate, expressRequireRole } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { requireProjectAccess } from '../lib/project-access';
@@ -89,7 +90,7 @@ async function backupState() {
   return { items, history, storage, pg, settings };
 }
 
-router.get('/settings/backups', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req, res) => {
+router.get('/settings/backups', expressAuthenticate, requireRoleGate('role.backups.read'), async (_req, res) => {
   try {
     const { items, history, storage, pg, settings } = await backupState();
     return res.json(backupOverview(items, storage, pg, settings, history));
@@ -111,7 +112,7 @@ router.get('/projects/:projectId/backups/coverage', expressAuthenticate, async (
   } catch { return res.status(503).json({ error: 'Backup status unavailable' }); }
 });
 
-router.get('/settings/backups/metrics', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req, res) => {
+router.get('/settings/backups/metrics', expressAuthenticate, requireRoleGate('role.backups.read'), async (_req, res) => {
   try {
     const { items } = await statuses();
     return res.type('text/plain; version=0.0.4').send(items.map(i => i.status ? backupMetrics(i.operation, i.status) : '').join(''));

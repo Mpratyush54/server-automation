@@ -5,7 +5,8 @@ import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
 import { AuditLog } from '../entities/AuditLog';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, requireAgentScopeOrRole, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
+import { requireAgentScopeOrGate } from '../lib/role-gate';
 import { LogModel } from '../schemas/Log';
 
 const router = Router();
@@ -47,7 +48,7 @@ function escapeLike(s: string): string {
  * `before` (the X-Next-Cursor header of the previous page). Optional `projectId` and `action`
  * (exact, or a prefix such as `deploy` for `deploy.*`). The body stays an array.
  */
-router.get('/audit-logs', expressAuthenticate, requireAgentScopeOrRole(['audit:read'], [UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.get('/audit-logs', expressAuthenticate, requireAgentScopeOrGate(['audit:read'], 'role.audit-logs.read'), async (req: Request, res: Response) => {
   try {
     const q = (k: string) => (req.query[k] == null ? '' : String(req.query[k]).trim());
     const limit = Math.min(AUDIT_PAGE_MAX, Math.max(1, parseInt(q('limit') || String(AUDIT_PAGE_DEFAULT), 10) || AUDIT_PAGE_DEFAULT));

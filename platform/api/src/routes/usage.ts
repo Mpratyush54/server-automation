@@ -15,7 +15,8 @@ import { Project } from '../entities/Project';
 import { UsageDailyRollup } from '../entities/UsageDailyRollup';
 import { UsageQuota } from '../entities/UsageQuota';
 import { UsageSettings } from '../entities/UsageSettings';
-import { expressAuthenticate, expressRequireRole, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { requireProjectAccess } from '../lib/project-access';
@@ -239,7 +240,7 @@ router.get('/projects/:projectId/usage/quota', expressAuthenticate, safe(async (
   res.json(publicQuota(row, req.params.projectId));
 }));
 
-router.put('/projects/:projectId/usage/quota', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD]), safe(async (req, res) => {
+router.put('/projects/:projectId/usage/quota', expressAuthenticate, requireRoleGate('role.usage.quota.update'), safe(async (req, res) => {
   if (!(await projectAccess(req, res, ProjectAccessRole.DEVOPS))) return;
   let patch: ReturnType<typeof parseQuotaBody>;
   try { patch = parseQuotaBody(req.body); } catch (e: any) {
@@ -262,7 +263,7 @@ router.put('/projects/:projectId/usage/quota', expressAuthenticate, expressRequi
 // Fleet / admin
 // ---------------------------------------------------------------------------
 
-router.get('/usage', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), safe(async (req, res) => {
+router.get('/usage', expressAuthenticate, requireRoleGate('role.usage.read'), safe(async (req, res) => {
   let range: { from: string; to: string; days: number };
   try { range = parseRange(req.query as any); } catch (e: any) {
     return void res.status(e.status || 400).json({ error: e.message });
@@ -350,7 +351,7 @@ router.get('/usage', expressAuthenticate, expressRequireRole([UserRole.ADMIN, Us
   });
 }));
 
-router.get('/usage/export.csv', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), safe(async (req, res) => {
+router.get('/usage/export.csv', expressAuthenticate, requireRoleGate('role.usage.read'), safe(async (req, res) => {
   let range: { from: string; to: string; days: number };
   try { range = parseRange(req.query as any); } catch (e: any) {
     return void res.status(e.status || 400).json({ error: e.message });
@@ -374,12 +375,12 @@ router.get('/usage/export.csv', expressAuthenticate, expressRequireRole([UserRol
   res.send(csv);
 }));
 
-router.get('/usage/settings', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), safe(async (_req, res) => {
+router.get('/usage/settings', expressAuthenticate, requireRoleGate('role.usage.settings'), safe(async (_req, res) => {
   const s = await getOrCreateUsageSettings();
   res.json(publicSettings(s));
 }));
 
-router.put('/usage/settings', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), safe(async (req, res) => {
+router.put('/usage/settings', expressAuthenticate, requireRoleGate('role.usage.settings'), safe(async (req, res) => {
   const prices = parsePrices({
     perCoreHour: req.body?.perCoreHour,
     perGbHourMemory: req.body?.perGbHourMemory,

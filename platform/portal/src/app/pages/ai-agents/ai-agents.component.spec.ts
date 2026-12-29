@@ -53,7 +53,7 @@ describe('AiAgentsComponent', () => {
         { provide: ApiService, useValue: api },
         {
           provide: AuthService,
-          useValue: { getUser: () => ({ name: 'Dee Dev' }), canManageUsers: () => false, isTechLeadOrDevOps: () => false },
+          useValue: { getUser: () => ({ name: 'Dee Dev' }), canManageUsers: () => false, isTechLeadOrDevOps: () => false, can: () => false, hasPermission: () => false },
         },
         { provide: StepUpService, useValue: stepUp },
         { provide: DialogService, useValue: dialog },

@@ -73,7 +73,7 @@ describe('SettingsComponent recovery backups', () => {
     const c = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
-    c.isDevOps = true;
+    c.can.security = true;
     c.activeTab = 'security';
     c.backupStatus = items;
     fixture.detectChanges();
@@ -97,7 +97,7 @@ describe('SettingsComponent recovery backups', () => {
     const c = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
-    c.isDevOps = true;
+    c.can.security = true;
     c.activeTab = 'security';
     c.backupStatus = items;
     c.backupOverview = overview;

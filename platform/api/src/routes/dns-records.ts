@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole } from '../middleware/auth';
+import { expressAuthenticate } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { Checklist, buildChecklist } from '../lib/dns-requirements';
 import { registerBuiltinDnsRequirementProviders } from '../lib/dns-requirement-providers';
 import { getCoordinationRedis } from '../lib/coord-redis';
@@ -13,7 +14,7 @@ import { getCoordinationRedis } from '../lib/coord-redis';
  * or in this process when Redis is not configured. Nothing is written to any DNS provider.
  */
 const router = Router();
-const access = [expressAuthenticate, expressRequireRole([UserRole.DEVOPS])];
+const access = [expressAuthenticate, requireRoleGate('role.dns-records.read')];
 
 const KEY = 'cairn:dns-records:last';
 const TTL_SECONDS = 24 * 60 * 60;

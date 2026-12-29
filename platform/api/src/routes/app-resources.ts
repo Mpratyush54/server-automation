@@ -3,7 +3,8 @@ import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { UserRole } from '../entities/User';
-import { AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate, logAudit } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { requireProjectAccess } from '../lib/project-access';
 import { autoscalingNamespace } from '../lib/autoscaling';
 import { ResourceSettingsError, validateContainerResources } from '../lib/app-resources';
@@ -52,7 +53,7 @@ async function handle(req: Request, res: Response, mode: 'read' | 'write' | 'res
   }
 }
 
-router.post(`${path}/validate`, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.post(`${path}/validate`, expressAuthenticate, requireRoleGate('role.app-resources.update'), async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
@@ -70,6 +71,6 @@ router.post(`${path}/validate`, expressAuthenticate, expressRequireRole([UserRol
 });
 
 router.get(path, expressAuthenticate, (req, res) => handle(req, res, 'read'));
-router.put(path, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), (req, res) => handle(req, res, 'write'));
-router.delete(path, expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), (req, res) => handle(req, res, 'reset'));
+router.put(path, expressAuthenticate, requireRoleGate('role.app-resources.update'), (req, res) => handle(req, res, 'write'));
+router.delete(path, expressAuthenticate, requireRoleGate('role.app-resources.update'), (req, res) => handle(req, res, 'reset'));
 export default router;

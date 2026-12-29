@@ -4,7 +4,8 @@ import { ProjectAccessRole } from '../entities/ProjectMember';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
-import { expressAuthenticate, expressRequireRole, AuthenticatedRequest, logAudit } from '../middleware/auth';
+import { expressAuthenticate, AuthenticatedRequest, logAudit } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { findInstallationForRepo, loadGithubApp } from '../lib/github-app';
 import { gitlabWebhookCredentials } from '../lib/gitlab-app';
@@ -13,7 +14,7 @@ import { integrationValue } from '../lib/integration-settings';
 
 const router = Router();
 
-router.post('/cicd/register-webhook/:projectId', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.post('/cicd/register-webhook/:projectId', expressAuthenticate, requireRoleGate('role.cicd.register-webhook'), async (req: Request, res: Response) => {
   try {
     const { projectId } = req.params;
     const access = await requireProjectAccess(req as AuthenticatedRequest, projectId, ProjectAccessRole.DEVOPS);

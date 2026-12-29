@@ -4,6 +4,7 @@ import { of } from 'rxjs';
 import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { fakeAuth } from '../../testing/fake-auth';
 
 /** Page shell (#185): header, section navigation, role-gated actions in the new sections. */
 describe('Project detail sections (#185)', () => {
@@ -21,7 +22,7 @@ describe('Project detail sections (#185)', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}), paramMap: convertToParamMap({ id: 'p1' }) } } },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
         { provide: ApiService, useValue: api },
-        { provide: AuthService, useValue: { getRole: () => role, canManageUsers: () => false } },
+        { provide: AuthService, useValue: fakeAuth(role) },
       ],
     });
     const fixture = TestBed.createComponent(ProjectDetailComponent);
@@ -37,6 +38,7 @@ describe('Project detail sections (#185)', () => {
     // `id` is omitted so child panels that fetch on their own (privacy, releases) stay idle.
     c.project = { name: 'shop', isActive: true, stack: 'nodejs', domain: 'shop.example.com', repositoryUrl: 'https://github.com/acme/shop.git', environments: [] };
     setup(c);
+    c.refreshPermissions();
     fixture.detectChanges();
     return fixture;
   }
@@ -80,10 +82,20 @@ describe('Project detail sections (#185)', () => {
 
   it('deployment history keeps role-gated rollback and restart', async () => {
     const deps = [{ id: 'd1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'deployed', imageTag: 'x' }];
-    for (const [role, rollback, restart] of [['developer', false, false], ['tech_lead', true, false], ['devops', true, true]] as const) {
+    // Same checks as POST /rollback (role.deployments.rollback + project devops) and
+    // POST /deployments/:id/restart (role.deployments.restart + project devops).
+    const cases = [
+      ['viewer', 'devops', false, false],
+      ['developer', 'devops', false, false],
+      ['tech_lead', null, false, false],
+      ['tech_lead', 'devops', true, false],
+      ['devops', null, true, true],
+      ['admin', null, true, true],
+    ] as const;
+    for (const [role, membership, rollback, restart] of cases) {
       TestBed.resetTestingModule();
       // The history table reads allDeployments (it can include skipped pushes).
-      const fixture = await render(role, (c) => { c.section = 'deployments'; c.allDeployments = deps; c.deployments = deps; });
+      const fixture = await render(role, (c) => { c.section = 'deployments'; c.allDeployments = deps; c.deployments = deps; c.myProjectRole = membership; });
       const labels = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).map((b) => b.textContent!.trim());
       expect(labels.includes('Rollback')).withContext(role).toBe(rollback);
       expect(labels.includes('Restart')).withContext(role).toBe(restart);
@@ -92,8 +104,8 @@ describe('Project detail sections (#185)', () => {
   });
 
   it('Settings: access form only for managers; generating a token uses the typed name and kind', async () => {
-    // tech_lead: may create SDK tokens but not manage project access.
-    const fixture = await render('tech_lead', (c) => { c.section = 'settings'; c.project.id = 'p1'; });
+    // tech_lead with project devops access: may create SDK tokens but not manage project access.
+    const fixture = await render('tech_lead', (c) => { c.section = 'settings'; c.project.id = 'p1'; c.myProjectRole = 'devops'; });
     const el: HTMLElement = fixture.nativeElement;
     const c = fixture.componentInstance;
     expect(el.querySelector('#member-email')).toBeNull();

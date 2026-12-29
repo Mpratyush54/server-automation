@@ -6,7 +6,8 @@ import { ProjectConfig } from '../entities/ProjectConfig';
 import { Secret } from '../entities/Secret';
 import { UserRole } from '../entities/User';
 import { ProjectAccessRole } from '../entities/ProjectMember';
-import { expressAuthenticate, expressRequireRole, getUserPermissions, hasRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, getUserPermissions, hasRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { requireProjectAccess } from '../lib/project-access';
 import { resolveProjectRef } from '../lib/project-resolve';
 import { resolveEnvironmentScope, rowsInScope } from '../lib/env-scope';
@@ -104,7 +105,7 @@ router.get('/config', expressAuthenticate, async (req: Request, res: Response) =
   }
 });
 
-router.post('/config', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.post('/config', expressAuthenticate, requireRoleGate('role.config.update'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     if (!body?.projectId || typeof body.projectId !== 'string' || !body.key) {
@@ -144,7 +145,7 @@ router.post('/config', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
   }
 });
 
-router.delete('/config', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.delete('/config', expressAuthenticate, requireRoleGate('role.config.delete'), async (req: Request, res: Response) => {
   try {
     const q = req.query as Record<string, string>;
     const b = (req.body || {}) as Record<string, string>;
@@ -173,7 +174,7 @@ router.delete('/config', expressAuthenticate, expressRequireRole([UserRole.DEVOP
   }
 });
 
-router.post('/config/feature-flags', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.post('/config/feature-flags', expressAuthenticate, requireRoleGate('role.config.feature-flags'), async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     if (typeof body.projectId !== 'string' || !body.projectId || typeof body.key !== 'string' || !body.key

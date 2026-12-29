@@ -6,6 +6,7 @@ import { of } from 'rxjs';
 import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { fakeAuth } from '../../testing/fake-auth';
 import { MonitoringView } from '../observability/monitoring-views';
 
 /** Monitoring section: every view renders in place on the project page (?tab=monitoring&view=…). */
@@ -33,7 +34,7 @@ describe('Project detail monitoring views', () => {
             }),
           },
         },
-        { provide: AuthService, useValue: { getRole: () => 'devops', canManageUsers: () => false, isTechLeadOrDevOps: () => true, isDevOps: () => true, isAdmin: () => false, getUser: () => null } },
+        { provide: AuthService, useValue: fakeAuth('devops', { getUser: () => null }) },
       ],
     });
     router = TestBed.inject(Router);

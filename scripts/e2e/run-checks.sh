@@ -10,6 +10,10 @@
 #
 #   E2E_PROFILE   minimal | full (Argo CD, Grafana, Portainer only on full)
 #   E2E_ONLY      optional space-separated list of check names to run
+#   PLATFORMCTL_STATUS_CHECK  1 runs the platformctl-status check, 0 skips it. Default:
+#                 on once the checked-out platformctl reports components the profile does
+#                 not install as "not installed" (PR #321); off before that, because
+#                 `platformctl status` then fails on minimal installs (Argo CD).
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -98,6 +102,18 @@ full_only argocd-sync       bash "$HERE/argocd-sync.sh"
 full_only observability-scoping "${N[@]}" "$HERE/checks/observability.mjs" scoping
 check tenant-isolation      bash -c 'cd "$1/platform/api" && node scripts/test-namespace-isolation.mjs' _ "$E2E_ROOT"
 check backup-restore        bash -c 'source "$1/lib.sh" && vm_ssh "sudo bash -s" < "$1/remote/backup-smoke.sh"' _ "$HERE"
+if [[ -z "${PLATFORMCTL_STATUS_CHECK:-}" ]]; then
+  if grep -q ': not installed"' "$E2E_ROOT/platformctl/internal/components/components.go" 2>/dev/null; then
+    PLATFORMCTL_STATUS_CHECK=1
+  else
+    PLATFORMCTL_STATUS_CHECK=0
+  fi
+fi
+if [[ "$PLATFORMCTL_STATUS_CHECK" == 1 ]]; then
+  check platformctl-status  bash -c 'source "$1/lib.sh" && vm_ssh "sudo bash -s -- $2" < "$1/remote/platformctl-status.sh"' _ "$HERE" "$E2E_PROFILE"
+else
+  skip platformctl-status "off: this platformctl fails status on uninstalled components (PR #321); set PLATFORMCTL_STATUS_CHECK=1 to run"
+fi
 
 npass=$(grep -c "\"status\":\"pass\"" "$E2E_ARTIFACTS/results.jsonl" || true)
 nfail=$(grep -c "\"status\":\"fail\"" "$E2E_ARTIFACTS/results.jsonl" || true)

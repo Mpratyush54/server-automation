@@ -176,10 +176,13 @@ export class ProjectAgentsComponent implements OnChanges, OnInit {
   private auth = inject(AuthService);
   private stepUp = inject(StepUpService);
 
-  /** Admin or devops: list, create and revoke tokens; approve or reject commands. */
-  readonly canManage = this.auth.canManageUsers();
-  /** Tech lead and above may see the approval queue. */
-  readonly canViewPending = this.auth.isTechLeadOrDevOps();
+  /**
+   * List, create and revoke agent tokens (role.agent-tokens.manage); approving or rejecting
+   * commands needs role.agent-commands.operate, held by the same roles.
+   */
+  readonly canManage = this.auth.can('manageAgentTokens') && this.auth.can('approveAgentCommands');
+  /** The approval queue (role.agent-actions.review). */
+  readonly canViewPending = this.auth.can('reviewAgentActions');
 
   readonly apiBaseUrl = `${window.location.origin}/api`;
   /** Address to paste into an AI assistant (remote MCP endpoint of this install). */

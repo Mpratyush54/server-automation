@@ -5,7 +5,8 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { DbConnection, DbConnectionStatus, DbType } from '../entities/DbConnection';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 
 const router = Router();
 
@@ -26,7 +27,7 @@ router.get('/db-connections', expressAuthenticate, async (req: Request, res: Res
   }
 });
 
-router.post('/db-connections', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.post('/db-connections', expressAuthenticate, requireRoleGate('role.db-connections.manage'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -65,7 +66,7 @@ router.post('/db-connections/:id/test', expressAuthenticate, async (req: Request
   }
 });
 
-router.delete('/db-connections/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.delete('/db-connections/:id', expressAuthenticate, requireRoleGate('role.db-connections.manage'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const repo = ds.getRepository(DbConnection);

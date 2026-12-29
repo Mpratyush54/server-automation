@@ -6,12 +6,12 @@ import { AgentToken } from '../entities/AgentToken';
 import {
   AuthenticatedRequest,
   expressAuthenticate,
-  expressRequireRole,
   requireRecentMfa,
   logAudit,
   AGENT_TOKEN_PREFIX,
   AGENT_TOKEN_LOOKUP_LEN,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { UserRole } from '../entities/User';
 import { MCP_SCOPES, allowedScopesForRole, defaultScopesForRole } from '../lib/mcp-scopes';
 import { isMfaEnabled } from '../lib/mfa';
@@ -236,7 +236,7 @@ router.delete('/agent-tokens/mine/:id', expressAuthenticate, requireHumanSession
 router.get(
   '/agent-tokens',
   expressAuthenticate,
-  expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]),
+  requireRoleGate('role.agent-tokens.manage'),
   async (_req: Request, res: Response) => {
     try {
       const ds = await getDb();
@@ -252,7 +252,7 @@ router.get(
 router.post(
   '/agent-tokens',
   expressAuthenticate,
-  expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]),
+  requireRoleGate('role.agent-tokens.manage'),
   // Minting a credential needs a recent second factor of the human creating it (#24).
   requireRecentMfa(),
   async (req: Request, res: Response) => {
@@ -309,7 +309,7 @@ router.post(
 router.get(
   '/agent-tokens/:id',
   expressAuthenticate,
-  expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]),
+  requireRoleGate('role.agent-tokens.manage'),
   async (req: Request, res: Response) => {
     try {
       const ds = await getDb();
@@ -326,7 +326,7 @@ router.get(
 router.patch(
   '/agent-tokens/:id',
   expressAuthenticate,
-  expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]),
+  requireRoleGate('role.agent-tokens.manage'),
   async (req: Request, res: Response) => {
     try {
       const authReq = req as AuthenticatedRequest;
@@ -366,7 +366,7 @@ router.patch(
 router.delete(
   '/agent-tokens/:id',
   expressAuthenticate,
-  expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]),
+  requireRoleGate('role.agent-tokens.manage'),
   async (req: Request, res: Response) => {
     try {
       const authReq = req as AuthenticatedRequest;

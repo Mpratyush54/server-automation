@@ -15,8 +15,9 @@
 import { NextFunction, Request, Router, Response } from 'express';
 import * as k8s from '@kubernetes/client-node';
 import {
-  AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireHumanJwt, requireRecentMfa,
+  AuthenticatedRequest, expressAuthenticate, logAudit, requireHumanJwt, requireRecentMfa,
 } from '../middleware/auth';
+import { requireRoleGate } from '../lib/role-gate';
 import { loadKubeConfig } from '../lib/kube-config';
 import { isNewer, promotedRelease, stableTag } from '../lib/release-check';
 import {
@@ -73,7 +74,7 @@ export function serverCommand(to: string | null): string {
   return to ? `sudo platformctl upgrade --to ${to}` : 'sudo platformctl upgrade';
 }
 
-const admin = [expressAuthenticate, expressRequireRole([])];
+const admin = [expressAuthenticate, requireRoleGate('role.platform.upgrade')];
 
 router.get('/platform/upgrade', ...admin, async (_req, res: Response) => {
   const current = currentVersion();
