@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
+import { UI_GATES } from '../../role-gates';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 import { deploymentNeverRan } from '../project-detail/project-sections';
@@ -22,6 +24,11 @@ export class DeploymentsComponent implements OnInit {
   lastOperationId: string | null = null;
 
   private toast = inject(ToastService);
+  private auth = inject(AuthService);
+  // This page has no project context: show the actions to roles that hold the permission; the API
+  // still checks project access for the chosen project.
+  readonly canDeploy = this.auth.hasPermission(UI_GATES.triggerDeploy.permission);
+  readonly canRollback = this.auth.hasPermission(UI_GATES.rollbackDeployment.permission);
 
   constructor(private api: ApiService) {}
 

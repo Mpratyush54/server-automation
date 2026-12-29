@@ -13,6 +13,7 @@ import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { UiGateName } from '../../role-gates';
 import { StepUpService } from '../../services/step-up.service';
 import { MfaService } from '../../services/mfa.service';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
@@ -34,31 +35,43 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
 </div>
 
 <nav class="subnav" aria-label="Settings sections">
-  @if (isDevOps) {
+  @if (can.signIn) {
     <button type="button" [class.active]="activeTab === 'login'" [attr.aria-current]="activeTab === 'login' ? 'page' : null" (click)="activeTab = 'login'">Sign-in</button>
   }
   <button type="button" [class.active]="activeTab === 'integrations'" [attr.aria-current]="activeTab === 'integrations' ? 'page' : null" (click)="activeTab = 'integrations'">Git linking</button>
   <button type="button" [class.active]="activeTab === 'capacity'" [attr.aria-current]="activeTab === 'capacity' ? 'page' : null" (click)="activeTab = 'capacity'">Capacity</button>
-  @if (isAdmin) {
+  @if (can.email) {
     <button type="button" [class.active]="activeTab === 'smtp'" [attr.aria-current]="activeTab === 'smtp' ? 'page' : null" (click)="activeTab = 'smtp'">Email</button>
   }
-  @if (isDevOps) {
-    <button type="button" [class.active]="activeTab === 'storage'" [attr.aria-current]="activeTab === 'storage' ? 'page' : null" (click)="activeTab = 'storage'">Storage</button>
-    <button type="button" [class.active]="activeTab === 'usage'" [attr.aria-current]="activeTab === 'usage' ? 'page' : null" (click)="activeTab = 'usage'">Usage and costs</button>
-    <button type="button" [class.active]="activeTab === 'rotate'" [attr.aria-current]="activeTab === 'rotate' ? 'page' : null" (click)="activeTab = 'rotate'">Rotate passwords</button>
-    <button type="button" [class.active]="activeTab === 'security'" [attr.aria-current]="activeTab === 'security' ? 'page' : null" (click)="activeTab = 'security'">Security</button>
-    <button type="button" [class.active]="activeTab === 'backups'" [attr.aria-current]="activeTab === 'backups' ? 'page' : null" (click)="activeTab = 'backups'">Backups</button>
-    <button type="button" [class.active]="activeTab === 'dns'" [attr.aria-current]="activeTab === 'dns' ? 'page' : null" (click)="activeTab = 'dns'">DNS records</button>
+  @if (can.storage) {
+      <button type="button" [class.active]="activeTab === 'storage'" [attr.aria-current]="activeTab === 'storage' ? 'page' : null" (click)="activeTab = 'storage'">Storage</button>
   }
-  @if (isAdmin) {
-    <button type="button" [class.active]="activeTab === 'license'" [attr.aria-current]="activeTab === 'license' ? 'page' : null" (click)="activeTab = 'license'">License</button>
-    <button type="button" [class.active]="activeTab === 'upgrade'" [attr.aria-current]="activeTab === 'upgrade' ? 'page' : null" (click)="activeTab = 'upgrade'">Upgrade</button>
+  @if (can.usage) {
+      <button type="button" [class.active]="activeTab === 'usage'" [attr.aria-current]="activeTab === 'usage' ? 'page' : null" (click)="activeTab = 'usage'">Usage and costs</button>
+  }
+  @if (can.rotate) {
+      <button type="button" [class.active]="activeTab === 'rotate'" [attr.aria-current]="activeTab === 'rotate' ? 'page' : null" (click)="activeTab = 'rotate'">Rotate passwords</button>
+  }
+  @if (can.security) {
+      <button type="button" [class.active]="activeTab === 'security'" [attr.aria-current]="activeTab === 'security' ? 'page' : null" (click)="activeTab = 'security'">Security</button>
+  }
+  @if (can.backups) {
+      <button type="button" [class.active]="activeTab === 'backups'" [attr.aria-current]="activeTab === 'backups' ? 'page' : null" (click)="activeTab = 'backups'">Backups</button>
+  }
+  @if (can.dns) {
+      <button type="button" [class.active]="activeTab === 'dns'" [attr.aria-current]="activeTab === 'dns' ? 'page' : null" (click)="activeTab = 'dns'">DNS records</button>
+  }
+  @if (can.license) {
+      <button type="button" [class.active]="activeTab === 'license'" [attr.aria-current]="activeTab === 'license' ? 'page' : null" (click)="activeTab = 'license'">License</button>
+  }
+  @if (can.upgrade) {
+      <button type="button" [class.active]="activeTab === 'upgrade'" [attr.aria-current]="activeTab === 'upgrade' ? 'page' : null" (click)="activeTab = 'upgrade'">Upgrade</button>
   }
 </nav>
 
 <!-- Sign-in -->
-@if (activeTab === 'login' && isDevOps) {
-  <app-git-connect [isAdmin]="isAdmin"></app-git-connect>
+@if (activeTab === 'login' && can.signIn) {
+  <app-git-connect [isAdmin]="can.manageGit"></app-git-connect>
 
   <details class="card card-flush st-disclosure">
     <summary>
@@ -156,24 +169,24 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
 }
 
 <!-- Email (admin) -->
-@if (activeTab === 'smtp' && isAdmin) { <app-email-settings /> }
+@if (activeTab === 'smtp' && can.email) { <app-email-settings /> }
 
 <!-- Storage -->
-@if (activeTab === 'storage' && isDevOps) { <app-storage-settings /> }
+@if (activeTab === 'storage' && can.storage) { <app-storage-settings /> }
 
-@if (activeTab === 'usage' && isDevOps) { <app-usage-settings /> }
+@if (activeTab === 'usage' && can.usage) { <app-usage-settings /> }
 
 @if (activeTab === 'capacity') { <app-capacity-settings /> }
 
-@if (activeTab === 'license' && isAdmin) { <app-license-settings /> }
-@if (activeTab === 'upgrade' && isAdmin) { <app-upgrade-panel /> }
+@if (activeTab === 'license' && can.license) { <app-license-settings /> }
+@if (activeTab === 'upgrade' && can.upgrade) { <app-upgrade-panel /> }
 
 <!-- Git access -->
 @if (activeTab === 'integrations') {
   <section class="card card-flush st-section" aria-labelledby="st-gh-link">
     <div class="card-header"><h2 id="st-gh-link">GitHub token</h2></div>
     <div class="st-rows">
-      @if (isDevOps || isTechLeadOrDevOps) {
+      @if (can.saveIntegrations) {
         <div class="st-row">
           <div class="st-label">
             <label for="st-gh-token">Personal access token</label>
@@ -208,7 +221,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
         </div>
       </div>
     </div>
-    @if (isDevOps || isTechLeadOrDevOps) {
+    @if (can.saveIntegrations) {
       <div class="st-footer">
         <a class="st-learn" href="https://cairnpaas.dev/docs/guides/git-providers" target="_blank" rel="noopener">Learn more</a>
         <button type="button" class="btn btn-primary" (click)="saveGitHubToken()" [disabled]="savingIntegrations">Save</button>
@@ -219,7 +232,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
   <section class="card card-flush st-section" aria-labelledby="st-gl-link">
     <div class="card-header"><h2 id="st-gl-link">GitLab token</h2></div>
     <div class="st-rows">
-      @if (isDevOps || isTechLeadOrDevOps) {
+      @if (can.saveIntegrations) {
         <div class="st-row">
           <div class="st-label">
             <label for="st-gl-token">Personal access token</label>
@@ -253,7 +266,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
         </div>
       </div>
     </div>
-    @if (isDevOps || isTechLeadOrDevOps) {
+    @if (can.saveIntegrations) {
       <div class="st-footer">
         <button type="button" class="btn btn-primary" (click)="saveGitLabToken()" [disabled]="savingIntegrations">Save</button>
       </div>
@@ -263,7 +276,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
   <section class="card card-flush st-section" aria-labelledby="st-clickup">
     <div class="card-header"><h2 id="st-clickup">ClickUp</h2></div>
     <div class="st-rows">
-      @if (isDevOps || isTechLeadOrDevOps) {
+      @if (can.saveIntegrations) {
         <div class="st-row">
           <div class="st-label">
             <label for="st-cu-token">API token</label>
@@ -283,11 +296,11 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
           <p>New tasks go to this list.</p>
         </div>
         <div class="st-field">
-          <input id="st-cu-list" [(ngModel)]="integrations.clickupListId" [readonly]="!isDevOps && !isTechLeadOrDevOps" placeholder="901234567890">
+          <input id="st-cu-list" [(ngModel)]="integrations.clickupListId" [readonly]="!can.saveIntegrations" placeholder="901234567890">
         </div>
       </div>
     </div>
-    @if (isDevOps || isTechLeadOrDevOps) {
+    @if (can.saveIntegrations) {
       <div class="st-footer">
         <button type="button" class="btn btn-primary" (click)="saveClickupConfig()" [disabled]="savingIntegrations">Save</button>
       </div>
@@ -299,12 +312,12 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
 }
 
 <!-- Security -->
-@if (activeTab === 'backups' && isDevOps) {
-  <app-backup-setup [isAdmin]="isAdmin"></app-backup-setup>
+@if (activeTab === 'backups' && can.backups) {
+  <app-backup-setup [isAdmin]="can.configureBackups"></app-backup-setup>
 }
-@if (activeTab === 'dns' && isDevOps) { <app-dns-records /> }
+@if (activeTab === 'dns' && can.dns) { <app-dns-records /> }
 
-@if (activeTab === 'security' && isDevOps) {
+@if (activeTab === 'security' && can.security) {
   <section class="card card-flush st-section mfa-policy" aria-labelledby="st-mfa">
     <div class="card-header"><h2 id="st-mfa">Two-factor sign-in</h2></div>
     <div class="st-rows">
@@ -317,7 +330,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
           <fieldset class="st-roles">
             <legend class="st-sr-only">Roles that require two-factor sign-in</legend>
             @for (r of allRoles; track r) {
-              <label><input type="checkbox" [checked]="mfaRoles.includes(r)" (change)="toggleMfaRole(r)" [disabled]="!isAdmin"> {{ r }}</label>
+              <label><input type="checkbox" [checked]="mfaRoles.includes(r)" (change)="toggleMfaRole(r)" [disabled]="!can.manageMfa"> {{ r }}</label>
             }
           </fieldset>
           <span class="form-hint">Revealing secrets, rotating passwords and creating agent tokens always ask for a code.@if (mfaPolicySource) { Set by: {{ mfaPolicySource }}. }</span>
@@ -328,9 +341,9 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
       @if (mfaPolicyMessage) {
         <span class="st-msg st-footer-msg" role="status">{{ mfaPolicyMessage }}</span>
       }
-      @if (!isAdmin) { <span class="muted">Only admins can change this.</span> }
+      @if (!can.manageMfa) { <span class="muted">Only admins can change this.</span> }
       <a class="st-learn" href="https://cairnpaas.dev/docs/guides/mfa" target="_blank" rel="noopener">Learn more</a>
-      @if (isAdmin) {
+      @if (can.manageMfa) {
         <button type="button" class="btn btn-primary" (click)="saveMfaPolicy()" [disabled]="savingMfaPolicy">Save</button>
       }
     </div>
@@ -461,7 +474,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
 }
 
 <!-- Rotate passwords -->
-@if (activeTab === 'rotate' && isDevOps) {
+@if (activeTab === 'rotate' && can.rotate) {
   <section class="card card-flush st-section" aria-labelledby="st-rotate">
     <div class="card-header"><h2 id="st-rotate">Rotate passwords</h2></div>
     <div class="st-rows">
@@ -525,8 +538,16 @@ export class SettingsComponent implements OnInit {
   storageProviders: any[] = [];
   storageTestResults: Record<string, any> = {};
   apiBase = '/api';
-  isDevOps = false;
-  isTechLeadOrDevOps = false;
+  /**
+   * Tabs and actions this person may use: the permission each one's API route checks
+   * (role-gates.ts, AuthService.can). Tech leads see the Git linking tab but cannot save it,
+   * because PUT /settings/integrations needs role.settings.integrations.update.
+   */
+  can = {
+    signIn: false, manageGit: false, readIntegrations: false, saveIntegrations: false, email: false,
+    storage: false, usage: false, rotate: false, security: false, manageMfa: false, backups: false,
+    configureBackups: false, dns: false, license: false, upgrade: false,
+  };
   savingIntegrations = false;
   saveMessage = '';
   saveOk = false;
@@ -560,7 +581,6 @@ export class SettingsComponent implements OnInit {
   private route = inject(ActivatedRoute, { optional: true });
   private mfa = inject(MfaService);
   readonly allRoles = ['admin', 'devops', 'tech_lead', 'developer', 'viewer'];
-  isAdmin = false;
   mfaRoles: string[] = [];
   mfaPolicySource = '';
   mfaPolicyMessage = '';
@@ -608,24 +628,36 @@ export class SettingsComponent implements OnInit {
   }
 
   async ngOnInit() {
-    this.isDevOps = this.auth.isDevOps() || this.auth.isAdmin();
-    this.isAdmin = this.auth.isAdmin();
-    if (this.isDevOps) void this.loadLatestRotation();
-    if (this.isDevOps) void this.loadMfaPolicy();
-    this.isTechLeadOrDevOps = this.auth.isTechLeadOrDevOps();
+    const can = (gate: UiGateName) => this.auth.can(gate);
+    this.can = {
+      signIn: can('settingsSignIn'), manageGit: can('manageGitApps'), readIntegrations: can('readIntegrations'),
+      saveIntegrations: can('saveIntegrations'), email: can('settingsEmail'), storage: can('settingsStorage'),
+      usage: can('settingsUsage'), rotate: can('settingsRotate'), security: can('settingsSecurity'),
+      manageMfa: can('manageMfaPolicy'), backups: can('settingsBackups'), configureBackups: can('configureBackups'),
+      dns: can('settingsDns'), license: can('settingsLicense'), upgrade: can('settingsUpgrade'),
+    };
+    if (this.can.rotate) void this.loadLatestRotation();
+    if (this.can.security) void this.loadMfaPolicy();
 
-    this.activeTab = this.isDevOps ? 'login' : 'integrations';
+    this.activeTab = this.can.signIn ? 'login' : 'integrations';
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
-      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns'].includes(tab)) || (this.isAdmin && ['smtp', 'license', 'upgrade'].includes(tab)))) {
+      const allowed: Record<string, boolean> = {
+        integrations: true, capacity: true, login: this.can.signIn, storage: this.can.storage, usage: this.can.usage,
+        rotate: this.can.rotate, security: this.can.security, backups: this.can.backups, dns: this.can.dns,
+        smtp: this.can.email, license: this.can.license, upgrade: this.can.upgrade,
+      };
+      if (tab && allowed[tab]) {
         this.activeTab = tab;
       }
     });
 
-    if (this.isDevOps) {
-      await Promise.all([this.loadStorage(), this.loadIntegrations(), this.loadBackups()]);
-    }
+    await Promise.all([
+      this.can.storage ? this.loadStorage() : null,
+      this.can.readIntegrations ? this.loadIntegrations() : null,
+      this.can.backups ? this.loadBackups() : null,
+    ]);
 
     this.apiBase = (window.location.origin.includes('4200')
       ? window.location.origin.replace('4200', '3000')

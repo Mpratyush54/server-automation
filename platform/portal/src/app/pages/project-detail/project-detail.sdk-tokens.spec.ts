@@ -3,8 +3,12 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { fakeAuth } from '../../testing/fake-auth';
 
-/** SDK token form visibility mirrors the API: create = admin/devops/tech_lead, revoke = admin/devops. */
+/**
+ * SDK token form visibility mirrors the API: create and revoke both need role.sdk-tokens.manage
+ * (admin, devops, tech_lead) and project devops access (admins and DevOps pass every project).
+ */
 describe('Project detail SDK tokens (Settings section)', () => {
   function create(role: string) {
     TestBed.configureTestingModule({
@@ -13,7 +17,7 @@ describe('Project detail SDK tokens (Settings section)', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ tab: 'sdk-tokens' }), paramMap: convertToParamMap({ id: 'p1' }) } } },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
         { provide: ApiService, useValue: {} },
-        { provide: AuthService, useValue: { getRole: () => role, canManageUsers: () => false } },
+        { provide: AuthService, useValue: fakeAuth(role) },
       ],
     });
     const fixture = TestBed.createComponent(ProjectDetailComponent);
@@ -21,24 +25,27 @@ describe('Project detail SDK tokens (Settings section)', () => {
     return fixture;
   }
 
-  async function render(role: string) {
+  async function render(role: string, membership: string | null) {
     const fixture = create(role);
     await fixture.componentInstance.ngOnInit();
+    fixture.componentInstance.myProjectRole = membership;
+    fixture.componentInstance.refreshPermissions();
     fixture.componentInstance.section = 'settings';
     fixture.componentInstance.tokens = [];
     fixture.detectChanges();
     return fixture;
   }
 
-  const cases: [string, boolean, boolean][] = [
-    ['admin', true, true],
-    ['devops', true, true],
-    ['tech_lead', true, false],
-    ['developer', false, false],
+  const cases: [string, string | null, boolean, boolean][] = [
+    ['admin', null, true, true],
+    ['devops', null, true, true],
+    ['tech_lead', 'devops', true, true],
+    ['tech_lead', 'developer', false, false],
+    ['developer', 'owner', false, false],
   ];
-  for (const [role, canCreate, canRevoke] of cases) {
-    it(`${role}: generate form ${canCreate ? 'shown' : 'hidden'}, revoke ${canRevoke ? 'allowed' : 'hidden'}`, async () => {
-      const fixture = await render(role);
+  for (const [role, membership, canCreate, canRevoke] of cases) {
+    it(`${role} (project ${membership || 'none'}): generate form ${canCreate ? 'shown' : 'hidden'}, revoke ${canRevoke ? 'allowed' : 'hidden'}`, async () => {
+      const fixture = await render(role, membership);
       const c = fixture.componentInstance;
       expect(c.canCreateSdkTokens).toBe(canCreate);
       expect(c.canRevokeSdkTokens).toBe(canRevoke);

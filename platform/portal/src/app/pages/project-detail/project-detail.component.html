@@ -245,10 +245,10 @@
                   <td>
                     <div class="actions">
                       @if (!depNeverRan(dep)) {
-                        @if (role !== 'developer') {
+                        @if (canRollback) {
                           <button type="button" class="btn btn-sm" (click)="rollback(dep.id)">Rollback</button>
                         }
-                        @if (role === 'devops' || role === 'admin') {
+                        @if (canRestart) {
                           <button type="button" class="btn btn-sm" (click)="restartDeploy(dep.id)">Restart</button>
                         }
                       }
@@ -338,13 +338,13 @@
                 <dt title="The isolated space this environment runs in on the server">Namespace</dt>
                 <dd class="mono">{{ env.namespace }}</dd>
               </dl>
-              @if (role === 'admin' || role === 'devops' || role === 'tech_lead') {
+              @if (canRunCommand) {
                 <app-run-command [projectId]="project.id" [environmentId]="env.id" />
               }
-              <app-autoscaling [projectId]="project.id" [environmentId]="env.id" [preview]="env.name === 'preview'" [canEdit]="role === 'admin' || role === 'devops'" />
-              <app-container-resources [projectId]="project.id" [environmentId]="env.id" [canEdit]="role === 'admin' || role === 'devops'" />
+              <app-autoscaling [projectId]="project.id" [environmentId]="env.id" [preview]="env.name === 'preview'" [canEdit]="canEditAutoscaling" />
+              <app-container-resources [projectId]="project.id" [environmentId]="env.id" [canEdit]="canEditResources" />
               @if (env.name !== 'preview') {
-                <app-environment-domain [projectId]="project.id" [env]="env" [projectDomain]="project.domain" [canEdit]="role === 'admin' || role === 'devops'" />
+                <app-environment-domain [projectId]="project.id" [env]="env" [projectDomain]="project.domain" [canEdit]="canEditDomain" />
               }
               <app-environment-runtime [projectId]="project.id" [environmentId]="env.id" />
             </li>
@@ -419,8 +419,8 @@
         </div>
       }
       <div class="cfg-footer">
-        @if (role === 'developer') { <span class="muted">Only owners and DevOps can change these.</span> }
-        <button type="button" class="btn btn-primary" (click)="saveProjectSettings()" [disabled]="savingSettings || role === 'developer'">
+        @if (!canEditSettings) { <span class="muted">Only owners and DevOps can change these.</span> }
+        <button type="button" class="btn btn-primary" (click)="saveProjectSettings()" [disabled]="savingSettings || !canEditSettings">
           {{ savingSettings ? 'Saving…' : 'Save changes' }}
         </button>
       </div>
@@ -434,8 +434,8 @@
     <div id="databases" class="stack">
       <app-database-insights-panel [project]="project" />
 
-      <div class="db-grid" [class.db-grid-split]="role === 'devops'">
-        @if (role === 'devops') {
+      <div class="db-grid" [class.db-grid-split]="canProvisionDb">
+        @if (canProvisionDb) {
           <div class="stack">
             @if (provisionedCreds) {
               <section class="card card-flush creds" aria-labelledby="creds-title" role="status">
@@ -511,7 +511,7 @@
                         <button type="button" class="btn btn-sm" (click)="testDbConnection(db.id)" [disabled]="testingDbId === db.id">
                           {{ testingDbId === db.id ? 'Checking…' : 'Check' }}
                         </button>
-                        @if (role === 'devops') {
+                        @if (canRemoveDbConnection) {
                           <button type="button" class="btn btn-sm btn-danger" (click)="deleteDbConnection(db.id)">Remove</button>
                         }
                       </div>
@@ -519,7 +519,7 @@
                   </tr>
                 }
                 @if (dbConnections.length === 0) {
-                  <tr class="empty-row"><td colspan="7">No databases yet. A database keeps your app's data between deployments.@if (role === 'devops') { Create one above for an environment.} @else { Ask a DevOps member to create one.}</td></tr>
+                  <tr class="empty-row"><td colspan="7">No databases yet. A database keeps your app's data between deployments.@if (canProvisionDb) { Create one above for an environment.} @else { Ask a DevOps member to create one.}</td></tr>
                 }
               </tbody>
             </table>
@@ -576,7 +576,7 @@
             <p class="muted">{{ coverageError }}</p>
           }
         </div>
-        @if (role === 'devops') {
+        @if (canBackupDb) {
           <div class="card-header backup-manual-header">
             <h3 id="manual-backups-title">Manual backups</h3>
             <div class="actions">

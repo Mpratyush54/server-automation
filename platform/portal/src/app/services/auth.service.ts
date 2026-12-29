@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, firstValueFrom, tap } from 'rxjs';
+import { UI_GATES, UiGateName, projectRoleAllows, roleHasPermission } from '../role-gates';
 
 /** Only same-origin, app-relative return URLs are honoured after login (no open redirects). */
 export function safeReturnUrl(raw: unknown): string | null {
@@ -190,6 +191,29 @@ export class AuthService {
   canManageUsers(): boolean {
     const role = this.getRole();
     return role === 'admin' || role === 'devops';
+  }
+
+  /**
+   * Whether the signed-in person holds a permission: a role gate (`role.*`) or an RBAC permission,
+   * by the same name the API route checks. Uses the list from GET /users/me (which includes custom
+   * roles); before that has loaded, falls back to the built-in role.
+   */
+  hasPermission(name: string): boolean {
+    const user = this.getUser();
+    if (Array.isArray(user?.permissions)) return user.permissions.includes(name);
+    return roleHasPermission(user?.role, name);
+  }
+
+  /**
+   * Whether a gated action is allowed: its permission (if any) and, for project actions, the
+   * project role its API route asks for (mirrors requireProjectAccess). `membershipRole` is the
+   * person's role in the project, or null when they are not a member.
+   */
+  can(gate: UiGateName, membershipRole?: string | null): boolean {
+    const g = UI_GATES[gate];
+    if (g.permission && !this.hasPermission(g.permission)) return false;
+    if (g.projectRole && !projectRoleAllows(this.getRole(), membershipRole, g.projectRole)) return false;
+    return true;
   }
 
   isTechLead(): boolean {

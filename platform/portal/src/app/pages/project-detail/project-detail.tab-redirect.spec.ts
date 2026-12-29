@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { fakeAuth } from '../../testing/fake-auth';
 
 describe('Project detail ?tab= deep links (#29, #185)', () => {
   let router: jasmine.SpyObj<Router>;
@@ -15,7 +16,7 @@ describe('Project detail ?tab= deep links (#29, #185)', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(tab ? { tab } : {}), paramMap: convertToParamMap({ id: 'p1' }) } } },
         { provide: Router, useValue: router },
         { provide: ApiService, useValue: {} },
-        { provide: AuthService, useValue: { getRole: () => 'devops' } },
+        { provide: AuthService, useValue: fakeAuth('devops') },
       ],
     });
     const c = TestBed.createComponent(ProjectDetailComponent).componentInstance;

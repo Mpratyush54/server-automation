@@ -34,8 +34,7 @@ describe('ProjectAgentsComponent', () => {
   let toast: jasmine.SpyObj<ToastService>;
 
   function setRole(manage: boolean, viewPending = manage) {
-    auth.canManageUsers.and.returnValue(manage);
-    auth.isTechLeadOrDevOps.and.returnValue(viewPending);
+    auth.can.and.callFake((gate: string) => (gate === 'reviewAgentActions' ? viewPending : manage));
   }
 
   async function render() {
@@ -64,7 +63,7 @@ describe('ProjectAgentsComponent', () => {
     toast = jasmine.createSpyObj('ToastService', ['ok', 'warn', 'error', 'info']);
     api.getMcpConnections.and.returnValue(of({ connectorUrl: 'https://cairn.example.test/mcp', configured: true, connections: [CONNECTION] }));
     api.disconnectMcpConnection.and.returnValue(of({ ok: true }));
-    auth = jasmine.createSpyObj('AuthService', ['canManageUsers', 'isTechLeadOrDevOps']);
+    auth = jasmine.createSpyObj('AuthService', ['can']);
     stepUp = jasmine.createSpyObj('StepUpService', ['run']);
     stepUp.run.and.callFake((action: () => Promise<any>) => action());
     setRole(true);

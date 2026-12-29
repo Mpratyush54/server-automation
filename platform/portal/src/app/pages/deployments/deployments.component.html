@@ -36,6 +36,7 @@
       <app-operation-progress [operationId]="lastOperationId" title="Deploy"></app-operation-progress>
     </div>
   }
+  @if (canRollback) {
   <details class="dp-advanced">
     <summary>Roll back a deployment</summary>
     <div class="dp-cfg">
@@ -49,8 +50,9 @@
       </div>
     </div>
   </details>
+  }
   <div class="dp-footer">
-    <button type="button" class="btn btn-primary" (click)="deploy()" [disabled]="!deployDto.projectId || !deployDto.version">Deploy</button>
+    <button type="button" class="btn btn-primary" (click)="deploy()" [disabled]="!canDeploy || !deployDto.projectId || !deployDto.version">Deploy</button>
   </div>
 </section>
 
