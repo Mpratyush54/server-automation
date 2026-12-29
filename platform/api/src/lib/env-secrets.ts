@@ -63,7 +63,7 @@ export interface EnvSecretApi {
   readNamespacedSecret(p: { name: string; namespace: string }): Promise<any>;
   createNamespacedSecret(p: { namespace: string; body: any }): Promise<any>;
   replaceNamespacedSecret(p: { name: string; namespace: string; body: any }): Promise<any>;
-  deleteNamespacedSecret(p: { name: string; namespace: string }): Promise<any>;
+  deleteNamespacedSecret(p: { name: string; namespace: string; body?: any }): Promise<any>;
   readNamespacedServiceAccount(p: { name: string; namespace: string }): Promise<any>;
   replaceNamespacedServiceAccount(p: { name: string; namespace: string; body: any }): Promise<any>;
 }
@@ -334,13 +334,61 @@ export function buildEnvSecret(namespace: string, projectId: string, envName: st
 
 export interface EnvSecretResult { outcome: SecretOutcome; checksum: string; skipped: string[]; keys: number }
 
-/** Write the environment's cairn-env Secret. Throws on Kubernetes errors; never logs values. */
+/** Attempts at writing cairn-env when another writer changed it in between (HTTP 409). */
+export const ENV_WRITE_ATTEMPTS = 5;
+
+/**
+ * Write the environment's cairn-env Secret. Throws on Kubernetes errors; never logs values.
+ *
+ * Several writers can run at once: deploys, the debounced sync after a variable change, other API
+ * replicas. A writer that read the variables earlier must never replace a Secret written from a
+ * newer read, so each attempt
+ *   1. reads the Secret (and its resourceVersion),
+ *   2. then reads the variables from the database,
+ *   3. then creates the Secret, or replaces it with that resourceVersion as a precondition.
+ * Kubernetes refuses a create or replace with 409 when another writer got there first; the attempt
+ * then starts again from step 1. A successful write therefore always carries variables read after
+ * the version it replaced, so the newest content wins whatever order the writers run in.
+ */
 export async function ensureEnvironmentEnvSecret(projectId: string, env: { id: string; name: string }, namespace: string, client?: EnvSecretApi): Promise<EnvSecretResult> {
   const api = client ?? (await coreApi());
-  const { values, skipped } = await environmentEnvValues(projectId, env);
-  const body = buildEnvSecret(namespace, projectId, env.name, values);
-  const outcome = await upsertSecret(api, body);
-  return { outcome, checksum: body.metadata.annotations[ENV_CHECKSUM_ANNOTATION], skipped, keys: Object.keys(values).length };
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < ENV_WRITE_ATTEMPTS; attempt++) {
+    let current: any = null;
+    try {
+      current = unwrap(await api.readNamespacedSecret({ name: ENV_SECRET_NAME, namespace }));
+    } catch (err) {
+      if (statusCode(err) !== 404) throw err;
+    }
+    const { values, skipped } = await environmentEnvValues(projectId, env);
+    const body = buildEnvSecret(namespace, projectId, env.name, values);
+    const result = (outcome: SecretOutcome): EnvSecretResult =>
+      ({ outcome, checksum: body.metadata.annotations[ENV_CHECKSUM_ANNOTATION], skipped, keys: Object.keys(values).length });
+    try {
+      if (!current) {
+        await api.createNamespacedSecret({ namespace, body });
+        return result('created');
+      }
+      const sameLabels = Object.entries(body.metadata.labels as Record<string, string>)
+        .every(([k, v]) => current?.metadata?.labels?.[k] === v);
+      if (current.type === body.type && sameData(current.data, body.data) && sameLabels) return result('unchanged');
+      if (current.type && current.type !== body.type) {
+        // The type of a Secret is immutable: delete this version (precondition) and create.
+        await api.deleteNamespacedSecret({ name: ENV_SECRET_NAME, namespace, body: { preconditions: { resourceVersion: current.metadata?.resourceVersion } } });
+        await api.createNamespacedSecret({ namespace, body });
+        return result('updated');
+      }
+      await api.replaceNamespacedSecret({
+        name: ENV_SECRET_NAME, namespace,
+        body: { ...body, metadata: { ...body.metadata, resourceVersion: current.metadata?.resourceVersion } },
+      });
+      return result('updated');
+    } catch (err) {
+      if (statusCode(err) !== 409) throw err;
+      lastErr = err; // another writer changed cairn-env since step 1: read both again
+    }
+  }
+  throw lastErr;
 }
 
 /** The checksum of the namespace's cairn-env Secret, or '' when there is none (yet). */
@@ -421,7 +469,13 @@ export async function syncProjectEnvSecrets(projectId: string, client?: EnvSecre
   return out;
 }
 
-/** Process-local debounce timers, one per project; the sync itself is idempotent. */
+/**
+ * Process-local debounce timers, one per project. This is a latency optimisation only: it folds
+ * several variable writes on this replica into one sync. Correctness does not depend on it. Other
+ * replicas, deploys and overlapping syncs can write cairn-env at the same time, and
+ * ensureEnvironmentEnvSecret orders them with the Secret's resourceVersion and a fresh read of the
+ * variables, so an older read never replaces newer content.
+ */
 const pendingEnvSync = new Map<string, ReturnType<typeof setTimeout>>();
 export const ENV_SYNC_DEBOUNCE_MS = 2000;
 

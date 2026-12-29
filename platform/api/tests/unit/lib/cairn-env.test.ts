@@ -196,6 +196,108 @@ describe('rolling Cairn-generated workloads', () => {
   });
 });
 
+describe('concurrent writers (several API replicas, deploys, overlapping syncs)', () => {
+  /** A Secret store that enforces resourceVersion like the API server: stale replace -> 409. */
+  function versionedCore() {
+    const base = fakeCore();
+    let rv = 0;
+    const conflict = () => Object.assign(new Error('the object has been modified'), { code: 409 });
+    base.createNamespacedSecret.mockImplementation(async ({ namespace, body }: any) => {
+      const key = `${namespace}/${body.metadata.name}`;
+      if (base.secrets.has(key)) throw conflict();
+      const stored = { ...body, metadata: { ...body.metadata, resourceVersion: String(++rv) } };
+      base.secrets.set(key, stored);
+      return stored;
+    });
+    base.replaceNamespacedSecret.mockImplementation(async ({ name, namespace, body }: any) => {
+      const key = `${namespace}/${name}`;
+      const cur = base.secrets.get(key);
+      if (!cur) throw notFound();
+      if (body.metadata.resourceVersion !== cur.metadata.resourceVersion) throw conflict();
+      const stored = { ...body, metadata: { ...body.metadata, resourceVersion: String(++rv) } };
+      base.secrets.set(key, stored);
+      return stored;
+    });
+    return base;
+  }
+
+  it('an older read never overwrites cairn-env written from a newer one', async () => {
+    const vcore = versionedCore();
+    const api = vcore as unknown as EnvSecretApi;
+    await config('EMAIL_PROVIDER', 'ses', ENV.id);
+    await ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api);
+
+    // Writer A reads the Secret, then stalls; meanwhile the variable changes and writer B (another
+    // replica) writes the new value. A then resumes with the version it read and must not win.
+    const realRead = vcore.readNamespacedSecret.getMockImplementation()!;
+    let releaseA!: () => void;
+    const aPaused = new Promise<void>((r) => { releaseA = r; });
+    let first = true;
+    vcore.readNamespacedSecret.mockImplementation(async (p: any) => {
+      const out = await realRead(p);
+      if (first) { first = false; await aPaused; }
+      return out;
+    });
+    const a = ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api);
+    await new Promise((r) => setImmediate(r));
+    const row = repo('ProjectConfig').rows.find((c: any) => c.key === 'EMAIL_PROVIDER');
+    row.value = 'brevo';
+    const b = await ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api);
+    expect(b.outcome).toBe('updated');
+    releaseA();
+    const ra = await a;
+    // A read the variables only after the Secret, so it saw 'brevo' too: nothing older is written.
+    expect(['unchanged', 'updated']).toContain(ra.outcome);
+    expect(decode(vcore.secrets.get(`${NS}/${ENV_SECRET_NAME}`).data.EMAIL_PROVIDER)).toBe('brevo');
+  });
+
+  it('retries on 409 with a fresh read of the Secret and the variables', async () => {
+    const vcore = versionedCore();
+    const api = vcore as unknown as EnvSecretApi;
+    await config('EMAIL_PROVIDER', 'ses', ENV.id);
+    await ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api);
+    const row = repo('ProjectConfig').rows.find((c: any) => c.key === 'EMAIL_PROVIDER');
+    row.value = 'brevo';
+    // Another writer bumps the Secret between our read and our replace, once.
+    const realReplace = vcore.replaceNamespacedSecret.getMockImplementation()!;
+    let raced = false;
+    vcore.replaceNamespacedSecret.mockImplementation(async (p: any) => {
+      if (!raced) {
+        raced = true;
+        const cur = vcore.secrets.get(`${NS}/${ENV_SECRET_NAME}`);
+        await realReplace({ name: ENV_SECRET_NAME, namespace: NS, body: { ...cur, metadata: { ...cur.metadata } } });
+      }
+      return realReplace(p);
+    });
+    const r = await ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api);
+    expect(r.outcome).toBe('updated');
+    expect(vcore.readNamespacedSecret.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(decode(vcore.secrets.get(`${NS}/${ENV_SECRET_NAME}`).data.EMAIL_PROVIDER)).toBe('brevo');
+  });
+
+  it('two first writes racing on create: the loser re-reads and does not fail', async () => {
+    const vcore = versionedCore();
+    const api = vcore as unknown as EnvSecretApi;
+    await config('EMAIL_PROVIDER', 'ses', ENV.id);
+    const [x, y] = await Promise.all([
+      ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api),
+      ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api),
+    ]);
+    expect([x.outcome, y.outcome].sort()).toEqual(['created', 'unchanged']);
+  });
+
+  it('gives up with the 409 after the attempt limit', async () => {
+    const vcore = versionedCore();
+    const api = vcore as unknown as EnvSecretApi;
+    await config('EMAIL_PROVIDER', 'ses', ENV.id);
+    await ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api);
+    repo('ProjectConfig').rows[0].value = 'brevo';
+    vcore.replaceNamespacedSecret.mockImplementation(async () => { throw Object.assign(new Error('conflict'), { code: 409 }); });
+    await expect(ensureEnvironmentEnvSecret(PROJECT, ENV, NS, api)).rejects.toMatchObject({ code: 409 });
+    expect(vcore.replaceNamespacedSecret).toHaveBeenCalledTimes(5);
+  });
+});
+
 describe('delete', () => {
   it('removes cairn-env with the environment', async () => {
     core.secrets.set(`${NS}/${ENV_SECRET_NAME}`, { metadata: { name: ENV_SECRET_NAME } });
