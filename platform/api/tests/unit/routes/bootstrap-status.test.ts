@@ -102,6 +102,19 @@ describe('GET /bootstrap/status', () => {
     expect(r.body.podCounts.monitoring).toBe(3);
   });
 
+  it('reports Argo CD configured only when its pods run', async () => {
+    let r = await request(app()).get('/bootstrap/status');
+    // The cluster is reachable, but this install has no Argo CD.
+    expect(r.body.integrations.argocd).toBe(false);
+
+    mockPods.mockImplementation(async (ns: string) => (ns === 'argocd'
+      ? [pod({ 'app.kubernetes.io/part-of': 'argocd', 'app.kubernetes.io/name': 'argocd-server' })]
+      : cluster[ns] || []));
+    r = await request(app()).get('/bootstrap/status');
+    expect(r.body.services.argocd).toBe('running');
+    expect(r.body.integrations.argocd).toBe(true);
+  });
+
   it('reports unknown when the cluster cannot be read', async () => {
     mockPods.mockRejectedValue(new Error('forbidden'));
     const r = await request(app()).get('/bootstrap/status');

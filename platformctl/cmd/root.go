@@ -16,8 +16,10 @@ import (
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/versions"
 )
 
+// cfg is loaded once from the environment and /etc/platform/.env. There is
+// no --config flag: that file is the install's single saved state, also read
+// by backups, restores, the host-operations agent and the auto-update jobs.
 var (
-	cfgFile string
 	cfg     = config.Load()
 	Version = "dev"
 )
@@ -93,7 +95,7 @@ var statusCmd = &cobra.Command{
 		if meta, err := state.LockInfo(); err == nil && meta != "" {
 			color.Yellow("  · provision lock present (%s) — status does not wait on it", meta)
 		}
-		if err := components.CheckHealth(); err != nil {
+		if err := components.CheckHealth(cfg); err != nil {
 			return fmt.Errorf("health check failed: %w", err)
 		}
 		return nil
@@ -262,7 +264,6 @@ func init() {
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(mfaCmd) // break-glass MFA disable (#24)
 
-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default /etc/platform/.env)")
 	rootCmd.PersistentFlags().BoolVar(&cfg.NonInteractive, "auto", false, "non-interactive mode")
 	provisionCmd.Flags().IntVar(&parallelFlag, "parallel", 0,
 		"cluster steps to run at once (default 4, env PLATFORMCTL_PARALLEL; 1 = serial with live output)")

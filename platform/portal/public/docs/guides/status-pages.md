@@ -51,7 +51,7 @@ The open page refreshes every 20 seconds. A failing check appears after its next
 
 | Setting | Rules |
 |---|---|
-| Published | Off by default. While off, the page and feeds return "This status page is not published." |
+| Published | Off by default. While off, the page says "This status page is not published." and the JSON, Atom and RSS feeds answer `404` with `{"error":"Status page not found"}`, the same as for a slug that does not exist. |
 | Slug | 3–63 characters: lowercase letters, digits and hyphens. Must start and end with a letter or digit. Must be unique on the platform. Changing it moves the page. |
 | Title | 1–120 characters |
 | Custom domain | Optional hostname such as `status.example.com`. Must be unique. Saved for later only: it is not served today. The page is always at `/status/<slug>` on the portal host. |

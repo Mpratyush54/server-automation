@@ -104,7 +104,8 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
     gitlab:    gitlabOk,
     clickup:   clickupOk,
     smtp:      emailOk,
-    argocd:    !!(process.env.ARGOCD_URL || process.env.ARGOCD_TOKEN || k8sOk),
+    // Argo CD counts only when its pods run (it is optional; a reachable cluster is not enough).
+    argocd:    svc('argocd') === 'running',
     minio:     externalObjectStorage || !!(process.env.MINIO_ENDPOINT || process.env.MINIO_ACCESS_KEY),
     grafana:   !!(process.env.GRAFANA_URL || svc('grafana') === 'running'),
   };

@@ -211,21 +211,6 @@ UI-level "can I do X" checks.
 
 ---
 
-### `GET` /api/users/init-demo
-
-Bootstrap the demo users (`admin@example.com`, `devops@pratyushes.dev`, `sarah@pratyushes.dev`,
-`john@pratyushes.dev`). Runs automatically on first API boot; call it manually if the
-`users` table is empty for any reason.
-
-**Auth:** None
-
-**Response `200`:**
-```json
-{ "created": 4, "users": [ … ] }
-```
-
----
-
 ## Role endpoints
 
 ### `GET` /api/roles

@@ -28,6 +28,12 @@
               <span class="uptime">{{ c.uptime['30d'] }}% (30d)</span>
             }
           </div>
+          <dl class="comp-stats">
+            <div><dt>Last check</dt><dd>{{ c.lastCheckedAt ? (c.lastCheckedAt | date:'medium') : 'Not checked yet' }}</dd></div>
+            <div><dt>Uptime 24h</dt><dd>{{ uptimeText(c.uptime['24h']) }}</dd></div>
+            <div><dt>Uptime 7d</dt><dd>{{ uptimeText(c.uptime['7d']) }}</dd></div>
+            <div><dt>Avg response 24h</dt><dd>{{ latencyText(c.avgLatencyMs24h) }}</dd></div>
+          </dl>
           <div class="bars" role="img" [attr.aria-label]="'Uptime history for ' + c.name">
             @for (d of c.days; track d.date) {
               <span class="bar" [attr.data-status]="d.status" [title]="dayTitle(d)"></span>

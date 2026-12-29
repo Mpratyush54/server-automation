@@ -138,31 +138,6 @@ GitLab OAuth callback. Creates or updates a user from the GitLab profile, genera
 
 ---
 
-## `GET` /api/users/init-demo
-
-Seeds the database with four demo users if they do not already exist:
-
-| Name         | Email             | Role       |
-|--------------|-------------------|------------|
-| Admin        | admin@example.com      | admin      |
-| John Dev     | john@pratyushes.dev       | developer  |
-| Sarah Lead   | sarah@pratyushes.dev      | tech_lead  |
-| DevOps Boss  | devops@pratyushes.dev     | devops     |
-
-**Auth:** None
-
-**Response `200`:**
-```json
-{
-  "message": "Created 4 new demo users",
-  "users": [
-    { "id": "00000000-0000-0000-0000-000000000001", "name": "Admin", "email": "admin@example.com", "role": "admin" }
-  ]
-}
-```
-
----
-
 ## `GET` /api/users/me
 
 Returns the currently authenticated user's profile, including the linked custom role (`roleRef`) if assigned.

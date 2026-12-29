@@ -21,7 +21,7 @@ sudo DOMAIN=platform.example.com ADMIN_EMAIL=you@example.com platformctl provisi
 
 To use a bucket instead, see [Install without questions](installation.md#install-without-questions).
 
-`install.sh` puts the `platformctl` binary on `PATH`. Config lives in `/etc/platform/.env` (override with `--config`).
+`install.sh` puts the `platformctl` binary on `PATH`. Config lives in `/etc/platform/.env`. Backups, restores, portal host operations and the auto-update jobs read the same file, so there is no option to use another one.
 
 Requirements: Ubuntu 22.04+, sudo, at least 4 GB RAM and 40 GB free disk (8 GB and 80 GB recommended), ports 80 and 443 open. See [Install](installation.md).
 
@@ -31,8 +31,8 @@ Requirements: Ubuntu 22.04+, sudo, at least 4 GB RAM and 40 GB free disk (8 GB a
 |---|---|
 | `platformctl provision` | Full bootstrap: k3s, databases, ArgoCD, monitoring, Cairn API + portal |
 | `platformctl install <component>` | Install or re-run one component (see list below) |
-| `platformctl status` | Health check of cluster components (HA: nodes, roles, etcd health and quorum) |
-| `platformctl seed` | Seed the admin user from `/etc/platform/.env` |
+| `platformctl status` | Health check of cluster components (HA: nodes, roles, etcd health and quorum); optional components this install does not include show as not installed |
+| `platformctl seed` | Check that the admin login in `/etc/platform/.env` works (the API creates the admin when it starts); exits non-zero when the login fails. If the password is rejected, `platformctl recover` resets it to `ADMIN_PASSWORD` |
 | `platformctl update` | Pull newest GHCR images and roll Cairn deployments; on `ha` servers also refresh the local kube-vip manifest (joined servers: only that) |
 | `platformctl recover` | Backup host files, persist passwords to disk, then restore API/Postgres login after a broken rotate |
 | `platformctl repair` | Fix HTTPS certificates and single sign-on for the bundled tools; safe to run any time |
@@ -45,7 +45,12 @@ Requirements: Ubuntu 22.04+, sudo, at least 4 GB RAM and 40 GB free disk (8 GB a
 | `platformctl mfa disable --user <email>` | Remove a user's two-factor sign-in when no admin can ([Recover](../operations/recover.md)) |
 | `platformctl join` | Join this node to an HA cluster as a server or agent ([High availability](../operations/ha.md)) |
 | `platformctl token create\|rotate\|install` | Create, rotate and install cluster join tokens (HA) |
+| `platformctl postgres migrate [--dry-run\|--confirm\|--rollback]` | Move the Bitnami PostgreSQL release to CloudNativePG (point-in-time recovery); resumable. `--dry-run` prints the plan and changes nothing, `--confirm` accepts the downtime, `--rollback` returns to the Bitnami release on the kept volume ([Backups and restore](../operations/backups.md#moving-postgresql-to-cloudnativepg)) |
 | `platformctl postgres replication [set sync\|async]` | Show or switch synchronous/asynchronous database replication on `ha` ([Database replication](../operations/postgres-replication.md)) |
+| `platformctl secrets migrate [--apply] [--namespace <ns>]` | Move environments from hand-made Secrets to the ones Cairn manages (`cairn-registry`, `cairn-sdk`). A dry run unless `--apply`; `--yes` skips the prompt, `--json` prints JSON only (with `--apply` it needs `--yes`), `--keep-tokens` keeps the SDK token of a deleted SDK secret ([Move to Cairn-managed secrets](../guides/migrate-to-managed-secrets.md)) |
+| `platformctl host-operations enable\|disable\|status` | Turn portal backups and upgrades on or off; they run `platformctl` on this server and are off by default ([Turn on portal actions](../operations/backups.md#turn-on-portal-actions)) |
+| `platformctl license status [--json]\|activate\|refresh` | Show the license status, activate a key on this server (`--license-key-file <path>` or `CAIRN_LICENSE_KEY`) or refresh the status |
+| `platformctl license request-offline\|install-offline --file <path>` | For an air-gapped server: print a request, then install the license file downloaded from your account |
 | `platformctl version` | Print CLI version and default image tag |
 | `platformctl --help` | List commands |
 
@@ -53,8 +58,9 @@ Global flags:
 
 | Flag | Meaning |
 |---|---|
-| `--config <path>` | Env file (default `/etc/platform/.env`) |
 | `--auto` | Non-interactive; skip prompts |
+| `--waf` | Turn on the ingress ModSecurity + OWASP CRS rules in detection mode (`PLATFORM_WAF`) |
+| `--nginx-auth-jail` | Ban clients that fail ingress basic auth, from `/var/log/platform/ingress-error.log` (needs log export) |
 
 Run as root (or with `sudo`) so the CLI can talk to k3s (`KUBECONFIG=/etc/rancher/k3s/k3s.yaml`).
 
@@ -78,7 +84,7 @@ sudo platformctl install platform
 | `portainer` | Portainer UI with Platform SSO |
 | `platform` | Cairn API + portal |
 | `routing` | Ingress routes |
-| `auto-update` | GHCR image updater + CronJob |
+| `auto-update` | Image auto-update CronJob (`AUTO_UPDATE`) and the daily patch upgrade CronJob (`AUTO_UPGRADE`); to turn it on later: `sudo AUTO_UPDATE=true platformctl install auto-update` |
 
 Provision is idempotent via `/etc/platform/.bootstrap_state`. To retry one step:
 
