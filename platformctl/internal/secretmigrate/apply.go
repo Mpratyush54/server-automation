@@ -104,6 +104,40 @@ func forCreate(obj map[string]any) map[string]any {
 	return c
 }
 
+const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
+
+// adoptedBody is Cairn's alias in place of the user's Secret: the user's own labels and
+// annotations are kept (only Cairn's labels are added or set; kubectl apply's last-applied copy,
+// which holds the old data, is dropped), the data and type are Cairn's.
+func adoptedBody(f Finding, configB64, resourceVersion string, orig map[string]any) map[string]any {
+	body := AliasBody(f, configB64, resourceVersion)
+	md := body["metadata"].(map[string]any)
+	om, _ := orig["metadata"].(map[string]any)
+	if ol, ok := om["labels"].(map[string]any); ok && len(ol) > 0 {
+		labels := map[string]any{}
+		for k, v := range ol {
+			labels[k] = v
+		}
+		for k, v := range md["labels"].(map[string]any) {
+			labels[k] = v
+		}
+		md["labels"] = labels
+	}
+	if oa, ok := om["annotations"].(map[string]any); ok && len(oa) > 0 {
+		ann := map[string]any{}
+		for k, v := range oa {
+			// kubectl apply's copy of the old object embeds the old credential: not carried over.
+			if k != lastApplied {
+				ann[k] = v
+			}
+		}
+		if len(ann) > 0 {
+			md["annotations"] = ann
+		}
+	}
+	return body
+}
+
 // AliasBody is the Secret Cairn's API writes for an alias (lib/env-secrets.ts buildRegistrySecret).
 func AliasBody(f Finding, configB64, resourceVersion string) map[string]any {
 	md := map[string]any{
@@ -171,7 +205,7 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 		if md, ok := orig["metadata"].(map[string]any); ok {
 			rv, _ = md["resourceVersion"].(string)
 		}
-		if _, err := run(toJSON(AliasBody(f, cfg, rv)), "kubectl", "replace", "-f", "-"); err != nil {
+		if _, err := run(toJSON(adoptedBody(f, cfg, rv, orig)), "kubectl", "replace", "-f", "-"); err != nil {
 			return outcome(f, "failed", "replace refused; the Secret is unchanged")
 		}
 		meta["mode"] = "replace"
@@ -180,7 +214,7 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 		if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
 			return outcome(f, "failed", "delete refused; the Secret is unchanged")
 		}
-		if _, err := run(toJSON(AliasBody(f, cfg, "")), "kubectl", "create", "-f", "-"); err != nil {
+		if _, err := run(toJSON(adoptedBody(f, cfg, "", orig)), "kubectl", "create", "-f", "-"); err != nil {
 			if _, rerr := run(toJSON(forCreate(orig)), "kubectl", "create", "-f", "-"); rerr != nil {
 				meta["rollback"] = "failed"
 				opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)

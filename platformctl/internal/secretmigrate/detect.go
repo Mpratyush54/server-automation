@@ -79,6 +79,10 @@ type SecretMeta struct {
 	Name, Type     string
 	Managed, Alias bool
 	Keys           []string
+	// Tool is the deploy tool that owns the Secret ("Helm", "Argo CD", "Flux", or another
+	// app.kubernetes.io/managed-by value), "" for a hand-made one. Cairn never adopts or deletes
+	// such a Secret: the tool would put its own copy back, or fight Cairn's on every sync.
+	Tool string
 }
 
 // Use is one reference to a Secret from a workload.
@@ -129,8 +133,28 @@ func (r Report) Actionable() int {
 // NamespaceTemplate prints name, project and environment of each labelled namespace.
 const NamespaceTemplate = `{{range .items}}{{.metadata.name}}{{"\t"}}{{index .metadata.labels "platform.io/project"}}{{"\t"}}{{index .metadata.labels "platform.io/env"}}{{"\n"}}{{end}}`
 
-// SecretTemplate prints name, type, managed-by label, alias label and key names: no values.
-const SecretTemplate = `{{range .items}}{{.metadata.name}}{{"\t"}}{{.type}}{{"\t"}}{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}{{"\t"}}{{with .metadata.labels}}{{index . "platform.io/registry-alias"}}{{end}}{{"\t"}}{{range $k, $v := .data}}{{$k}},{{end}}{{"\n"}}{{end}}`
+// SecretTemplate prints name, type, managed-by label, alias label, key names and which deploy
+// tool's markers the Secret carries (helm, argocd, flux): no values.
+const SecretTemplate = `{{range .items}}{{.metadata.name}}{{"\t"}}{{.type}}{{"\t"}}{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}{{"\t"}}{{with .metadata.labels}}{{index . "platform.io/registry-alias"}}{{end}}{{"\t"}}{{range $k, $v := .data}}{{$k}},{{end}}{{"\t"}}` +
+	`{{with .metadata.annotations}}{{if index . "meta.helm.sh/release-name"}}helm,{{end}}{{if index . "argocd.argoproj.io/tracking-id"}}argocd,{{end}}{{end}}` +
+	`{{with .metadata.labels}}{{if index . "argocd.argoproj.io/instance"}}argocd,{{end}}{{if index . "kustomize.toolkit.fluxcd.io/name"}}flux,{{end}}{{if index . "helm.toolkit.fluxcd.io/name"}}flux,{{end}}{{end}}{{"\n"}}{{end}}`
+
+// toolOf names the deploy tool that owns a Secret from its managed-by label and the markers
+// SecretTemplate printed; "" when none does (or Cairn itself does).
+func toolOf(managedBy, markers string) string {
+	has := func(m string) bool { return strings.Contains(","+markers, ","+m+",") }
+	switch {
+	case has("argocd"):
+		return "Argo CD"
+	case has("flux"):
+		return "Flux"
+	case strings.EqualFold(managedBy, "helm") || has("helm"):
+		return "Helm"
+	case managedBy != "" && managedBy != "platform":
+		return managedBy
+	}
+	return ""
+}
 
 // WorkloadKinds are listed to learn which Secret names are referenced.
 const WorkloadKinds = "deployments,statefulsets,daemonsets,cronjobs,jobs,pods"
@@ -174,9 +198,14 @@ func ParseSecrets(out string) []SecretMeta {
 			}
 		}
 		sort.Strings(keys)
+		markers := ""
+		if len(parts) > 5 {
+			markers = clean(parts[5])
+		}
 		list = append(list, SecretMeta{
 			Name: clean(parts[0]), Type: clean(parts[1]),
 			Managed: clean(parts[2]) == "platform", Alias: clean(parts[3]) == "true", Keys: keys,
+			Tool: toolOf(clean(parts[2]), markers),
 		})
 	}
 	return list
@@ -465,7 +494,25 @@ func DetectNamespace(run Runner, ns Namespace) ([]Finding, error) {
 			}
 		}
 	}
+	if len(findings) > 0 {
+		tools := map[string]string{}
+		for _, s := range secrets {
+			tools[s.Name] = s.Tool
+		}
+		for i := range findings {
+			leaveToTool(&findings[i], tools[findings[i].Secret])
+		}
+	}
 	return findings, nil
+}
+
+// leaveToTool turns an adopt or delete into "keep" when a deploy tool owns the Secret.
+func leaveToTool(f *Finding, tool string) {
+	if tool == "" || (f.Action != ActionAdopt && f.Action != ActionDelete) {
+		return
+	}
+	f.Action = ActionKeep
+	f.Reason = "managed by " + tool + ", left alone; change it where " + tool + " gets it from"
 }
 
 func overlap(a, b []string) bool {

@@ -140,7 +140,11 @@ func scenario() *fakeKube {
 			secretLine("job-sdk", typeOpaque, "", "", "PLATFORM_SDK_TOKEN,") +
 			secretLine("old-sdk", typeOpaque, "", "", "PLATFORM_SDK_TOKEN,PLATFORM_URL,") +
 			secretLine("mixed-sdk", typeOpaque, "", "", "PLATFORM_URL,SMTP_PASSWORD,") +
-			secretLine("db", typeOpaque, "", "", "url,"),
+			secretLine("db", typeOpaque, "", "", "url,") +
+			strings.TrimSuffix(secretLine("helm-pull", typeDockerConfigJSON, "Helm", "", ".dockerconfigjson,"), "\n") + "\thelm,\n" +
+			strings.TrimSuffix(secretLine("argo-pull", typeDockerConfigJSON, "", "", ".dockerconfigjson,"), "\n") + "\targocd,\n" +
+			strings.TrimSuffix(secretLine("argo-sdk", typeOpaque, "", "", "PLATFORM_SDK_TOKEN,PLATFORM_URL,"), "\n") + "\targocd,\n" +
+			secretLine("tf-pull", typeDockerConfigJSON, "terraform", "", ".dockerconfigjson,"),
 		workloads: workloadsJSON,
 		values: map[string]string{
 			`cairn-registry/{.data.\.dockerconfigjson}`: dockerConfig("ghcr.io"),
@@ -149,9 +153,12 @@ func scenario() *fakeKube {
 			`multi-pull/{.data.\.dockerconfigjson}`:     dockerConfig("ghcr.io", "quay.io"),
 			`legacy-pull/{.data.\.dockercfg}`:           b64(`{"ghcr.io":{"auth":"eDp5"}}`),
 			`old-sdk/{.data.PLATFORM_SDK_TOKEN}`:        b64(userToken),
+			`helm-pull/{.data.\.dockerconfigjson}`:      dockerConfig("ghcr.io"),
+			`argo-pull/{.data.\.dockerconfigjson}`:      dockerConfig("ghcr.io"),
+			`tf-pull/{.data.\.dockerconfigjson}`:        dockerConfig("ghcr.io"),
 		},
 		objects: map[string]string{
-			"ghcr-pull":   `{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockerconfigjson","metadata":{"name":"ghcr-pull","namespace":"` + ns + `","resourceVersion":"42","uid":"u-1"},"data":{".dockerconfigjson":"b2xk"}}`,
+			"ghcr-pull":   `{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockerconfigjson","metadata":{"name":"ghcr-pull","namespace":"` + ns + `","resourceVersion":"42","uid":"u-1","labels":{"team":"payments","platform.io/env":"wrong"},"annotations":{"owner":"ops@acme.test","kubectl.kubernetes.io/last-applied-configuration":"{\"data\":\"b2xk\"}"}},"data":{".dockerconfigjson":"b2xk"}}`,
 			"legacy-pull": `{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockercfg","metadata":{"name":"legacy-pull","namespace":"` + ns + `","resourceVersion":"7","uid":"u-2","creationTimestamp":"2026-01-01T00:00:00Z","labels":{"team":"a"}},"data":{".dockercfg":"b2xk"}}`,
 		},
 		fail:  map[string]bool{},
@@ -175,6 +182,11 @@ func TestTemplatesPrintNoValues(t *testing.T) {
 			"data": map[string]any{".dockerconfigjson": fixtureValue}},
 		map[string]any{"metadata": map[string]any{"name": "cairn-sdk", "labels": map[string]any{ManagedByLabel: "platform"}}, "type": typeOpaque,
 			"data": map[string]any{"PLATFORM_SDK_TOKEN": fixtureValue, "PLATFORM_URL": "aHR0cA=="}},
+		map[string]any{"metadata": map[string]any{"name": "chart-pull", "labels": map[string]any{ManagedByLabel: "Helm"},
+			"annotations": map[string]any{"meta.helm.sh/release-name": "web", "argocd.argoproj.io/tracking-id": "shop:/Secret:ns/chart-pull"}},
+			"type": typeDockerConfigJSON, "data": map[string]any{".dockerconfigjson": fixtureValue}},
+		map[string]any{"metadata": map[string]any{"name": "flux-pull", "labels": map[string]any{"kustomize.toolkit.fluxcd.io/name": "apps"}},
+			"type": typeDockerConfigJSON, "data": map[string]any{".dockerconfigjson": fixtureValue}},
 	}}
 	var buf bytes.Buffer
 	if err := template.Must(template.New("s").Parse(SecretTemplate)).Execute(&buf, list); err != nil {
@@ -185,8 +197,8 @@ func TestTemplatesPrintNoValues(t *testing.T) {
 		t.Fatalf("template printed a value: %q", out)
 	}
 	got := ParseSecrets(out)
-	if len(got) != 2 || got[0].Name != "ghcr-pull" || got[0].Managed || got[1].Name != "cairn-sdk" || !got[1].Managed ||
-		strings.Join(got[1].Keys, ",") != "PLATFORM_SDK_TOKEN,PLATFORM_URL" {
+	if len(got) != 4 || got[0].Name != "ghcr-pull" || got[0].Managed || got[0].Tool != "" || got[1].Name != "cairn-sdk" || !got[1].Managed || got[1].Tool != "" ||
+		strings.Join(got[1].Keys, ",") != "PLATFORM_SDK_TOKEN,PLATFORM_URL" || got[2].Tool != "Argo CD" || got[3].Tool != "Flux" {
 		t.Fatalf("parsed %+v from %q", got, out)
 	}
 	nsList := map[string]any{"items": []any{map[string]any{"metadata": map[string]any{"name": ns, "labels": map[string]any{ProjectLabel: projectID, EnvLabel: "production"}}}}}
@@ -209,6 +221,7 @@ func TestDetectClassifiesHandMadeSecrets(t *testing.T) {
 	want := map[string]Action{
 		"ghcr-pull": ActionAdopt, "legacy-pull": ActionAdopt, "multi-pull": ActionKeep,
 		"app-sdk": ActionChangeManifests, "job-sdk": ActionChangeManifests, "old-sdk": ActionDelete, "mixed-sdk": ActionKeep,
+		"helm-pull": ActionKeep, "argo-pull": ActionKeep, "argo-sdk": ActionKeep, "tf-pull": ActionKeep,
 	}
 	if len(m) != len(want) {
 		t.Fatalf("findings %v", m)
@@ -221,6 +234,11 @@ func TestDetectClassifiesHandMadeSecrets(t *testing.T) {
 	for _, skip := range []string{"hub-pull", "already-alias", "cairn-sdk", "cairn-registry", "db"} {
 		if _, ok := m[skip]; ok {
 			t.Errorf("%s must not be a finding", skip)
+		}
+	}
+	for name, tool := range map[string]string{"helm-pull": "Helm", "argo-pull": "Argo CD", "argo-sdk": "Argo CD", "tf-pull": "terraform"} {
+		if !strings.HasPrefix(m[name].Reason, "managed by "+tool+", left alone") {
+			t.Errorf("%s: reason %q", name, m[name].Reason)
 		}
 	}
 	if got := m["ghcr-pull"].Hosts; len(got) != 1 || got[0] != "ghcr.io" {
@@ -314,6 +332,11 @@ func TestAdoptReplacesInPlaceWithResourceVersion(t *testing.T) {
 	labels := md["labels"].(map[string]any)
 	if md["resourceVersion"] != "42" || labels[AliasLabel] != "true" || labels[ManagedByLabel] != "platform" || labels[ProjectLabel] != projectID || labels[EnvLabel] != "production" {
 		t.Fatalf("alias body %v", body)
+	}
+	// The user's own labels and annotations stay; kubectl apply's copy of the old data does not.
+	ann, _ := md["annotations"].(map[string]any)
+	if labels["team"] != "payments" || ann["owner"] != "ops@acme.test" || ann["kubectl.kubernetes.io/last-applied-configuration"] != nil {
+		t.Fatalf("metadata not kept: labels %v annotations %v", labels, ann)
 	}
 	if body["data"].(map[string]any)[".dockerconfigjson"] != dockerConfig("ghcr.io") {
 		t.Fatal("alias must carry cairn-registry's data")
@@ -606,7 +629,7 @@ func TestPrintDryRunAndNotice(t *testing.T) {
 		t.Fatal("output carries a credential")
 	}
 	n := Notice(rep)
-	if !strings.HasPrefix(n, "Notice: 7 hand-made Secret(s)") || !strings.HasSuffix(n, CommandDryRun) || strings.Contains(n, "\n") {
+	if !strings.HasPrefix(n, "Notice: 11 hand-made Secret(s)") || !strings.HasSuffix(n, CommandDryRun) || strings.Contains(n, "\n") {
 		t.Fatalf("notice %q", n)
 	}
 	if Notice(Report{}) != "" {
