@@ -27,9 +27,10 @@ import {
   agentActingFor,
   agentScopeCappedByRole,
   expressAuthenticate,
-  expressRequireRole,
+  requireRoleGate,
   logAudit,
   requireHumanJwt,
+  gateRoles
 } from '../middleware/auth';
 import {
   AGENT_ACTIONS,
@@ -46,7 +47,7 @@ import { encryptValue, decryptValue } from '../lib/secrets-encryption';
 import { AuditAgentContext, describeAgentActor, withAgentAttribution } from '../lib/audit-context';
 
 const router = Router();
-const REVIEWER_ROLES = [UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD];
+const REVIEWER_ROLES = gateRoles('role.agent-actions.review');
 
 export interface ActionMeta {
   source: 'agent-action';
@@ -298,7 +299,7 @@ router.get(
   '/agent/actions/pending',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole(REVIEWER_ROLES),
+  requireRoleGate('role.agent-actions.review'),
   async (req: Request, res: Response) => {
     const authReq = req as AuthenticatedRequest;
     try {
@@ -329,7 +330,7 @@ router.get(
   '/agent/pending-count',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole(REVIEWER_ROLES),
+  requireRoleGate('role.agent-actions.review'),
   async (req: Request, res: Response) => {
     const authReq = req as AuthenticatedRequest;
     try {
@@ -420,7 +421,7 @@ router.post(
   '/agent/actions/:id/approve',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole(REVIEWER_ROLES),
+  requireRoleGate('role.agent-actions.review'),
   async (req: Request, res: Response) => {
     const authReq = req as AuthenticatedRequest;
     const approver = authReq.user!;
@@ -499,7 +500,7 @@ router.post(
   '/agent/actions/:id/reject',
   expressAuthenticate,
   requireHumanJwt,
-  expressRequireRole(REVIEWER_ROLES),
+  requireRoleGate('role.agent-actions.review'),
   async (req: Request, res: Response) => {
     const authReq = req as AuthenticatedRequest;
     try {

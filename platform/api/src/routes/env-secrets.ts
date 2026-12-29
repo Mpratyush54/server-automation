@@ -41,10 +41,10 @@ import {
 import { ensureProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { AppStatusError } from '../lib/app-status';
 import { MIGRATE_DRY_RUN, environmentSecretMigration } from '../lib/secret-migration';
-import { AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate, requireRoleGate, logAudit } from '../middleware/auth';
 
 const router = Router();
-const writers = expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]);
+const writers = requireRoleGate('role.project-secrets.write');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

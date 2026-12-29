@@ -10,7 +10,7 @@ import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
 import { UserRole } from '../entities/User';
 import { GitAppInstallation } from '../entities/GitAppInstallation';
-import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRoleGate, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { apiBase, portalBase } from '../lib/oauth-login';
 import { invalidateIntegrationsCache, resolveIntegrations } from '../lib/integrations';
 import { GITHUB_INSTALL_GUIDANCE, deleteProviderApp, loadProviderApp, publicAppView } from '../lib/git-app-store';
@@ -25,8 +25,8 @@ import { requestAllRepoCredentialsSync, syncAllRepoCredentials } from '../lib/ar
 
 const router = Router();
 
-const adminOnly = expressRequireRole([]); // UserRole.ADMIN always passes expressRequireRole
-const devopsRead = expressRequireRole([UserRole.DEVOPS]);
+const adminOnly = requireRoleGate('role.settings.git.manage'); // admins only
+const devopsRead = requireRoleGate('role.settings.git.read');
 
 function proto(req: Request): string {
   return (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
@@ -187,7 +187,7 @@ router.post('/settings/integrations/github/installations/sync', expressAuthentic
 });
 
 /** Repositories the App can access, for linking a project without a personal token. */
-router.get('/settings/integrations/github/repositories', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (_req: Request, res: Response) => {
+router.get('/settings/integrations/github/repositories', expressAuthenticate, requireRoleGate('role.git.repositories.list'), async (_req: Request, res: Response) => {
   try {
     const app = await loadGithubApp();
     if (!app) return res.status(409).json({ error: 'GitHub App is not connected' });

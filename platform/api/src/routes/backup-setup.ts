@@ -10,7 +10,7 @@
 import { NextFunction, Request, Router, Response } from 'express';
 import * as k8s from '@kubernetes/client-node';
 import {
-  AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireHumanJwt, requireRecentMfa,
+  AuthenticatedRequest, expressAuthenticate, logAudit, requireHumanJwt, requireRecentMfa, requireRoleGate,
 } from '../middleware/auth';
 import { UserRole } from '../entities/User';
 import { loadKubeConfig } from '../lib/kube-config';
@@ -112,10 +112,10 @@ async function start(req: AuthenticatedRequest, res: Response, op: HostOpRequest
   }
 }
 
-const read = [expressAuthenticate, expressRequireRole([UserRole.DEVOPS])];
-// expressRequireRole([]) admits admins only. Changes check that host operations are on before
+const read = [expressAuthenticate, requireRoleGate('role.backups.read')];
+// role.backups.configure admits admins only. Changes check that host operations are on before
 // asking for step-up, so nobody confirms a second factor for an action that cannot run.
-const admin = [expressAuthenticate, expressRequireRole([])];
+const admin = [expressAuthenticate, requireRoleGate('role.backups.configure')];
 const stepUp = [requireHumanJwt, requireRecentMfa()];
 
 router.get('/settings/backups/setup', ...read, async (_req, res) => {

@@ -27,8 +27,11 @@ import fs from 'fs';
 import path from 'path';
 import apiRouter from '../../src/routes/api';
 import { gateInfoOf } from '../../src/middleware/auth';
+import { PERMISSIONS, ROLE_GATES, ROLE_PRESETS, RoleGate, rolesForGate } from '../../src/config/permissions';
+import { formatPortalAccess, PORTAL_ACCESS_FILE } from './role-table-format';
 
 const TABLE_FILE = path.join(__dirname, 'role-table.json');
+const REPO_ROOT = path.join(__dirname, '..', '..', '..', '..');
 const ROLES = ['admin', 'devops', 'tech_lead', 'developer', 'viewer'] as const;
 
 export interface GateRow {
@@ -180,5 +183,52 @@ describe('route access table (role-table.json)', () => {
   it('covers the API', () => {
     expect(table.length).toBeGreaterThan(200);
     expect(table.filter((r) => r.gates.length > 0).length).toBeGreaterThan(50);
+  });
+
+  it('names every role gate (no literal role lists on routes)', () => {
+    const unnamed = table
+      .filter((r) => r.gates.some((g) => !g.name))
+      .map((r) => `${r.method} ${r.path}`);
+    expect(unnamed).toEqual([]);
+  });
+
+  it('admits exactly the roles config/permissions.ts declares for each gate', () => {
+    const wrong: string[] = [];
+    for (const r of table) {
+      for (const g of r.gates) {
+        if (g.kind === 'permission') {
+          const perms = (g.name || '').split(',');
+          const expected = ROLES.filter((role) => perms.every((p) => (ROLE_PRESETS[role] || []).includes(p as any)));
+          if (expected.join() !== g.roles.join()) wrong.push(`${r.method} ${r.path} ${g.name}: ${g.roles} != ${expected}`);
+        } else {
+          const expected = ROLES.filter((role) => rolesForGate(g.name as RoleGate).includes(role));
+          if (expected.join() !== g.roles.join()) wrong.push(`${r.method} ${r.path} ${g.name}: ${g.roles} != ${expected}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('uses every named role gate on at least one route', () => {
+    const used = new Set(table.flatMap((r) => r.gates.map((g) => g.name)));
+    expect(Object.keys(ROLE_GATES).filter((g) => !used.has(g))).toEqual([]);
+  });
+
+  it('keeps role gate names apart from RBAC permission names', () => {
+    for (const gate of Object.keys(ROLE_GATES)) {
+      expect(gate.startsWith('role.')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(PERMISSIONS, gate)).toBe(false);
+    }
+  });
+
+  it("matches the portal's copy of the access rules (api-access.generated.ts)", () => {
+    const file = path.join(REPO_ROOT, PORTAL_ACCESS_FILE);
+    const expected = formatPortalAccess(table, ROLE_GATES, Object.keys(PERMISSIONS), ROLE_PRESETS);
+    if (process.env.UPDATE_ROLE_TABLE === '1') {
+      fs.writeFileSync(file, expected);
+      return;
+    }
+    const actual = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : '';
+    expect(actual).toBe(expected);
   });
 });

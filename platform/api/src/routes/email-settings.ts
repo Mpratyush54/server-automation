@@ -8,7 +8,7 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { SmtpConfig, SmtpProvider } from '../entities/SmtpConfig';
 import {
-  AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit, requireHumanJwt, requireRecentMfa,
+  AuthenticatedRequest, expressAuthenticate, requireRoleGate, logAudit, requireHumanJwt, requireRecentMfa,
 } from '../middleware/auth';
 import {
   EMAIL_PRESETS, EmailConfigError, envEmailConfig, envMode, envVarsSet, fromRow, parseEmailSettingsInput,
@@ -20,7 +20,7 @@ import { deliverMail, lastMailStatus } from '../lib/mail';
 import { getPrefs, parsePrefsInput, PrefsInputError, setPrefs, NOTIFICATION_TYPES } from '../lib/notification-prefs';
 
 const router = Router();
-const adminOnly = expressRequireRole([]); // UserRole.ADMIN always passes expressRequireRole
+const adminOnly = requireRoleGate('role.settings.email'); // admins only
 
 /** Settings are locked while env vars override them. */
 function envOverrides(): boolean {

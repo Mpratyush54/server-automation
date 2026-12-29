@@ -3,7 +3,7 @@ import { Router, Request, Response } from 'express';
 import { connectMongo } from '../config/mongoose';
 import { getDb } from '../config/database';
 import { MetricsRawModel } from '../schemas/MetricsRaw';
-import { expressAuthenticate, expressRequireRole, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRoleGate, AuthenticatedRequest } from '../middleware/auth';
 import { UserRole } from '../entities/User';
 import { renderJobMetrics } from '../lib/job-metrics';
 import { renderTelemetryMetrics } from '../lib/telemetry-queue';
@@ -75,7 +75,7 @@ router.get('/metrics/aggregated', expressAuthenticate, async (req: Request, res:
  * telemetry queue (platform_telemetry_*: depth, pending, lag, enqueued/rejected/dropped; #49).
  * Scrape every API pod and sum the counters across them.
  */
-router.get('/metrics/jobs', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req: Request, res: Response) => {
+router.get('/metrics/jobs', expressAuthenticate, requireRoleGate('role.metrics.jobs.read'), async (_req: Request, res: Response) => {
   let telemetry = '';
   try {
     telemetry = await renderTelemetryMetrics();

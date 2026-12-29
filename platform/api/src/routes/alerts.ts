@@ -5,7 +5,7 @@ import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
 import { Alert } from '../entities/Alert';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRoleGate, AuthenticatedRequest } from '../middleware/auth';
 import { AlertMonitor } from '../entities/AlertMonitor';
 import { legacyAlertToMonitor } from '../lib/alerting-rules';
 import { scheduleRulesSync } from '../lib/alerting-k8s';
@@ -54,7 +54,7 @@ router.get('/alerts', expressAuthenticate, async (req: Request, res: Response) =
   }
 });
 
-router.post('/alerts', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.post('/alerts', expressAuthenticate, requireRoleGate('role.alerts.write'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     if (!body?.projectId) return res.status(400).json({ error: 'projectId is required' });
@@ -80,7 +80,7 @@ router.post('/alerts', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
   }
 });
 
-router.put('/alerts/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.put('/alerts/:id', expressAuthenticate, requireRoleGate('role.alerts.write'), async (req: Request, res: Response) => {
   try {
     const body = req.body;
     const ds = await getDb();
@@ -103,7 +103,7 @@ router.put('/alerts/:id', expressAuthenticate, expressRequireRole([UserRole.DEVO
   }
 });
 
-router.delete('/alerts/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.delete('/alerts/:id', expressAuthenticate, requireRoleGate('role.alerts.delete'), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
     const repo = ds.getRepository(Alert);

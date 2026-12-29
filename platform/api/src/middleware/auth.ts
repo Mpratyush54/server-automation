@@ -9,7 +9,7 @@ import { AgentToken } from '../entities/AgentToken';
 import { SdkCredential, SdkTokenKind, normalizeSdkTokenKind } from '../entities/SdkCredential';
 import { Project } from '../entities/Project';
 import { Environment } from '../entities/Environment';
-import { Permission, ROLE_PRESETS } from '../config/permissions';
+import { Permission, ROLE_PRESETS, RoleGate, rolesForGate } from '../config/permissions';
 import { getJwtSecret } from '../config/security-env';
 import { PermissionInvalidationBus, permissionPubSubEnabled } from '../lib/perm-invalidation';
 import { ACCESS_TOKEN_PREFIX, verifyAccessToken } from '../lib/mcp-oauth';
@@ -417,11 +417,26 @@ export function expressRequireRole(roles: UserRole[]) {
   }, { kind: 'role' });
 }
 
+/** Built-in roles for a named gate in config/permissions.ts, typed for the role middleware. */
+export function gateRoles(gate: RoleGate): UserRole[] {
+  return rolesForGate(gate) as UserRole[];
+}
+
+/**
+ * A named role gate from config/permissions.ts (ROLE_GATES): same behaviour as expressRequireRole
+ * with that gate's roles. Prefer this over a literal role list so the portal can check the same name.
+ */
+export function requireRoleGate(gate: RoleGate) {
+  return tagGate(expressRequireRole(gateRoles(gate)), { kind: 'role', name: gate });
+}
+
 /**
  * Allow either a human JWT with one of the roles, or an agent token with ANY of the listed scopes.
  * Used for MCP-facing read endpoints (pods, audit logs, etc.).
  */
-export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
+export function requireAgentScopeOrRole(scopes: string[], rolesOrGate: UserRole[] | RoleGate) {
+  const gate = typeof rolesOrGate === 'string' ? rolesOrGate : undefined;
+  const roles = typeof rolesOrGate === 'string' ? gateRoles(rolesOrGate) : rolesOrGate;
   return tagGate((req: Request, res: Response, next: NextFunction) => {
     const authReq = req as AuthenticatedRequest;
     if (authReq.agentToken) {
@@ -449,7 +464,7 @@ export function requireAgentScopeOrRole(scopes: string[], roles: UserRole[]) {
       return next();
     }
     return expressRequireRole(roles)(req, res, next);
-  }, { kind: 'agentScopeOrRole', scopes: [...scopes] });
+  }, { kind: 'agentScopeOrRole', name: gate, scopes: [...scopes] });
 }
 
 export function requirePermission(...permissions: Permission[]) {

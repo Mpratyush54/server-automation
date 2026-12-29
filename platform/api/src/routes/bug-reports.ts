@@ -6,7 +6,7 @@ import { Router, Request, Response } from 'express';
 import { connectMongo } from '../config/mongoose';
 import { BugReportModel } from '../schemas/BugReport';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRoleGate, AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
 
@@ -40,7 +40,7 @@ router.get('/bug-reports', expressAuthenticate, async (req: Request, res: Respon
   }
 });
 
-router.delete('/bug-reports/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
+router.delete('/bug-reports/:id', expressAuthenticate, requireRoleGate('role.bug-reports.delete'), async (req: Request, res: Response) => {
   try {
     await connectMongo();
     const report = await BugReportModel.findById(req.params.id);

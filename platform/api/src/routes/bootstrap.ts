@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import { connectMongo } from '../config/mongoose';
 import { ClickupTaskLink } from '../entities/ClickupTaskLink';
 import { UserRole } from '../entities/User';
-import { expressAuthenticate, expressRequireRole, requireAgentScopeOrRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRoleGate, requireAgentScopeOrRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { triggerPipeline } from '../lib/gitlab';
 import { getK8sNodes, getK8sNodeMetrics, getK8sNamespaces, getK8sPods, getPodLogs, deletePod, checkK8sConnection } from '../lib/k8s';
 import { withTimeout } from '../lib/with-timeout';
@@ -15,7 +15,7 @@ import { PodLike, servicesHealth, ServiceHealth } from '../lib/service-health';
 
 const router = Router();
 
-router.post('/bootstrap/init', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.post('/bootstrap/init', expressAuthenticate, requireRoleGate('role.bootstrap.init'), async (req: Request, res: Response) => {
   try {
     const { hostname, components } = req.body;
     const log = [
@@ -144,18 +144,18 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
   });
 });
 
-router.get('/bootstrap/history', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.get('/bootstrap/history', expressAuthenticate, requireRoleGate('role.bootstrap.read'), async (req: Request, res: Response) => {
   // Bootstrap history is not persisted yet.
   return res.json([]);
 });
 
-router.get('/bootstrap/nodes', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], [UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.get('/bootstrap/nodes', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], 'role.cluster.read'), async (req: Request, res: Response) => {
   const isConnected = await checkK8sConnection();
   const nodes = await getK8sNodes();
   return res.json({ k8sConnected: isConnected, nodes });
 });
 
-router.get('/bootstrap/node-metrics', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], [UserRole.DEVOPS]), async (_req: Request, res: Response) => {
+router.get('/bootstrap/node-metrics', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], 'role.cluster.read'), async (_req: Request, res: Response) => {
   const k8sConnected = await checkK8sConnection();
   if (!k8sConnected) {
     return res.json({ k8sConnected: false, metricsAvailable: false, nodes: [] });
@@ -164,13 +164,13 @@ router.get('/bootstrap/node-metrics', expressAuthenticate, requireAgentScopeOrRo
   return res.json({ k8sConnected: true, metricsAvailable, nodes });
 });
 
-router.get('/bootstrap/namespaces', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], [UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.get('/bootstrap/namespaces', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], 'role.cluster.read'), async (req: Request, res: Response) => {
   const isConnected = await checkK8sConnection();
   const namespaces = await getK8sNamespaces();
   return res.json({ k8sConnected: isConnected, namespaces });
 });
 
-router.get('/bootstrap/pods', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], [UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.get('/bootstrap/pods', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read'], 'role.cluster.read'), async (req: Request, res: Response) => {
   const isConnected = await checkK8sConnection();
   if (!isConnected) {
     return res.json({ k8sConnected: false, pods: [] });
@@ -185,7 +185,7 @@ router.get('/bootstrap/pods', expressAuthenticate, requireAgentScopeOrRole(['clu
   }
 });
 
-router.get('/bootstrap/pods/:namespace/:podName/logs', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read', 'logs:read'], [UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.get('/bootstrap/pods/:namespace/:podName/logs', expressAuthenticate, requireAgentScopeOrRole(['cluster:read', 'bootstrap:read', 'logs:read'], 'role.cluster.read'), async (req: Request, res: Response) => {
   try {
     const { namespace, podName } = req.params;
     const logs = await getPodLogs(namespace, podName);
@@ -195,7 +195,7 @@ router.get('/bootstrap/pods/:namespace/:podName/logs', expressAuthenticate, requ
   }
 });
 
-router.delete('/bootstrap/pods/:namespace/:podName', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
+router.delete('/bootstrap/pods/:namespace/:podName', expressAuthenticate, requireRoleGate('role.cluster.pods.delete'), async (req: Request, res: Response) => {
   try {
     const { namespace, podName } = req.params;
     await deletePod(namespace, podName);

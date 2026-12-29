@@ -9,7 +9,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-tokens.manage",
         "roles": [
           "admin",
           "devops"
@@ -29,7 +29,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-tokens.manage",
         "roles": [
           "admin",
           "devops"
@@ -48,7 +48,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-tokens.manage",
         "roles": [
           "admin",
           "devops"
@@ -67,7 +67,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-tokens.manage",
         "roles": [
           "admin",
           "devops"
@@ -86,7 +86,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-tokens.manage",
         "roles": [
           "admin",
           "devops"
@@ -166,7 +166,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-actions.review",
         "roles": [
           "admin",
           "devops",
@@ -187,7 +187,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-actions.review",
         "roles": [
           "admin",
           "devops",
@@ -208,7 +208,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-actions.review",
         "roles": [
           "admin",
           "devops",
@@ -229,7 +229,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-commands.operate",
         "roles": [
           "admin",
           "devops"
@@ -249,7 +249,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-commands.operate",
         "roles": [
           "admin",
           "devops"
@@ -269,7 +269,7 @@
     "gates": [
       {
         "kind": "humanRoleIfHuman",
-        "name": null,
+        "name": "role.agent-commands.operate",
         "roles": [
           "admin",
           "devops"
@@ -289,7 +289,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-commands.review",
         "roles": [
           "admin",
           "devops",
@@ -310,7 +310,7 @@
     "gates": [
       {
         "kind": "humanRoleIfHuman",
-        "name": null,
+        "name": "role.agent-commands.review",
         "roles": [
           "admin",
           "devops",
@@ -331,7 +331,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.agent-actions.review",
         "roles": [
           "admin",
           "devops",
@@ -381,7 +381,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.alerts.write",
         "roles": [
           "admin",
           "devops",
@@ -401,7 +401,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.alerts.delete",
         "roles": [
           "admin",
           "devops"
@@ -420,7 +420,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.alerts.write",
         "roles": [
           "admin",
           "devops",
@@ -448,7 +448,7 @@
     "gates": [
       {
         "kind": "agentScopeOrRole",
-        "name": null,
+        "name": "role.audit-logs.read",
         "roles": [
           "admin",
           "devops",
@@ -584,7 +584,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.bootstrap.read",
         "roles": [
           "admin",
           "devops"
@@ -603,7 +603,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.bootstrap.init",
         "roles": [
           "admin",
           "devops"
@@ -622,7 +622,7 @@
     "gates": [
       {
         "kind": "agentScopeOrRole",
-        "name": null,
+        "name": "role.cluster.read",
         "roles": [
           "admin",
           "devops"
@@ -641,7 +641,7 @@
     "gates": [
       {
         "kind": "agentScopeOrRole",
-        "name": null,
+        "name": "role.cluster.read",
         "roles": [
           "admin",
           "devops"
@@ -660,7 +660,7 @@
     "gates": [
       {
         "kind": "agentScopeOrRole",
-        "name": null,
+        "name": "role.cluster.read",
         "roles": [
           "admin",
           "devops"
@@ -679,7 +679,7 @@
     "gates": [
       {
         "kind": "agentScopeOrRole",
-        "name": null,
+        "name": "role.cluster.read",
         "roles": [
           "admin",
           "devops"
@@ -698,7 +698,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.cluster.pods.delete",
         "roles": [
           "admin",
           "devops"
@@ -717,7 +717,7 @@
     "gates": [
       {
         "kind": "agentScopeOrRole",
-        "name": null,
+        "name": "role.cluster.read",
         "roles": [
           "admin",
           "devops"
@@ -752,7 +752,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.bug-reports.delete",
         "roles": [
           "admin",
           "devops",
@@ -804,7 +804,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.cicd.register-webhook",
         "roles": [
           "admin",
           "devops",
@@ -832,7 +832,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.config.delete",
         "roles": [
           "admin",
           "devops"
@@ -859,7 +859,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.config.update",
         "roles": [
           "admin",
           "devops",
@@ -879,7 +879,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.config.feature-flags",
         "roles": [
           "admin",
           "devops",
@@ -907,7 +907,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.db-connections.manage",
         "roles": [
           "admin",
           "devops"
@@ -926,7 +926,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.db-connections.manage",
         "roles": [
           "admin",
           "devops"
@@ -954,7 +954,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.deployments.trigger",
         "roles": [
           "admin",
           "devops",
@@ -976,7 +976,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.deployments.restart",
         "roles": [
           "admin",
           "devops"
@@ -996,7 +996,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.deployments.scale",
         "roles": [
           "admin",
           "devops"
@@ -1016,7 +1016,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.deployments.terminate",
         "roles": [
           "admin",
           "devops",
@@ -1045,7 +1045,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.dns-records.read",
         "roles": [
           "admin",
           "devops"
@@ -1064,7 +1064,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.dns-records.read",
         "roles": [
           "admin",
           "devops"
@@ -1123,7 +1123,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.license.read",
         "roles": [
           "admin"
         ],
@@ -1192,7 +1192,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.metrics.jobs.read",
         "roles": [
           "admin",
           "devops"
@@ -1298,7 +1298,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.oauth.signing-key.rotate",
         "roles": [
           "admin"
         ],
@@ -1389,7 +1389,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.platform.upgrade",
         "roles": [
           "admin"
         ],
@@ -1410,7 +1410,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.platform.upgrade",
         "roles": [
           "admin"
         ],
@@ -1428,7 +1428,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.platform.upgrade",
         "roles": [
           "admin"
         ],
@@ -1466,7 +1466,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.projects.create",
         "roles": [
           "admin",
           "devops",
@@ -1487,7 +1487,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.projects.delete",
         "roles": [
           "admin",
           "devops"
@@ -1924,7 +1924,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.databases.backup",
         "roles": [
           "admin",
           "devops"
@@ -1951,7 +1951,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.databases.restore",
         "roles": [
           "admin",
           "devops"
@@ -1979,7 +1979,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.databases.provision",
         "roles": [
           "admin",
           "devops"
@@ -2054,7 +2054,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.autoscaling.update",
         "roles": [
           "admin",
           "devops"
@@ -2073,7 +2073,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.autoscaling.update",
         "roles": [
           "admin",
           "devops"
@@ -2100,7 +2100,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-commands.run",
         "roles": [
           "admin",
           "devops",
@@ -2121,7 +2121,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-commands.run",
         "roles": [
           "admin",
           "devops",
@@ -2141,7 +2141,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-commands.run",
         "roles": [
           "admin",
           "devops",
@@ -2162,7 +2162,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-commands.run",
         "roles": [
           "admin",
           "devops",
@@ -2182,7 +2182,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-commands.run",
         "roles": [
           "admin",
           "devops",
@@ -2250,7 +2250,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-resources.update",
         "roles": [
           "admin",
           "devops"
@@ -2277,7 +2277,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-resources.update",
         "roles": [
           "admin",
           "devops"
@@ -2296,7 +2296,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.app-resources.update",
         "roles": [
           "admin",
           "devops"
@@ -2323,7 +2323,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.project-secrets.write",
         "roles": [
           "admin",
           "devops",
@@ -2555,7 +2555,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.project-secrets.write",
         "roles": [
           "admin",
           "devops",
@@ -2583,7 +2583,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.project-secrets.write",
         "roles": [
           "admin",
           "devops",
@@ -2659,7 +2659,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.project-secrets.write",
         "roles": [
           "admin",
           "devops",
@@ -2977,7 +2977,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.sdk-tokens.manage",
         "roles": [
           "admin",
           "devops",
@@ -2997,7 +2997,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.sdk-tokens.manage",
         "roles": [
           "admin",
           "devops",
@@ -3041,7 +3041,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.usage.quota.update",
         "roles": [
           "admin",
           "devops",
@@ -3213,7 +3213,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.deployments.rollback",
         "roles": [
           "admin",
           "devops",
@@ -3403,7 +3403,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.read",
         "roles": [
           "admin",
           "devops"
@@ -3425,7 +3425,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.configure",
         "roles": [
           "admin"
         ],
@@ -3446,7 +3446,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.configure",
         "roles": [
           "admin"
         ],
@@ -3464,7 +3464,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.read",
         "roles": [
           "admin",
           "devops"
@@ -3483,7 +3483,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.read",
         "roles": [
           "admin",
           "devops"
@@ -3505,7 +3505,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.configure",
         "roles": [
           "admin"
         ],
@@ -3526,7 +3526,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.configure",
         "roles": [
           "admin"
         ],
@@ -3547,7 +3547,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.configure",
         "roles": [
           "admin"
         ],
@@ -3565,7 +3565,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.backups.read",
         "roles": [
           "admin",
           "devops"
@@ -3586,7 +3586,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.email",
         "roles": [
           "admin"
         ],
@@ -3604,7 +3604,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.email",
         "roles": [
           "admin"
         ],
@@ -3624,7 +3624,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.email",
         "roles": [
           "admin"
         ],
@@ -3643,7 +3643,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.email",
         "roles": [
           "admin"
         ],
@@ -3661,7 +3661,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.integrations.read",
         "roles": [
           "admin",
           "devops"
@@ -3680,7 +3680,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.integrations.update",
         "roles": [
           "admin",
           "devops"
@@ -3700,7 +3700,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.manage",
         "roles": [
           "admin"
         ],
@@ -3718,7 +3718,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.manage",
         "roles": [
           "admin"
         ],
@@ -3736,7 +3736,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.read",
         "roles": [
           "admin",
           "devops"
@@ -3755,7 +3755,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.read",
         "roles": [
           "admin",
           "devops"
@@ -3774,7 +3774,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.manage",
         "roles": [
           "admin"
         ],
@@ -3793,7 +3793,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.manage",
         "roles": [
           "admin"
         ],
@@ -3812,7 +3812,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.manage",
         "roles": [
           "admin"
         ],
@@ -3830,7 +3830,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.git.repositories.list",
         "roles": [
           "admin",
           "devops",
@@ -3851,7 +3851,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.git.manage",
         "roles": [
           "admin"
         ],
@@ -3869,7 +3869,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.mfa.read",
         "roles": [
           "admin",
           "devops"
@@ -3890,7 +3890,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.mfa.manage",
         "roles": [
           "admin"
         ],
@@ -3910,7 +3910,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.rotate-secrets",
         "roles": [
           "admin",
           "devops"
@@ -3929,7 +3929,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.storage",
         "roles": [
           "admin",
           "devops"
@@ -3948,7 +3948,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.storage",
         "roles": [
           "admin",
           "devops"
@@ -3967,7 +3967,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.storage",
         "roles": [
           "admin",
           "devops"
@@ -3986,7 +3986,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.storage",
         "roles": [
           "admin",
           "devops"
@@ -4005,7 +4005,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.storage",
         "roles": [
           "admin",
           "devops"
@@ -4024,7 +4024,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.settings.storage",
         "roles": [
           "admin",
           "devops"
@@ -4136,7 +4136,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.usage.read",
         "roles": [
           "admin",
           "devops"
@@ -4155,7 +4155,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.usage.read",
         "roles": [
           "admin",
           "devops"
@@ -4174,7 +4174,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.usage.settings",
         "roles": [
           "admin",
           "devops"
@@ -4193,7 +4193,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.usage.settings",
         "roles": [
           "admin",
           "devops"
@@ -4212,7 +4212,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.users.list",
         "roles": [
           "admin",
           "devops",
@@ -4232,7 +4232,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.users.manage",
         "roles": [
           "admin",
           "devops"
@@ -4251,7 +4251,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.users.manage",
         "roles": [
           "admin",
           "devops"
@@ -4270,7 +4270,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.users.manage",
         "roles": [
           "admin",
           "devops"
@@ -4291,7 +4291,7 @@
     "gates": [
       {
         "kind": "role",
-        "name": null,
+        "name": "role.users.mfa-reset",
         "roles": [
           "admin"
         ],

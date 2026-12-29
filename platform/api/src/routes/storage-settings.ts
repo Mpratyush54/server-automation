@@ -4,7 +4,7 @@ import { StorageProvider } from '../entities/StorageProvider';
 import { UserRole } from '../entities/User';
 import { File } from '../entities/File';
 import { DbBackup } from '../entities/DbBackup';
-import { expressAuthenticate, expressRequireRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
+import { expressAuthenticate, requireRoleGate, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { publicStorageProvider } from '../lib/storage-credentials';
 import { storagePreset } from '../lib/storage-presets';
 import { BUNDLED_STORAGE_ID, checkStorageProvider, withStorageLock } from '../lib/storage-providers';
@@ -17,7 +17,7 @@ const safe = (handler: RequestHandler): RequestHandler => (req, res, next) => {
     if (!res.headersSent) res.status(500).json({ error: 'Storage request failed' });
   });
 };
-router.use('/settings/storage', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]));
+router.use('/settings/storage', expressAuthenticate, requireRoleGate('role.settings.storage'));
 router.get('/settings/storage', safe(async (_req, res) => {
   try { return res.json((await (await getDb()).getRepository(StorageProvider).find()).map(publicStorageProvider)); }
   catch { return res.status(500).json({ error: 'Could not load storage providers' }); }
