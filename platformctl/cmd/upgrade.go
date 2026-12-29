@@ -416,27 +416,43 @@ func suspendUpgradeUpdater() (func() error, error) {
 			}
 		}
 	}
-	if len(cron.Status.Active) > 0 {
-		return nil, fmt.Errorf("wait for the active legacy platform-auto-update Job to finish before upgrading")
-	}
 	prior := cron.Spec.Suspend
 	resume := func() error {
 		_, e := uk("-n", "platform", "patch", "cronjob", "platform-auto-update", "--type=merge", "-p", fmt.Sprintf(`{"spec":{"suspend":%t}}`, prior))
 		return e
 	}
+	// Suspend first so no new run starts, then wait for a run already in
+	// progress (it fires every 15 minutes) instead of refusing the upgrade.
 	if _, e = uk("-n", "platform", "patch", "cronjob", "platform-auto-update", "--type=merge", "-p", `{"spec":{"suspend":true}}`); e != nil {
 		return nil, e
 	}
-	raw, e = uk("-n", "platform", "get", "cronjob", "platform-auto-update", "-o", "json")
-	if e == nil {
-		e = json.Unmarshal([]byte(raw), &cron)
+	for attempt := 0; ; attempt++ {
+		raw, e = uk("-n", "platform", "get", "cronjob", "platform-auto-update", "-o", "json")
+		if e == nil {
+			cron.Status.Active = nil
+			e = json.Unmarshal([]byte(raw), &cron)
+		}
+		if e == nil && len(cron.Status.Active) == 0 {
+			return resume, nil
+		}
+		if e != nil || attempt >= legacyUpdaterWaitAttempts {
+			re := resume()
+			if e == nil {
+				return nil, fmt.Errorf("the legacy platform-auto-update Job is still running after %s; retry when it finishes (resume=%v)", time.Duration(legacyUpdaterWaitAttempts)*legacyUpdaterWaitInterval, re)
+			}
+			return nil, fmt.Errorf("cannot read the auto-update schedule after suspending it (read=%v, resume=%v)", e, re)
+		}
+		if attempt == 0 {
+			fmt.Println("  · Waiting for the running auto-update Job to finish")
+		}
+		time.Sleep(legacyUpdaterWaitInterval)
 	}
-	if e != nil || len(cron.Status.Active) > 0 {
-		re := resume()
-		return nil, fmt.Errorf("auto-update raced suspension; wait and retry (read=%v, resume=%v)", e, re)
-	}
-	return resume, nil
 }
+
+var (
+	legacyUpdaterWaitAttempts = 36
+	legacyUpdaterWaitInterval = 5 * time.Second
+)
 func upgradePlan(api, portal string) (upgrade.Plan, error) {
 	raw, e := upgradeRun("helm", "list", "-A", "-o", "json")
 	if e != nil {

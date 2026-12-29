@@ -67,15 +67,17 @@ func TestUpgradeHealthyPodsJobPodWaits(t *testing.T) {
 }
 
 func TestLegacyUpdaterSuspensionAndSharedLockSchedule(t *testing.T) {
-	old := upgradeRun
-	defer func() { upgradeRun = old }()
+	old, oldN, oldI := upgradeRun, legacyUpdaterWaitAttempts, legacyUpdaterWaitInterval
+	defer func() { upgradeRun, legacyUpdaterWaitAttempts, legacyUpdaterWaitInterval = old, oldN, oldI }()
+	legacyUpdaterWaitAttempts, legacyUpdaterWaitInterval = 2, 0
 	for _, tt := range []struct {
 		raw       string
 		wantCalls int
 		ok        bool
 	}{
 		{``, 1, true},
-		{`{"spec":{},"status":{"active":[{}]}}`, 1, false},
+		// Still running after the wait: get, suspend, 3 reads, resume.
+		{`{"spec":{},"status":{"active":[{}]}}`, 6, false},
 		{`{"spec":{"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"command":["platformctl","upgrade","--patch-only","--yes"]}]}}}}},"status":{"active":[{}]}}`, 1, true},
 		{`{"spec":{"suspend":false},"status":{}}`, 4, true},
 	} {
@@ -93,6 +95,35 @@ func TestLegacyUpdaterSuspensionAndSharedLockSchedule(t *testing.T) {
 		if calls != tt.wantCalls {
 			t.Fatal(calls, tt.wantCalls)
 		}
+	}
+}
+
+// A run that is in progress when the upgrade starts is waited for, not refused.
+func TestLegacyUpdaterWaitsForActiveRun(t *testing.T) {
+	old, oldN, oldI := upgradeRun, legacyUpdaterWaitAttempts, legacyUpdaterWaitInterval
+	defer func() { upgradeRun, legacyUpdaterWaitAttempts, legacyUpdaterWaitInterval = old, oldN, oldI }()
+	legacyUpdaterWaitAttempts, legacyUpdaterWaitInterval = 5, 0
+	reads, suspended := 0, false
+	upgradeRun = func(_ string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), `"suspend":true`) {
+			suspended = true
+			return "", nil
+		}
+		if len(args) > 3 && args[2] == "get" {
+			reads++
+			if reads <= 2 {
+				return `{"spec":{"suspend":false},"status":{"active":[{}]}}`, nil
+			}
+			return `{"spec":{"suspend":false},"status":{}}`, nil
+		}
+		return "", nil
+	}
+	resume, e := suspendUpgradeUpdater()
+	if e != nil || resume == nil || !suspended {
+		t.Fatalf("want wait then success, got %v (suspended=%v)", e, suspended)
+	}
+	if reads != 3 {
+		t.Fatalf("reads=%d, want 3", reads)
 	}
 }
 
