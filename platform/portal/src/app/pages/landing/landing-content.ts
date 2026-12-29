@@ -11,7 +11,7 @@ export const REPO_URL = 'https://github.com/Mpratyush54/server-automation';
  * new stable release (not a release candidate) becomes Latest.
  */
 export const LATEST_RELEASE = {
-  version: 'v2.0.9',
+  version: 'v2.0.10',
   /** ISO date for <time datetime>. */
   date: '2026-12-29',
   dateLabel: '29 December 2026',

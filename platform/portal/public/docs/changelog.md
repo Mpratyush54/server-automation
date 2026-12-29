@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.10 (unreleased)
+## v2.0.10 (2026-12-29)
 
 v2.0.10 includes everything listed under v2.0.9 below. v2.0.9 was not promoted to Latest, so upgrade straight to v2.0.10.
 
@@ -15,6 +15,7 @@ v2.0.10 includes everything listed under v2.0.9 below. v2.0.9 was not promoted t
 - **Log retention.** The per-project log retention setting now also deletes old logs from Cairn's own log store, not only from Loki.
 - **Monitoring filters.** Deploy markers and web vitals follow the environment filter.
 - **`platformctl status`** no longer fails on optional parts you did not install (such as Argo CD), and reports a server that is not ready. **`platformctl seed`** fails clearly when the API is down or the admin sign-in does not work, and the install summary then says how to check and reset the password. Patch upgrades run when only automatic upgrades are on, and the summary lists only what was installed.
+- **Upgrades.** `platformctl upgrade` no longer refuses when it starts while the 15-minute auto-update job is starting; it waits for that job instead. A service pod that is not ready still stops the upgrade.
 - **Setup pages.** The bootstrap page shows Argo CD as configured only when it runs, and lists the real minimum memory and disk with the recommended sizes. The public status page shows each component's last check, uptime over 24 hours and 7 days, and average response time.
 
 ### Changed
