@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/mfa"
 	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/secretmigrate"
 )
 
@@ -30,9 +32,9 @@ func secretsFake(calls *[]string) func(string, string, ...string) (string, error
 }
 
 func resetSecretsFlags(t *testing.T) {
-	old, oldInteractive := secretsRunner, secretsInteractive
+	old, oldInteractive, oldNotice := secretsRunner, secretsInteractive, secretsNoticeRunner
 	t.Cleanup(func() {
-		secretsRunner, secretsInteractive = old, oldInteractive
+		secretsRunner, secretsInteractive, secretsNoticeRunner = old, oldInteractive, oldNotice
 		secretsMigrateApply, secretsMigrateYes, secretsMigrateDryRun, secretsMigrateJSON, secretsMigrateKeepTokens = false, false, false, false, false
 		secretsMigrateNamespace = ""
 	})
@@ -85,13 +87,13 @@ func TestSecretsMigrateApplyNeedsConfirmation(t *testing.T) {
 func TestUpgradeSecretsNoticeIsOneLine(t *testing.T) {
 	resetSecretsFlags(t)
 	var calls []string
-	secretsRunner = secretsFake(&calls)
+	secretsNoticeRunner = secretsFake(&calls)
 	var out bytes.Buffer
 	upgradeSecretsNotice(&out)
 	if got := strings.TrimSpace(out.String()); !strings.HasPrefix(got, "Notice: 1 hand-made Secret(s)") || strings.Contains(got, "\n") || !strings.HasSuffix(got, "platformctl secrets migrate --dry-run") {
 		t.Fatalf("notice %q", got)
 	}
-	secretsRunner = func(string, string, ...string) (string, error) { return "", errors.New("no cluster") }
+	secretsNoticeRunner = func(string, string, ...string) (string, error) { return "", errors.New("no cluster") }
 	out.Reset()
 	upgradeSecretsNotice(&out)
 	if out.Len() != 0 {
@@ -197,5 +199,35 @@ func TestSecretsMigrateJSONApplyFailsWhenAuditFails(t *testing.T) {
 	var doc map[string]any
 	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || !strings.Contains(out.String(), "auditError") {
 		t.Fatalf("JSON %v\n%s", jerr, out.String())
+	}
+}
+
+func TestUpgradeSecretsNoticeSilentWhenNothingNeedsDoing(t *testing.T) {
+	resetSecretsFlags(t)
+	var calls []string
+	base := secretsFake(&calls)
+	// Only a Secret Cairn leaves alone (it also holds other keys): no notice on upgrade.
+	secretsNoticeRunner = func(stdin, name string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "get secrets -o go-template") {
+			return "cairn-sdk\tOpaque\tplatform\t\tPLATFORM_SDK_TOKEN,PLATFORM_URL,\n" +
+				"mixed\tOpaque\t\t\tPLATFORM_URL,SMTP_PASSWORD,\n", nil
+		}
+		return base(stdin, name, args...)
+	}
+	var out bytes.Buffer
+	upgradeSecretsNotice(&out)
+	if out.Len() != 0 {
+		t.Fatalf("notice for nothing to do: %q", out.String())
+	}
+}
+
+func TestNoticeRunnerKeepsStderrOffTheTerminal(t *testing.T) {
+	// The upgrade notice must not use the runner that writes kubectl's stderr to the terminal.
+	resetSecretsFlags(t)
+	if fmt.Sprintf("%p", secretsNoticeRunner) == fmt.Sprintf("%p", mfa.ExecRunner) {
+		t.Fatal("the notice uses the terminal-stderr runner")
+	}
+	if fmt.Sprintf("%p", secretsNoticeRunner) != fmt.Sprintf("%p", mfa.QuietExecRunner) {
+		t.Fatal("the notice must use mfa.QuietExecRunner by default")
 	}
 }

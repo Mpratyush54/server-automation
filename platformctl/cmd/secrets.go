@@ -25,6 +25,10 @@ var (
 // secretsRunner runs kubectl (tests replace it).
 var secretsRunner secretmigrate.Runner = mfa.ExecRunner
 
+// secretsNoticeRunner runs kubectl for the upgrade notice: stderr is captured, never printed,
+// because the notice is a silent background check (tests replace it).
+var secretsNoticeRunner secretmigrate.Runner = mfa.QuietExecRunner
+
 // secretsInteractive reports whether a confirmation can be asked.
 var secretsInteractive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 
@@ -148,13 +152,14 @@ func applyError(out []secretmigrate.Outcome) error {
 	return nil
 }
 
-// upgradeSecretsNotice prints one line after an upgrade when hand-made Secrets duplicate Cairn's.
+// upgradeSecretsNotice prints one line after an upgrade when hand-made Secrets duplicate Cairn's
+// and something needs doing.
 // Read-only and bounded; any failure is silent (the upgrade has already succeeded).
 var upgradeSecretsNotice = func(w io.Writer) {
 	done := make(chan string, 1)
 	go func() {
 		defer func() { _ = recover() }()
-		rep, err := secretmigrate.Detect(secretsRunner, "")
+		rep, err := secretmigrate.Detect(secretsNoticeRunner, "")
 		if err != nil {
 			done <- ""
 			return

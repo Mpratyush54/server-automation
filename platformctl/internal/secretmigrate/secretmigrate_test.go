@@ -727,12 +727,17 @@ func TestPrintDryRunAndNotice(t *testing.T) {
 	if strings.Contains(out, "hunter2") {
 		t.Fatal("output carries a credential")
 	}
+	// Counted: ghcr-pull, legacy-pull (adopt), old-sdk (delete), app-sdk, job-sdk (manifests).
+	// Not counted: the six Secrets Cairn leaves alone.
 	n := Notice(rep)
-	if !strings.HasPrefix(n, "Notice: 11 hand-made Secret(s)") || !strings.HasSuffix(n, CommandDryRun) || strings.Contains(n, "\n") {
+	if !strings.HasPrefix(n, "Notice: 5 hand-made Secret(s)") || !strings.HasSuffix(n, CommandDryRun) || strings.Contains(n, "\n") {
 		t.Fatalf("notice %q", n)
 	}
 	if Notice(Report{}) != "" {
 		t.Fatal("empty report must print no notice")
+	}
+	if Notice(Report{Findings: []Finding{{Secret: "multi-pull", Action: ActionKeep}}}) != "" {
+		t.Fatal("findings that need nothing must print no notice")
 	}
 }
 

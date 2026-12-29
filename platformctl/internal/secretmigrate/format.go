@@ -117,13 +117,27 @@ func PrintOutcomes(w io.Writer, out []Outcome) {
 	}
 }
 
-// Notice is the one line `platformctl upgrade` prints when there is something to migrate ("" if not).
+// needsAction is a finding the operator has something to do about: a change --apply makes, or
+// manifest lines to change. Secrets Cairn leaves alone ("keep") need nothing and are not counted.
+func needsAction(f Finding) bool {
+	return f.Action == ActionAdopt || f.Action == ActionDelete || f.Action == ActionChangeManifests
+}
+
+// Notice is the one line `platformctl upgrade` prints when there is something to do ("" if not).
+// Findings Cairn leaves alone are not counted, so the line does not repeat on every upgrade for
+// Secrets nobody needs to touch.
 func Notice(rep Report) string {
-	if len(rep.Findings) == 0 {
+	var todo []Finding
+	for _, f := range rep.Findings {
+		if needsAction(f) {
+			todo = append(todo, f)
+		}
+	}
+	if len(todo) == 0 {
 		return ""
 	}
 	var names []string
-	for i, f := range rep.Findings {
+	for i, f := range todo {
 		if i == 3 {
 			names = append(names, "...")
 			break
@@ -131,5 +145,5 @@ func Notice(rep Report) string {
 		names = append(names, f.Secret+" in "+f.Namespace)
 	}
 	return fmt.Sprintf("Notice: %d hand-made Secret(s) duplicate the ones Cairn manages now (%s). Review: %s",
-		len(rep.Findings), strings.Join(names, ", "), CommandDryRun)
+		len(todo), strings.Join(names, ", "), CommandDryRun)
 }
