@@ -124,7 +124,6 @@ export class ApiService {
   terminateDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/terminate`, {}); }
 
   // SDK
-  registerService(data: any): Observable<any> { return this.http.post(`${this.base}/sdk/register`, data); }
   sendHeartbeat(data: any): Observable<any> { return this.http.post(`${this.base}/sdk/heartbeat`, data); }
   getSdkConfig(projectId: string, envId?: string): Observable<any> { return this.http.get(`${this.base}/sdk/config`, { params: { projectId, ...(envId ? { environmentId: envId } : {}) } }); }
   getDbCredentials(projectId: string, dbTypes: string): Observable<any> { return this.http.get(`${this.base}/sdk/db-credentials`, { params: { projectId, dbTypes } }); }
