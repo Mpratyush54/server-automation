@@ -112,8 +112,9 @@ router.put('/projects/:projectId/privacy/retention', expressAuthenticate, safe(a
     metadata: { retentionDays: saved.retentionDays },
     ip: req.ip,
   });
-  // Per-project logs retention is enforced by Loki: push the change now (best effort;
-  // the periodic reconcile retries).
+  // Per-project logs retention: the hourly log-retention job applies it to Cairn's
+  // log store (Mongo); Loki, when installed, gets the change now (best effort; the
+  // periodic reconcile retries).
   if ((saved.retentionDays?.logs ?? null) !== previousLogs) requestLokiRetentionReconcile();
   return res.json(publicPrivacySettings(saved));
 }));
