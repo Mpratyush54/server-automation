@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { fingerprint, isNewerRelease } from '../../../src/lib/error-fingerprint';
-import { validateErrorEvent, processErrorEvent } from '../../../src/lib/error-tracking';
+import { validateErrorEvent, processErrorEvent, reopensResolvedIssue, ResolvedIssueState } from '../../../src/lib/error-tracking';
 import { mapFrame, parseSourceMap, symbolicate, uploadSourceMap } from '../../../src/lib/error-sourcemaps';
 import { getDb } from '../../../src/config/database';
 import { setAlertEventTestHook } from '../../../src/lib/alert-events';
@@ -135,4 +135,69 @@ test('validation names the offending field and defaults a missing release like t
   expect(() => validateErrorEvent({ ...event(), message: '' })).toThrow('Missing error event field: message');
   expect(() => validateErrorEvent({ ...event(), frames: [{ line: 1, column: 0 }] })).toThrow('Missing error event field: frames[0].file');
   expect(() => validateErrorEvent({ ...event(), breadcrumbs: [{ message: 7 }] })).toThrow('breadcrumbs.message must be a string');
+});
+
+describe('resolved issues reopen when the error comes back', () => {
+  const resolvedAt = new Date('2026-12-01T10:00:00Z');
+  const after = new Date('2026-12-01T10:05:00Z');
+  const before = new Date('2026-12-01T09:55:00Z');
+  const issue = (over: Partial<ResolvedIssueState> = {}): ResolvedIssueState => ({
+    status: 'resolved', latest_release: '1.2.0', resolved_release: '1.2.0', resolved_at: resolvedAt, release_counts: { '1.2.0': 3 }, ...over,
+  });
+
+  test('an app that sends no release reopens after the resolve', () => {
+    expect(reopensResolvedIssue(issue({ latest_release: 'unknown', resolved_release: 'unknown', release_counts: { unknown: 5 } }), 'unknown', after)).toBe(true);
+    expect(reopensResolvedIssue(issue(), 'unknown', after)).toBe(true);
+  });
+  test('the same release reopens after the resolve (the fix did not hold)', () => {
+    expect(reopensResolvedIssue(issue(), '1.2.0', after)).toBe(true);
+    expect(reopensResolvedIssue(issue({ resolved_at: resolvedAt.toISOString() }), '1.2.0', after)).toBe(true);
+  });
+  test('events received before the resolve (queued) do not reopen', () => {
+    expect(reopensResolvedIssue(issue(), '1.2.0', before)).toBe(false);
+    expect(reopensResolvedIssue(issue(), 'unknown', resolvedAt)).toBe(false);
+  });
+  test('a newer release still reopens, even without resolved_at', () => {
+    expect(reopensResolvedIssue(issue(), '1.3.0', before)).toBe(true);
+    expect(reopensResolvedIssue(issue({ resolved_at: null }), '1.3.0', after)).toBe(true);
+  });
+  test('an older release does not reopen', () => {
+    expect(reopensResolvedIssue(issue(), '1.1.0', after)).toBe(false);
+  });
+  test('issues resolved before resolved_at existed keep the old rule', () => {
+    expect(reopensResolvedIssue(issue({ resolved_at: null }), '1.2.0', after)).toBe(false);
+  });
+  test('open and ignored issues never count as a regression', () => {
+    expect(reopensResolvedIssue(issue({ status: 'open' }), '1.3.0', after)).toBe(false);
+    expect(reopensResolvedIssue(issue({ status: 'ignored' }), 'unknown', after)).toBe(false);
+  });
+
+  test('processErrorEvent reopens a same-release issue, clears resolved_at and sends the regression alert', async () => {
+    const alerts: any[] = [];
+    setAlertEventTestHook(e => alerts.push(e));
+    const stored: any = { id: randomUUID(), fingerprint: 'fp', count: 1, release_counts: { unknown: 1 }, status: 'resolved', latest_release: 'unknown', resolved_release: 'unknown', resolved_at: resolvedAt };
+    const updates: any[][] = [];
+    const query = jest.fn(async (sql: string, p: any[]) => {
+      if (sql.includes('error_sourcemaps')) return [];
+      if (sql.startsWith('SELECT pg_advisory')) return [];
+      if (sql.startsWith('SELECT id FROM error_events')) return [];
+      if (sql.startsWith('SELECT * FROM error_issues')) return [stored];
+      if (sql.startsWith('INSERT INTO error_events')) return [{ id: p[1] }];
+      if (sql.startsWith('UPDATE error_issues')) { updates.push([sql, p]); return []; }
+      throw new Error('Unexpected query: ' + sql);
+    });
+    (getDb as jest.Mock).mockResolvedValue({ query, transaction: (f: any) => f({ query }) });
+    await processErrorEvent({ projectId: 'project', event: { ...event(), release: 'unknown' }, receivedAt: after.toISOString() });
+    expect(updates[0][1][2]).toBe(true);
+    expect(updates[0][0]).toContain('resolved_at=CASE WHEN $3 THEN NULL ELSE resolved_at END');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ severity: 'critical', dedupeKey: 'error:fp:production' });
+    expect(alerts[0].title).toMatch(/^Regression/);
+
+    // A delayed event from before the resolve leaves it resolved.
+    alerts.length = 0; updates.length = 0;
+    await processErrorEvent({ projectId: 'project', event: { ...event(), release: 'unknown' }, receivedAt: before.toISOString() });
+    expect(updates[0][1][2]).toBe(false);
+    expect(alerts).toHaveLength(0);
+  });
 });
