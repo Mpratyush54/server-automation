@@ -21,6 +21,7 @@
 ### Changed
 - **Audit log details** (from v2.0.8). Each entry lists its details as labelled values instead of raw JSON.
 - The old DevOps **Email** list under Settings is replaced by the admin-only **Settings > Email** page. Mail servers saved before keep working, including ones that were never marked as the default.
+- Security updates: Go 1.26.12; mongoose 9.13 (MongoDB driver 7.9) in the API and the Node SDK, which now needs Node.js 20.19 or later; Node 22.24.0 base image for the API; the API image's kubectl is built with golang.org/x/net 0.64.0 and golang.org/x/text 0.44.0.
 
 ## v2.0.8 (2026-12-05)
 
