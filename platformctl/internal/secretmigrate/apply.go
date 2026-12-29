@@ -30,6 +30,16 @@ type Outcome struct {
 	Detail string `json:"detail,omitempty"`
 	// RevokedTokens are ids of SDK credentials revoked with the secret.
 	RevokedTokens []string `json:"revokedTokens,omitempty"`
+	// AuditError is set when the change was made but its audit log entry could not be written.
+	AuditError string `json:"auditError,omitempty"`
+}
+
+// audited records on the outcome that its audit log entry could not be written.
+func audited(o Outcome, err error) Outcome {
+	if err != nil {
+		o.AuditError = "the audit log entry could not be written"
+	}
+	return o
 }
 
 // Apply carries out the adopt and delete actions of the report. Every change is audit-logged;
@@ -269,12 +279,10 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 		if _, err := run(toJSON(adoptedBody(f, cfg, "", orig)), "kubectl", "create", "-f", "-"); err != nil {
 			if _, rerr := run(toJSON(forCreate(orig)), "kubectl", "create", "-f", "-"); rerr != nil {
 				meta["rollback"] = "failed"
-				opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)
-				return outcome(f, "failed", "creating the alias failed and the original Secret could not be restored; re-create it from your manifests")
+				return audited(outcome(f, "failed", "creating the alias failed and the original Secret could not be restored; re-create it from your manifests"), opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta))
 			}
 			meta["rollback"] = "restored"
-			opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta)
-			return outcome(f, "rolled-back", "creating the alias failed; the original Secret was restored")
+			return audited(outcome(f, "rolled-back", "creating the alias failed; the original Secret was restored"), opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta))
 		}
 	}
 	listed, err := opt.DB.ListAlias(f.ProjectID, f.Secret)
@@ -285,20 +293,17 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 		}
 		if restoreOriginal(run, f, orig, sameType) {
 			meta["rollback"] = "restored"
-			opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta)
-			return outcome(f, "rolled-back", why+"; the original Secret was restored")
+			return audited(outcome(f, "rolled-back", why+"; the original Secret was restored"), opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta))
 		}
 		meta["rollback"] = "failed"
-		opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)
-		return outcome(f, "failed", why+" and the original Secret could not be restored; re-create it from your manifests")
+		return audited(outcome(f, "failed", why+" and the original Secret could not be restored; re-create it from your manifests"), opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta))
 	}
 	what := "replaced in place with Cairn's alias"
 	if !sameType {
 		what = "re-created as Cairn's alias"
 	}
 	detail := withOtherEnvs(what, propagateAlias(run, f), meta)
-	opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
-	return outcome(f, "adopted", detail)
+	return audited(outcome(f, "adopted", detail), opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta))
 }
 
 // restoreOriginal puts the user's Secret back after the alias was written but the database was
@@ -447,8 +452,7 @@ func deleteSDK(run Runner, f Finding, opt Options, tokens *tokenIndex) Outcome {
 		return outcome(f, "failed", "delete refused; the Secret is unchanged")
 	}
 	meta := map[string]any{"namespace": f.Namespace, "secret": f.Secret, "environment": f.Env, "replacement": SDKSecret, "via": "platformctl secrets migrate", "host": opt.Host}
-	opt.DB.Audit("secret_migration.sdk_secret_deleted", "Project", f.ProjectID, meta)
-	o := outcome(f, "deleted", "")
+	o := audited(outcome(f, "deleted", ""), opt.DB.Audit("secret_migration.sdk_secret_deleted", "Project", f.ProjectID, meta))
 	self := f.Namespace + "/" + f.Secret
 	var users, unchecked []string
 	if !opt.KeepTokens && hash != "" {

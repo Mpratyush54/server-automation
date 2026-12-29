@@ -65,7 +65,7 @@ It shows the plan again and asks you to type `yes` (`--yes` skips the question, 
 2. **SDK secrets** are deleted only when no Deployment, StatefulSet, DaemonSet, CronJob, Job or Pod uses them any more (checked again just before the delete), they hold nothing besides the `cairn-sdk` keys, and `cairn-sdk` exists in that environment. Until then, the output lists the manifest lines to change.
 3. **The old SDK token** is revoked if it was a token Cairn issued for that project, and no other remaining Secret in any of the project's environments still carries it, also with `--namespace`. If an environment can't be checked, the token is kept and the output says so. Tokens are matched by their SHA-256, so the token itself never leaves the server. Use `--keep-tokens` if the token is also used outside the cluster, for example in CI.
 
-Every change is written to the audit log (`secret_migration.alias_adopted`, `secret_migration.sdk_secret_deleted`, `sdk_token.revoked`, and `secret_migration.alias_rolled_back` if a rollback happened).
+Every change is written to the audit log (`secret_migration.alias_adopted`, `secret_migration.sdk_secret_deleted`, `sdk_token.revoked`, and `secret_migration.alias_rolled_back` if a rollback happened). If a change was made but its audit entry could not be written, the output shows a warning next to it and the command exits with an error.
 
 Old ReplicaSets keep the Secret names of earlier revisions. If you roll a Deployment back to a revision from before the change, put the old Secret back first, or roll forward instead.
 

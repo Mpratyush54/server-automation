@@ -89,6 +89,16 @@ func Print(w io.Writer, rep Report, dryRun bool) {
 	}
 }
 
+// AuditFailed reports whether any change was made without its audit log entry.
+func AuditFailed(out []Outcome) bool {
+	for _, o := range out {
+		if o.AuditError != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // PrintOutcomes writes what --apply did.
 func PrintOutcomes(w io.Writer, out []Outcome) {
 	if len(out) == 0 {
@@ -101,6 +111,9 @@ func PrintOutcomes(w io.Writer, out []Outcome) {
 			line += " (" + o.Detail + ")"
 		}
 		fmt.Fprintln(w, line)
+		if o.AuditError != "" {
+			fmt.Fprintf(w, "  warning: %s\n", o.AuditError)
+		}
 	}
 }
 

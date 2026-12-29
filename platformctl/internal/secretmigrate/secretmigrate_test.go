@@ -656,6 +656,34 @@ func TestLastCopyOfATokenIsRevokedAfterBothAreDeleted(t *testing.T) {
 	}
 }
 
+func TestAuditFailureIsReportedOnTheOutcome(t *testing.T) {
+	f := scenario()
+	f.dbFail = map[string]bool{"INSERT INTO audit_logs (user_id, action, target_type, target_id, metadata)\nVALUES": true}
+	out := applyWith(t, f, "ghcr-pull", "old-sdk")
+	if len(out) != 2 {
+		t.Fatalf("outcomes %+v", out)
+	}
+	for _, o := range out {
+		if o.Result != "adopted" && o.Result != "deleted" {
+			t.Fatalf("the change itself still happens: %+v", o)
+		}
+		if o.AuditError == "" {
+			t.Fatalf("missing audit warning on %+v", o)
+		}
+	}
+	if !AuditFailed(out) {
+		t.Fatal("AuditFailed must report it")
+	}
+	var buf bytes.Buffer
+	PrintOutcomes(&buf, out)
+	if !strings.Contains(buf.String(), "warning: the audit log entry could not be written") {
+		t.Fatalf("output %q", buf.String())
+	}
+	if AuditFailed([]Outcome{{Result: "adopted"}}) {
+		t.Fatal("no warning without an audit error")
+	}
+}
+
 func TestKeepTokensSkipsRevocation(t *testing.T) {
 	f := scenario()
 	rep, _ := Detect(f.run, "")

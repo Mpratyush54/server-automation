@@ -92,13 +92,25 @@ func runSecretsMigrate(w io.Writer, in io.Reader) error {
 	if secretsMigrateJSON {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		if err := enc.Encode(out); err != nil {
+			return err
+		}
+		return applyError(out)
 	}
 	secretmigrate.PrintOutcomes(w, out)
+	return applyError(out)
+}
+
+// applyError makes the command exit non-zero when a change failed, or when a change was made
+// but could not be written to the audit log.
+func applyError(out []secretmigrate.Outcome) error {
 	for _, o := range out {
 		if o.Result == "failed" {
 			return errors.New("some changes failed; see above")
 		}
+	}
+	if secretmigrate.AuditFailed(out) {
+		return errors.New("some changes were made but could not be written to the audit log; see the warnings above")
 	}
 	return nil
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Mpratyush54/SERVER-automation/platformctl/internal/secretmigrate"
 )
 
 // secretsFake: one namespace with an unreferenced hand-made SDK secret next to cairn-sdk.
@@ -92,5 +94,17 @@ func TestUpgradeSecretsNoticeIsOneLine(t *testing.T) {
 	upgradeSecretsNotice(&out)
 	if out.Len() != 0 {
 		t.Fatalf("a failed detection must print nothing, got %q", out.String())
+	}
+}
+
+func TestApplyErrorOnFailureOrMissingAudit(t *testing.T) {
+	if applyError([]secretmigrate.Outcome{{Result: "adopted"}, {Result: "deleted"}}) != nil {
+		t.Fatal("clean run must succeed")
+	}
+	if err := applyError([]secretmigrate.Outcome{{Result: "deleted", AuditError: "x"}}); err == nil || !strings.Contains(err.Error(), "audit log") {
+		t.Fatalf("missing audit entry must fail the command, got %v", err)
+	}
+	if err := applyError([]secretmigrate.Outcome{{Result: "failed"}}); err == nil {
+		t.Fatal("a failed change must fail the command")
 	}
 }

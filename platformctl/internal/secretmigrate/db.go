@@ -166,7 +166,8 @@ const AuditSQL = `INSERT INTO audit_logs (user_id, action, target_type, target_i
 VALUES (NULL, :'action', :'target_type', NULLIF(:'target', '')::uuid, :'meta'::jsonb);
 `
 
-// Audit writes an audit entry; a failure is reported on the outcome by the caller's log only.
+// Audit writes an audit entry. A failure is reported on the outcome (Outcome.AuditError) and
+// makes the command exit non-zero.
 func (d *DB) Audit(action, targetType, targetID string, meta map[string]any) error {
 	if !uuidRe.MatchString(targetID) {
 		targetID = ""
