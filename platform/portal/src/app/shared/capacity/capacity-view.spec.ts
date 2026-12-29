@@ -17,7 +17,8 @@ describe('capacity views', () => {
   it('says when the server is filling up or pods wait', () => {
     expect(capacityHeadline(full)).toEqual({ tone: 'warn', text: 'The server is getting full: 77% of CPU is reserved.' });
     expect(capacityHeadline({ ...full, level: 'full', pendingCount: 3 })?.text).toBe('3 pods are waiting for room on the server. 77% of CPU is reserved.');
-    expect(capacityHeadline({ ...full, level: 'full', pending: [{ name: 'a' }] })?.text).toContain('1 pod is waiting');
+    // The API always sends pendingCount; without it the pending list is counted.
+    expect(capacityHeadline({ level: 'full', percent: full.percent, pending: [{ name: 'a' }] })?.text).toContain('1 pod is waiting');
     expect(capacityHeadline({ ...full, level: 'ok' })).toBeNull();
   });
 
