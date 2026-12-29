@@ -63,9 +63,10 @@ func runSecretsMigrate(w io.Writer, in io.Reader) error {
 		return err
 	}
 	if secretsMigrateJSON && !secretsMigrateApply {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(rep)
+		return writeJSON(w, rep)
+	}
+	if secretsMigrateJSON {
+		return runSecretsMigrateApplyJSON(w, rep)
 	}
 	secretmigrate.Print(w, rep, !secretsMigrateApply)
 	if !secretsMigrateApply || rep.Actionable() == 0 {
@@ -89,16 +90,48 @@ func runSecretsMigrate(w io.Writer, in io.Reader) error {
 	host, _ := os.Hostname()
 	out := secretmigrate.Apply(secretsRunner, rep, secretmigrate.Options{Host: host, KeepTokens: secretsMigrateKeepTokens, DB: db})
 	fmt.Fprintln(w)
-	if secretsMigrateJSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(out); err != nil {
-			return err
-		}
-		return applyError(out)
-	}
 	secretmigrate.PrintOutcomes(w, out)
 	return applyError(out)
+}
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// applyJSON is the single document --json --apply prints: the plan and what was done.
+type applyJSON struct {
+	Findings []secretmigrate.Finding `json:"findings"`
+	Errors   []string                `json:"errors,omitempty"`
+	Outcomes []secretmigrate.Outcome `json:"outcomes"`
+}
+
+// runSecretsMigrateApplyJSON prints only JSON on stdout: no plan text and no prompt (--yes is
+// required), and errors that stop the run go to stderr through the returned error.
+func runSecretsMigrateApplyJSON(w io.Writer, rep secretmigrate.Report) error {
+	doc := applyJSON{Findings: rep.Findings, Errors: rep.Errors, Outcomes: []secretmigrate.Outcome{}}
+	if doc.Findings == nil {
+		doc.Findings = []secretmigrate.Finding{}
+	}
+	if rep.Actionable() == 0 {
+		return writeJSON(w, doc)
+	}
+	if !secretsMigrateYes {
+		return errors.New("--json with --apply needs --yes: a confirmation prompt would mix text into the JSON; review the plan with --json first")
+	}
+	db, err := secretmigrate.OpenDB(secretsRunner)
+	if err != nil {
+		return fmt.Errorf("%w; nothing changed (changes are audit-logged in the platform database)", err)
+	}
+	host, _ := os.Hostname()
+	if out := secretmigrate.Apply(secretsRunner, rep, secretmigrate.Options{Host: host, KeepTokens: secretsMigrateKeepTokens, DB: db}); len(out) > 0 {
+		doc.Outcomes = out
+	}
+	if err := writeJSON(w, doc); err != nil {
+		return err
+	}
+	return applyError(doc.Outcomes)
 }
 
 // applyError makes the command exit non-zero when a change failed, or when a change was made
@@ -144,7 +177,7 @@ func init() {
 	f.BoolVar(&secretsMigrateYes, "yes", false, "with --apply: confirm without a prompt")
 	f.BoolVar(&secretsMigrateKeepTokens, "keep-tokens", false, "do not revoke the SDK token of a deleted SDK secret")
 	f.StringVar(&secretsMigrateNamespace, "namespace", "", "only this environment namespace")
-	f.BoolVar(&secretsMigrateJSON, "json", false, "print JSON")
+	f.BoolVar(&secretsMigrateJSON, "json", false, "print JSON only (with --apply: one document with the plan and the outcomes; needs --yes)")
 	secretsCmd.AddCommand(secretsMigrateCmd)
 	rootCmd.AddCommand(secretsCmd)
 }

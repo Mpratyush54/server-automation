@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -106,5 +108,94 @@ func TestApplyErrorOnFailureOrMissingAudit(t *testing.T) {
 	}
 	if err := applyError([]secretmigrate.Outcome{{Result: "failed"}}); err == nil {
 		t.Fatal("a failed change must fail the command")
+	}
+}
+
+// secretsApplyFake extends secretsFake with what --apply needs: the database pod and psql, the
+// token read, the delete, and the namespace scan before a revocation.
+func secretsApplyFake(calls *[]string, auditFails bool) func(string, string, ...string) (string, error) {
+	base := secretsFake(calls)
+	return func(stdin string, name string, args ...string) (string, error) {
+		j := strings.Join(args, " ")
+		switch {
+		case strings.Contains(j, " exec -i "):
+			*calls = append(*calls, j)
+			switch {
+			case strings.Contains(stdin, "SELECT 'ok=1'"):
+				return "ok=1\n", nil
+			case strings.Contains(stdin, "UPDATE sdk_credentials"):
+				return "revoked=99999999-0000-0000-0000-000000000001\n", nil
+			case strings.Contains(stdin, "INSERT INTO audit_logs") && auditFails:
+				return "", errors.New("psql failed")
+			}
+			return "", nil
+		case strings.Contains(j, "-n databases get pods"):
+			*calls = append(*calls, j)
+			return "postgresql-0", nil
+		case strings.Contains(j, "secret platform-env"):
+			*calls = append(*calls, j)
+			return base64.StdEncoding.EncodeToString([]byte("platform")), nil
+		case strings.Contains(j, "get secret app-sdk -o jsonpath={.data.PLATFORM_SDK_TOKEN}"):
+			*calls = append(*calls, j)
+			return base64.StdEncoding.EncodeToString([]byte("sdk_live_fixture")), nil
+		case strings.Contains(j, "get secret cairn-sdk -o jsonpath={.data.PLATFORM_SDK_TOKEN}"):
+			*calls = append(*calls, j)
+			return base64.StdEncoding.EncodeToString([]byte("sdk_managed_fixture")), nil
+		case strings.Contains(j, "delete secret app-sdk"):
+			*calls = append(*calls, j)
+			return "", nil
+		}
+		return base(stdin, name, args...)
+	}
+}
+
+func TestSecretsMigrateJSONApplyPrintsOnlyJSON(t *testing.T) {
+	resetSecretsFlags(t)
+	var calls []string
+	secretsRunner = secretsApplyFake(&calls, false)
+	secretsMigrateApply, secretsMigrateJSON = true, true
+	var out bytes.Buffer
+	if err := runSecretsMigrate(&out, strings.NewReader("")); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("--json --apply without --yes must refuse, got %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing may be printed before the refusal, got %q", out.String())
+	}
+	secretsMigrateYes = true
+	if err := runSecretsMigrate(&out, strings.NewReader("")); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Findings []map[string]any `json:"findings"`
+		Outcomes []map[string]any `json:"outcomes"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(out.Bytes()))
+	if err := dec.Decode(&doc); err != nil {
+		t.Fatalf("output is not JSON: %v\n%s", err, out.String())
+	}
+	if dec.More() {
+		t.Fatalf("more than one JSON document:\n%s", out.String())
+	}
+	if len(doc.Findings) != 1 || len(doc.Outcomes) != 1 || doc.Outcomes[0]["result"] != "deleted" {
+		t.Fatalf("document %+v", doc)
+	}
+	if strings.Contains(out.String(), "Hand-made Secrets") {
+		t.Fatal("the text plan leaked into the JSON")
+	}
+}
+
+func TestSecretsMigrateJSONApplyFailsWhenAuditFails(t *testing.T) {
+	resetSecretsFlags(t)
+	var calls []string
+	secretsRunner = secretsApplyFake(&calls, true)
+	secretsMigrateApply, secretsMigrateJSON, secretsMigrateYes = true, true, true
+	var out bytes.Buffer
+	err := runSecretsMigrate(&out, strings.NewReader(""))
+	if err == nil || !strings.Contains(err.Error(), "audit log") {
+		t.Fatalf("want audit error, got %v", err)
+	}
+	var doc map[string]any
+	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil || !strings.Contains(out.String(), "auditError") {
+		t.Fatalf("JSON %v\n%s", jerr, out.String())
 	}
 }

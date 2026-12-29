@@ -51,7 +51,7 @@ shop-production-3f9c0e1a2b4d5e6f (environment production)
 1 change(s) ready. Run `platformctl secrets migrate --apply` to make them (asks before changing anything).
 ```
 
-`--namespace <name>` checks one environment, `--json` prints JSON. `platformctl upgrade` prints a one-line notice pointing to this command when it finds something.
+`--namespace <name>` checks one environment, `--json` prints JSON. With `--apply`, `--json` prints one JSON document with the plan (`findings`) and what was done (`outcomes`), and nothing else; it needs `--yes`, because a question would break the JSON. `platformctl upgrade` prints a one-line notice pointing to this command when it finds something.
 
 When the plan looks right:
 
