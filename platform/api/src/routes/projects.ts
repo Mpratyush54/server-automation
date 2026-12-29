@@ -34,6 +34,8 @@ import { argoRepoUrl, requestRepoCredentialSync } from '../lib/argocd-repo-creds
 import { RepositoryInUseError, isRepositoryConflict, repositoryKey, setProjectRepository } from '../lib/repository-binding';
 import { IsNull, Not } from 'typeorm';
 import { deployerIds, listedDeployments } from '../lib/project-list';
+import { contract } from '../lib/contract';
+import type { CreatedSdkTokenDto, ProjectDetailDto, ProjectListItemDto, ProjectMemberDto, SdkTokenDto, SuccessMessage } from '../contracts';
 
 /** Unique violation of the active-name index (a concurrent create or rename won the name). */
 function isProjectNameConflict(err: any): boolean {
@@ -80,10 +82,10 @@ router.get('/projects', expressAuthenticate, async (req: Request, res: Response)
         for (const u of users || []) if (u?.id && u.name) namesById.set(u.id, u.name);
       } catch { /* names are optional */ }
     }
-    return res.json(projects.map((p) => {
+    return res.json(contract<ProjectListItemDto[]>(projects.map((p) => {
       const listed = { ...p, deployments: listedDeployments(p.deployments, namesById) };
       return p.isActive === false ? { ...listed, deleting: true } : listed;
-    }));
+    })));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -194,7 +196,7 @@ router.get('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
       const settings = await baselineSettings(project.id, env.name).catch(() => undefined);
       return namespaceBaselineStatus(project.id, env, undefined, undefined, settings);
     }));
-    return res.json({ ...project, namespaceBaselines });
+    return res.json(contract<ProjectDetailDto>({ ...project, namespaceBaselines }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -392,7 +394,7 @@ router.get('/projects/:projectId/tokens', expressAuthenticate, async (req: Reque
       managed: t.managed === true,
       createdAt: t.createdAt
     }));
-    return res.json(maskedTokens);
+    return res.json(contract<SdkTokenDto[]>(maskedTokens));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -437,14 +439,14 @@ router.post('/projects/:projectId/tokens', expressAuthenticate, expressRequireRo
     });
 
     // Return the plaintext token only this once!
-    return res.status(201).json({
+    return res.status(201).json(contract<CreatedSdkTokenDto>({
       id: saved.id,
       name: saved.name,
       token: rawToken, // Return plaintext so developer can copy it
       kind,
       status: saved.status,
       createdAt: saved.createdAt
-    });
+    }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -471,7 +473,7 @@ router.delete('/projects/:projectId/tokens/:tokenId', expressAuthenticate, expre
       ip: req.ip,
     });
 
-    return res.json({ success: true, message: 'SDK Token revoked' });
+    return res.json(contract<SuccessMessage>({ success: true, message: 'SDK Token revoked' }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -649,7 +651,7 @@ router.get('/projects/:id/members', expressAuthenticate, async (req: Request, re
       ? await ds.getRepository(User).find({ where: { id: In(members.map((m) => m.userId)) } })
       : [];
     const byId = new Map(users.map((u) => [u.id, u]));
-    return res.json(members.map((m) => {
+    return res.json(contract<ProjectMemberDto[]>(members.map((m) => {
       const u = byId.get(m.userId);
       return {
         id: m.id,
@@ -662,7 +664,7 @@ router.get('/projects/:id/members', expressAuthenticate, async (req: Request, re
           ? { id: u.id, name: u.name, email: u.email, username: u.username, platformRole: u.role }
           : null,
       };
-    }));
+    })));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

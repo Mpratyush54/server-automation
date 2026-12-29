@@ -7,6 +7,8 @@ import { NewProjectComponent } from './new-project.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { DialogService, ToastService } from '../../shared/feedback/feedback.service';
+import { asContract } from '../../testing/fixture';
+import type { ProjectListItemDto } from '../../contracts';
 
 const created = {
   id: 'p-new', name: 'shop',
@@ -25,7 +27,7 @@ describe('NewProjectComponent', () => {
     ]);
     dialog = jasmine.createSpyObj('DialogService', ['confirm']);
     toast = jasmine.createSpyObj('ToastService', ['ok', 'error']);
-    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'blog' }]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([{ id: 'p1', name: 'blog' }])));
     api.getIntegrations.and.returnValue(throwError(() => ({ status: 403 })));
     api.getUsers.and.returnValue(of([{ id: 'me', name: 'Asha' }, { id: 'u-ben', name: 'Ben', email: 'ben@example.com' }]));
     await TestBed.configureTestingModule({

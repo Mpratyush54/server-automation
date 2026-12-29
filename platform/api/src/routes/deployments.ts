@@ -22,6 +22,8 @@ import { deploymentNeverRan, deployTrigger, visibleDeployments } from '../lib/pu
 import { currentAuditAgent } from '../lib/audit-context';
 import { DeployFolderError, normalizeDeployFolder } from '../lib/deploy-folder';
 import { assertHostsFree, environmentHost, HostConflictError } from '../lib/host-conflicts';
+import { contract } from '../lib/contract';
+import type { DeploymentDto, DeployResponse, RestartResponse, RollbackResponse } from '../contracts';
 
 /**
  * One mutating deployment operation per project environment at a time (issue #23):
@@ -73,7 +75,7 @@ router.get('/deployments/:projectId', expressAuthenticate, async (req: Request, 
     });
     // Pushes that started nothing are hidden unless asked for (?includeSkipped=true).
     const includeSkipped = ['true', '1'].includes(String(req.query.includeSkipped || '').toLowerCase());
-    return res.json(visibleDeployments(deployments, includeSkipped));
+    return res.json(contract<DeploymentDto[]>(visibleDeployments(deployments, includeSkipped)));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -208,7 +210,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
         });
       });
 
-      return res.status(201).json({ ...saved, operationId });
+      return res.status(201).json(contract<DeployResponse>({ ...saved, operationId }));
     } finally {
       if (!handedOff) await lock.release();
     }
@@ -266,7 +268,7 @@ router.post('/rollback', expressAuthenticate, expressRequireRole([UserRole.DEVOP
       setImmediate(() => runOperation(operationId, { lock }).catch(err => console.error('[rollback]', err.message)));
       await logAudit({ userId: (req as AuthenticatedRequest).user?.id, action: 'deployment.rollback_requested', targetType: 'Deployment', targetId: current.id,
         metadata: { rollbackDeploymentId: saved.id, targetDeploymentId: previous.id, reason: body.reason.trim() }, ip: req.ip });
-      return res.status(201).json({ newDeployment: saved, operationId });
+      return res.status(201).json(contract<RollbackResponse>({ newDeployment: saved, operationId }));
     } finally {
       if (!handedOff) await lock.release();
     }
@@ -293,7 +295,7 @@ router.post('/deployments/:id/restart', expressAuthenticate, expressRequireRole(
       deployment.metadata = { ...(deployment.metadata || {}), lastRestartAt: new Date().toISOString() };
       await repo.save(deployment);
 
-      return res.json({ message: 'Restart triggered', deployment });
+      return res.json(contract<RestartResponse>({ message: 'Restart triggered', deployment }));
     } finally {
       await lock.release();
     }
@@ -329,7 +331,7 @@ router.patch('/deployments/:id/scale', expressAuthenticate, expressRequireRole([
         ip: req.ip,
       });
 
-      return res.json(dep);
+      return res.json(contract<DeploymentDto>(dep));
     } finally {
       await lock.release();
     }
@@ -362,7 +364,7 @@ router.post('/deployments/:id/terminate', expressAuthenticate, expressRequireRol
         ip: req.ip,
       });
 
-      return res.json(dep);
+      return res.json(contract<DeploymentDto>(dep));
     } finally {
       await lock.release();
     }

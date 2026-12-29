@@ -10,6 +10,8 @@
  *   PUT  /usage/settings
  */
 import { Router, Request, Response, NextFunction } from 'express';
+import { contract } from '../lib/contract';
+import type { FleetUsageDto, ProjectUsageDto, UsageQuotaDto } from '../contracts';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
 import { UsageDailyRollup } from '../entities/UsageDailyRollup';
@@ -183,7 +185,7 @@ router.get('/projects/:projectId/usage', expressAuthenticate, safe(async (req, r
   const quota = publicQuota(quotaRow, projectId);
   const bars = quotaBars(usageAgainstQuota(totals), quota);
 
-  res.json({
+  res.json(contract<ProjectUsageDto>({
     projectId,
     from: range.from,
     to: range.to,
@@ -204,7 +206,7 @@ router.get('/projects/:projectId/usage', expressAuthenticate, safe(async (req, r
     })),
     quota,
     quotaBars: bars,
-  });
+  }));
 }));
 
 router.get('/projects/:projectId/usage/export.csv', expressAuthenticate, safe(async (req, res) => {
@@ -236,7 +238,7 @@ router.get('/projects/:projectId/usage/quota', expressAuthenticate, safe(async (
   if (!(await projectAccess(req, res, ProjectAccessRole.VIEWER))) return;
   const ds = await getDb();
   const row = await ds.getRepository(UsageQuota).findOne({ where: { projectId: req.params.projectId } });
-  res.json(publicQuota(row, req.params.projectId));
+  res.json(contract<UsageQuotaDto>(publicQuota(row, req.params.projectId)));
 }));
 
 router.put('/projects/:projectId/usage/quota', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS, UserRole.TECH_LEAD]), safe(async (req, res) => {
@@ -255,7 +257,7 @@ router.put('/projects/:projectId/usage/quota', expressAuthenticate, expressRequi
     // Best-effort: apply to live namespaces; failures are logged, not fatal to the save.
     void applyProjectResourceQuota(req.params.projectId, saved.resourceQuota);
   }
-  res.json(publicQuota(saved, req.params.projectId));
+  res.json(contract<UsageQuotaDto>(publicQuota(saved, req.params.projectId)));
 }));
 
 // ---------------------------------------------------------------------------
@@ -330,7 +332,7 @@ router.get('/usage', expressAuthenticate, expressRequireRole([UserRole.ADMIN, Us
     { cpu: 0, memory: 0, storage: 0, bandwidth: 0, build: 0, serverShare: 0, total: 0 },
   );
 
-  res.json({
+  res.json(contract<FleetUsageDto>({
     from: range.from,
     to: range.to,
     currency: prices.currency,
@@ -347,7 +349,7 @@ router.get('/usage', expressAuthenticate, expressRequireRole([UserRole.ADMIN, Us
       serverShare: Number(fleetCost.serverShare.toFixed(4)),
       total: Number(fleetCost.total.toFixed(4)),
     },
-  });
+  }));
 }));
 
 router.get('/usage/export.csv', expressAuthenticate, expressRequireRole([UserRole.ADMIN, UserRole.DEVOPS]), safe(async (req, res) => {

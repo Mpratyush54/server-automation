@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
+import type { ProjectUsageDto } from '../../contracts';
 
 interface QuotaBar {
   used: number;
@@ -129,7 +130,7 @@ export class ProjectUsageComponent implements OnChanges {
   private auth = inject(AuthService);
   private toast = inject(ToastService);
 
-  report: any = null;
+  report: ProjectUsageDto | null = null;
   error = '';
   busy = false;
   canEditQuota = this.auth.isTechLeadOrDevOps();

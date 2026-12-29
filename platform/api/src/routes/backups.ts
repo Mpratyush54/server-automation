@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { contract } from '../lib/contract';
+import type { BackupOverview, ProjectBackupCoverage } from '../contracts';
 import * as k8s from '@kubernetes/client-node';
 import { AuthenticatedRequest, expressAuthenticate, expressRequireRole } from '../middleware/auth';
 import { UserRole } from '../entities/User';
@@ -92,7 +94,7 @@ async function backupState() {
 router.get('/settings/backups', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req, res) => {
   try {
     const { items, history, storage, pg, settings } = await backupState();
-    return res.json(backupOverview(items, storage, pg, settings, history));
+    return res.json(contract<BackupOverview>(backupOverview(items, storage, pg, settings, history)));
   } catch { return res.status(503).json({ error: 'Backup status unavailable' }); }
 });
 
@@ -107,7 +109,7 @@ router.get('/projects/:projectId/backups/coverage', expressAuthenticate, async (
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
     const { items, storage, pg, settings } = await backupState();
     const backup = items.find(i => i.operation === 'backup')?.status ?? null;
-    return res.json(projectBackupCoverage(backup, settings, storage, pg));
+    return res.json(contract<ProjectBackupCoverage>(projectBackupCoverage(backup, settings, storage, pg)));
   } catch { return res.status(503).json({ error: 'Backup status unavailable' }); }
 });
 

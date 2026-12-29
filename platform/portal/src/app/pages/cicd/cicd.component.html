@@ -56,7 +56,7 @@
       </div>
       <div class="ci-body">
         @if (helm) {
-          <pre class="ci-code">{{ helm | json }}</pre>
+          <pre class="ci-code">{{ helm }}</pre>
         } @else {
           <p class="ci-empty">Select Generate to create this file for {{ projectName }}.</p>
         }
@@ -69,7 +69,7 @@
       </div>
       <div class="ci-body">
         @if (k8s) {
-          <pre class="ci-code">{{ k8s | json }}</pre>
+          <pre class="ci-code">{{ k8s }}</pre>
         } @else {
           <p class="ci-empty">Select Generate to create this file for {{ projectName }}.</p>
         }

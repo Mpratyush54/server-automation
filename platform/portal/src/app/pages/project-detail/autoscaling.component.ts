@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { fitWarning } from '../../shared/capacity/capacity-view';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
+import type { AutoscalingWorkloadDto, EnvironmentAutoscalingDto } from '../../contracts';
 
 @Component({
   selector: 'app-autoscaling',
@@ -19,7 +20,7 @@ export class AutoscalingComponent implements OnChanges {
   @Input() canEdit = false;
   settings: any = { enabled: false, minReplicas: 1, maxReplicas: 3, targetCpuPercent: 70 };
   capabilities = { rps: false, scaleToZero: false };
-  workloads: any[] = [];
+  workloads: AutoscalingWorkloadDto[] = [];
   namespace = '';
   /** False when the environment was never deployed (no namespace yet); the saved settings still show. */
   deployed = true;
@@ -44,7 +45,7 @@ export class AutoscalingComponent implements OnChanges {
     finally { this.loading = false; }
   }
 
-  private accept(result: any) {
+  private accept(result: EnvironmentAutoscalingDto) {
     this.settings = { ...result.settings };
     this.capabilities = result.capabilities;
     this.workloads = result.workloads;

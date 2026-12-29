@@ -19,6 +19,7 @@ import { OperationProgressComponent } from '../../shared/operation-progress.comp
 import { GitConnectComponent } from './git-connect.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '../dashboard/dashboard-model';
+import type { BackupItem, BackupOverview } from '../../contracts';
 
 @Component({
   selector: 'app-settings',
@@ -352,7 +353,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
     }
     @if (backupStale) {
       <p class="st-body st-msg st-err" role="alert" data-testid="backup-stale">
-        {{ backupStale }} The nightly backup is set up but has not finished a backup since {{ backupOverview.lastFullBackupAt | date:'medium' }}.
+        {{ backupStale }} The nightly backup is set up but has not finished a backup since {{ backupOverview?.lastFullBackupAt | date:'medium' }}.
         Check the <code>platform-backup-nightly</code> job in the <code>platform</code> namespace.
       </p>
     }
@@ -360,33 +361,33 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
       <ul class="st-backups" aria-label="Where backups are stored">
         <li>
           <span class="st-backups-label">Stored in</span>
-          @if (backupOverview.storage?.target; as target) {
+          @if (backupOverview.storage.target; as target) {
             <span class="status status-ok">Off-site</span>
             <span class="secondary">{{ target.endpoint || target.endpointHost }}/{{ target.bucket }}{{ target.prefix ? '/' + target.prefix : '' }}</span>
           } @else {
             <span class="status status-warn">This server only</span>
           }
         </li>
-        @if (backupOverview.postgres?.engine === 'cnpg') {
+        @if (backupOverview.postgres?.engine === 'cnpg' ? backupOverview.postgres : null; as pg) {
           <li>
             <span class="st-backups-label">Database change log</span>
-            <span class="status" [ngClass]="backupOverview.postgres.archiving === 'ok' ? 'status-ok' : backupOverview.postgres.archiving === 'failing' ? 'status-down' : 'status-warn'">{{ archiveWord(backupOverview.postgres.archiving) }}</span>
-            @if (backupOverview.postgres.lastArchivedWalAt) {
-              <span class="secondary">last saved {{ backupOverview.postgres.lastArchivedWalAt | date:'medium' }}</span>
+            <span class="status" [ngClass]="pg.archiving === 'ok' ? 'status-ok' : pg.archiving === 'failing' ? 'status-down' : 'status-warn'">{{ archiveWord(pg.archiving) }}</span>
+            @if (pg.lastArchivedWalAt) {
+              <span class="secondary">last saved {{ pg.lastArchivedWalAt | date:'medium' }}</span>
             }
           </li>
           <li>
             <span class="st-backups-label">Last database snapshot</span>
-            @if (backupOverview.postgres.lastBaseBackupAt) {
-              <span class="secondary">{{ backupOverview.postgres.lastBaseBackupAt | date:'medium' }}</span>
+            @if (pg.lastBaseBackupAt) {
+              <span class="secondary">{{ pg.lastBaseBackupAt | date:'medium' }}</span>
             } @else {
               <span class="muted">None yet</span>
             }
           </li>
           <li>
             <span class="st-backups-label">Restore to any moment</span>
-            @if (backupOverview.postgres.recoveryWindow?.from) {
-              <span class="secondary">from {{ backupOverview.postgres.recoveryWindow.from | date:'medium' }} to {{ backupOverview.postgres.recoveryWindow.to | date:'medium' }}</span>
+            @if (pg.recoveryWindow.from) {
+              <span class="secondary">from {{ pg.recoveryWindow.from | date:'medium' }} to {{ pg.recoveryWindow.to | date:'medium' }}</span>
             } @else {
               <span class="muted">Available after the first database snapshot</span>
             }
@@ -437,7 +438,7 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
       @if (backupOverview?.history?.length) {
         <h3 class="st-backups-head" id="st-backups-history">Recent backups</h3>
         <ul class="st-backups" aria-labelledby="st-backups-history" data-testid="backup-history">
-          @for (run of backupOverview.history; track run.id + run.finishedAt) {
+          @for (run of backupOverview?.history || []; track run.id + run.finishedAt) {
             <li>
               <span class="st-backups-label">{{ run.finishedAt | date:'medium' }}</span>
               <span class="status" [ngClass]="run.success ? 'status-ok' : 'status-down'">{{ run.success ? 'Passed' : 'Failed' }}</span>
@@ -518,9 +519,9 @@ import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '..
 })
 export class SettingsComponent implements OnInit {
   activeTab = 'login';
-  backupStatus: any[] = [];
+  backupStatus: BackupItem[] = [];
   /** Where backups go and the PostgreSQL recovery window (#186). */
-  backupOverview: any = null;
+  backupOverview: BackupOverview | null = null;
   backupError = '';
   storageProviders: any[] = [];
   storageTestResults: Record<string, any> = {};

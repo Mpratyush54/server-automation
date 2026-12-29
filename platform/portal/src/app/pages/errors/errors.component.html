@@ -80,7 +80,7 @@
     </p>
     <div class="er-triage">
       <div class="form-group"><label for="err-assignee">Assignee</label>
-        <select id="err-assignee" [(ngModel)]="assignee"><option value="">Unassigned</option><option *ngFor="let m of members" [value]="m.userId || m.user_id">{{m.user?.name || m.user?.email || m.userId || m.user_id}}</option></select></div>
+        <select id="err-assignee" [(ngModel)]="assignee"><option value="">Unassigned</option><option *ngFor="let m of members" [value]="m.userId">{{m.user?.name || m.user?.email || m.userId}}</option></select></div>
       <button type="button" class="btn" (click)="triage(undefined)">Assign</button>
       <button type="button" class="btn btn-primary" (click)="triage('resolved')">Resolve</button>
       <button type="button" class="btn btn-ghost" (click)="triage('open')">Reopen</button>
@@ -88,7 +88,7 @@
     </div>
   </div>
 
-  <div *ngIf="!detail.events?.length" class="empty-state er-no-events" data-testid="error-detail-no-events">
+  <div *ngIf="!detail.events.length" class="empty-state er-no-events" data-testid="error-detail-no-events">
     <strong>No stored events for this issue</strong>
     Older events are removed under the retention policy.
   </div>

@@ -5,6 +5,8 @@ import { AlertingComponent } from './alerting.component';
 import { AlertingApiService } from './alerting-api.service';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { asContract } from '../../testing/fixture';
+import type { AlertIncidentDto, ProjectListItemDto } from '../../contracts';
 
 describe('AlertingComponent', () => {
   let alerting: jasmine.SpyObj<AlertingApiService>;
@@ -12,11 +14,11 @@ describe('AlertingComponent', () => {
   beforeEach(async () => {
     alerting = jasmine.createSpyObj('AlertingApiService', ['status', 'allIncidents', 'list', 'create', 'update', 'remove', 'ack', 'resolve', 'testChannel', 'sloStatus', 'testEvent']);
     alerting.status.and.returnValue(of({ mode: 'api' }));
-    alerting.allIncidents.and.returnValue(of([{ id: 'i1', projectId: 'p1', status: 'firing', severity: 'critical', title: 'High errors', source: 'monitor', eventCount: 2, firstSeenAt: new Date().toISOString() }]));
+    alerting.allIncidents.and.returnValue(of(asContract<AlertIncidentDto[]>([{ id: 'i1', projectId: 'p1', status: 'firing', severity: 'critical', title: 'High errors', source: 'monitor', eventCount: 2, firstSeenAt: new Date().toISOString() }])));
     alerting.list.and.returnValue(of([]));
     alerting.ack.and.returnValue(of({}));
     const api = jasmine.createSpyObj('ApiService', ['getProjects']);
-    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'shop' }]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([{ id: 'p1', name: 'shop' }])));
     await TestBed.configureTestingModule({
       imports: [AlertingComponent],
       providers: [provideRouter([]), { provide: AlertingApiService, useValue: alerting }, { provide: ApiService, useValue: api }],
@@ -80,11 +82,11 @@ describe('AlertingComponent', () => {
   });
 
   it('links incident titles only to internal paths', async () => {
-    alerting.allIncidents.and.returnValue(of([
+    alerting.allIncidents.and.returnValue(of(asContract<AlertIncidentDto[]>([
       { id: 'i1', projectId: 'p1', status: 'firing', severity: 'critical', title: 'Synthetic failing', url: '/projects/p1/synthetics?check=c1', source: 'synthetics', eventCount: 1, firstSeenAt: new Date().toISOString() },
       { id: 'i2', projectId: 'p1', status: 'firing', severity: 'warning', title: 'External', url: 'https://evil.test/x', source: 'monitor', eventCount: 1, firstSeenAt: new Date().toISOString() },
       { id: 'i3', projectId: 'p1', status: 'firing', severity: 'warning', title: 'Script', url: 'javascript:alert(1)', source: 'monitor', eventCount: 1, firstSeenAt: new Date().toISOString() },
-    ]));
+    ])));
     const fixture = TestBed.createComponent(AlertingComponent);
     await fixture.componentInstance.ngOnInit();
     fixture.detectChanges();

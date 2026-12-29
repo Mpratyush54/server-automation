@@ -6,13 +6,15 @@ import { of, throwError } from 'rxjs';
 import { ProjectsComponent, VIEW_KEY, filterRows, sortRows, toRows } from './projects.component';
 import { ApiService } from '../../services/api.service';
 import { DialogService, ToastService } from '../../shared/feedback/feedback.service';
+import { asContract } from '../../testing/fixture';
+import type { ProjectListItemDto } from '../../contracts';
 
 const ago = (m: number) => new Date(Date.now() - m * 60000).toISOString();
 
-const sample = () => [
+const sample = () => asContract<ProjectListItemDto[]>([
   { id: 'p-shop', name: 'shop', stack: 'nodejs', repositoryUrl: 'https://github.com/acme/shop', domain: 'shop.example.com',
     environments: [{ id: 'e1', name: 'production', domain: 'shop.example.com' }],
-    deployments: [{ id: 'd1', version: 'v1.8.2', status: 'deployed', environmentId: 'e1', createdAt: ago(2), deployedBy: 'asha@example.com' }] },
+    deployments: [{ id: 'd1', version: 'v1.8.2', status: 'deployed', environmentId: 'e1', createdAt: ago(2), deployedBy: { id: 'u-asha', name: 'asha' } }] },
   { id: 'p-api', name: 'billing-api', stack: 'python', repositoryUrl: 'git@gitlab.com:acme/billing-api.git',
     environments: [{ id: 'e2', name: 'production' }],
     deployments: [{ id: 'x1', version: 'v0.9.3', status: 'failed', environmentId: 'e2', createdAt: ago(14) }] },
@@ -20,7 +22,7 @@ const sample = () => [
     environments: [{ id: 'e3', name: 'production' }], deployments: [] },
   { id: 'p-alpha', name: 'alpha', stack: 'angular', environments: [{ id: 'e4', name: 'staging' }],
     deployments: [{ id: 'a1', version: 'v0.1.0', status: 'deployed', environmentId: 'e4', createdAt: ago(600) }] },
-];
+]);
 
 describe('projects list model', () => {
   it('reuses the dashboard status rules and adds repository and stack', () => {
@@ -79,7 +81,7 @@ describe('ProjectsComponent', () => {
         { provide: ToastService, useValue: toast },
       ],
     }).compileComponents();
-    api.getProjects.and.returnValue(of(sample()));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>(sample())));
     api.getProjectDeletion.and.returnValue(of({ status: 'none', operation: null }));
   });
 
@@ -101,7 +103,7 @@ describe('ProjectsComponent', () => {
   });
 
   it('shows the welcome state pointing to the wizard when there are no projects', async () => {
-    api.getProjects.and.returnValue(of([]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([])));
     const fixture = await render();
     const link: HTMLAnchorElement = fixture.nativeElement.querySelector('[data-testid="pj-empty-new"]');
     expect(link).toBeTruthy();
@@ -163,7 +165,7 @@ describe('ProjectsComponent', () => {
   it('reloads the list when the dialog is closed while deleting goes on', async () => {
     const fixture = await render();
     fixture.componentInstance.delete({ id: 'p-shop', name: 'shop' });
-    api.getProjects.and.returnValue(of(sample().map((p: any) => (p.id === 'p-shop' ? { ...p, isActive: false, deleting: true } : p))));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>(sample().map((p: any) => (p.id === 'p-shop' ? { ...p, isActive: false, deleting: true } : p)))));
     await fixture.componentInstance.onDeleteClosed('left');
     expect(api.getProjects).toHaveBeenCalledTimes(2);
     const row = fixture.componentInstance.rows.find((r) => r.id === 'p-shop')!;

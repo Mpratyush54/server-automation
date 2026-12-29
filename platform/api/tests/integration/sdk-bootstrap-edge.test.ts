@@ -575,6 +575,32 @@ describe('SDK API Metrics', () => {
       expect(r.status).toBe(401);
     });
   });
+
+  // The portal's Services page reads this list.
+  describe('GET /api/sdk/registrations (JWT auth)', () => {
+    it('200 — lists registrations without IP addresses or variable names', async () => {
+      serviceRegRepo.find.mockResolvedValueOnce([{ ...seedReg, ipAddress: '198.51.100.7', envKeys: ['SECRET_NAME'], dbTypes: ['postgres'] }]);
+      const r = await request(app).get('/api/sdk/registrations').set('Authorization', `Bearer ${T.devops}`);
+      expect(r.status).toBe(200);
+      expect(r.body).toHaveLength(1);
+      expect(r.body[0]).toMatchObject({ id: REGID, projectId: PROJ_ID, serviceName: 'demoproj', version: '1.0.0', isActive: true, dbTypes: ['postgres'] });
+      expect(r.body[0]).not.toHaveProperty('ipAddress');
+      expect(r.body[0]).not.toHaveProperty('envKeys');
+    });
+
+    it('200 — a person with no project memberships gets an empty list', async () => {
+      serviceRegRepo.find.mockClear();
+      const r = await request(app).get('/api/sdk/registrations').set('Authorization', `Bearer ${T.developer}`);
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual([]);
+      expect(serviceRegRepo.find).not.toHaveBeenCalled();
+    });
+
+    it('401 — no token', async () => {
+      const r = await request(app).get('/api/sdk/registrations');
+      expect(r.status).toBe(401);
+    });
+  });
 });
 
 // ════════════════════════════════════════════════════════════════════

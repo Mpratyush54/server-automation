@@ -8,6 +8,7 @@ import { ToastService, errorText } from '../../shared/feedback/feedback.service'
 import { AppRow, Tone, buildApps, timeAgo } from '../dashboard/dashboard-model';
 import { parseRepo } from '../new-project/new-project-model';
 import { DeleteProjectDialogComponent, DeleteDialogResult } from '../project-detail/delete-project-dialog.component';
+import type { ProjectListItemDto } from '../../contracts';
 
 export type StatusFilter = 'all' | 'attention' | 'running' | 'idle';
 export type SortKey = 'recent' | 'name' | 'status';
@@ -87,7 +88,7 @@ export class ProjectsComponent implements OnInit {
   private api = inject(ApiService);
   private toast = inject(ToastService);
 
-  projects: any[] = [];
+  projects: ProjectListItemDto[] = [];
   rows: ProjectRow[] = [];
   visible: ProjectRow[] = [];
   loaded = false;
@@ -127,7 +128,7 @@ export class ProjectsComponent implements OnInit {
     this.loaded = true;
   }
 
-  setProjects(list: any[]) {
+  setProjects(list: ProjectListItemDto[]) {
     this.projects = list;
     this.rows = toRows(list);
     this.counts = {

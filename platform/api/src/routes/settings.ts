@@ -2,6 +2,8 @@ import storageSettingsRouter from './storage-settings';
 import { requireProjectAccess } from '../lib/project-access';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { IntegrationSettingsDto } from '../contracts';
 import { getDb } from '../config/database';
 import { StorageProvider } from '../entities/StorageProvider';
 import { Project } from '../entities/Project';
@@ -204,7 +206,7 @@ router.get('/settings/integrations', expressAuthenticate, expressRequireRole([Us
     const row = await getOrCreateIntegrationSettings();
     const resolved = await resolveIntegrations();
     const base = apiPublicBase(req);
-    return res.json({
+    return res.json(contract<IntegrationSettingsDto>({
       githubLoginEnabled: row.githubLoginEnabled !== false,
       githubClientId: row.githubClientId || '',
       githubClientSecret: maskSecret(row.githubClientSecret),
@@ -234,7 +236,7 @@ router.get('/settings/integrations', expressAuthenticate, expressRequireRole([Us
         github: `${base}/api/auth/github/callback`,
         gitlab: `${base}/api/auth/gitlab/callback`,
       },
-    });
+    }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

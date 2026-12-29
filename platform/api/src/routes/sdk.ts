@@ -1,6 +1,8 @@
 import { projectRevision } from '../lib/project-revision';
 import { ensureNamespaceWithProjectSettings, requestProjectEnvironmentBaselines } from '../lib/environment-baselines';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { ApiMetricsDto, ServiceRegistrationDto } from '../contracts';
 import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
 import { Project, StackType } from '../entities/Project';
@@ -10,7 +12,7 @@ import { DbConnection, DbConnectionStatus, DbType } from '../entities/DbConnecti
 import { ProjectConfig } from '../entities/ProjectConfig';
 import { Secret } from '../entities/Secret';
 import { sdkTokenAuth, allowBrowserSdkToken, expressAuthenticate, sdkProjectMatches, sdkEnvironmentMatches, AuthenticatedRequest } from '../middleware/auth';
-import { requireProjectAccess } from '../lib/project-access';
+import { listAccessibleProjectIds, requireProjectAccess } from '../lib/project-access';
 import { decryptValue } from '../lib/secrets-encryption';
 import { isPlatformSecretValue } from '../lib/env-secrets';
 import { ingestTelemetry, TelemetryBackpressureError, TelemetryPayloadTooLargeError } from '../lib/telemetry-queue';
@@ -20,6 +22,7 @@ import { resolveEnvironmentScope, rowsInScope } from '../lib/env-scope';
 import { SdkEventModel } from '../schemas/SdkEvent';
 import { BugReportModel } from '../schemas/BugReport';
 import * as k8s from '@kubernetes/client-node';
+import { In } from 'typeorm';
 import { ApiMetricModel } from '../schemas/ApiMetric';
 import { postComment } from '../lib/clickup';
 import { resolveProjectRef } from '../lib/project-resolve';
@@ -699,6 +702,41 @@ router.post('/sdk/api-metrics', allowBrowserSdkToken, sdkTokenAuth, async (req: 
     { status: 201, body: { saved: docs.length } }, { accepted: docs.length });
 });
 
+/**
+ * Services the SDKs registered, for the portal's Services page: projects the caller may see,
+ * most recently seen first. Host names and versions only (no IP address or variable names).
+ */
+router.get('/sdk/registrations', expressAuthenticate, async (req: Request, res: Response) => {
+  try {
+    const auth = req as AuthenticatedRequest;
+    const ids = await listAccessibleProjectIds(auth.user, auth.agentToken);
+    if (ids !== null && ids.length === 0) return res.json([]);
+    const ds = await getDb();
+    const rows = await ds.getRepository(ServiceRegistration).find({
+      where: ids === null ? {} : { projectId: In(ids) },
+      order: { lastSeen: 'DESC' },
+      take: 500,
+    });
+    return res.json(contract<ServiceRegistrationDto[]>(rows.map((r) => ({
+      id: r.id,
+      projectId: r.projectId,
+      environmentId: r.environmentId,
+      hostname: r.hostname,
+      serviceName: r.serviceName,
+      version: r.version,
+      branch: r.branch,
+      commitSha: r.commitSha,
+      dbTypes: r.dbTypes || [],
+      status: r.status,
+      lastSeen: r.lastSeen,
+      isActive: r.isActive,
+      createdAt: r.createdAt,
+    }))));
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
 router.get('/sdk/api-metrics', expressAuthenticate, async (req: Request, res: Response) => {
   try {
     const { projectId, environment, from, to } = req.query as Record<string, string>;
@@ -740,7 +778,7 @@ router.get('/sdk/api-metrics', expressAuthenticate, async (req: Request, res: Re
       { $sort: { count: -1 } },
     ]);
 
-    return res.json({ metrics: agg });
+    return res.json(contract<ApiMetricsDto>({ metrics: agg }));
   } catch (err: any) {
     return sdkFailure(res, err);
   }

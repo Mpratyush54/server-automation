@@ -5,6 +5,7 @@ import { ApiService } from '../../services/api.service';
 import { HttpClient } from '@angular/common/http';
 import { auditActionText, auditDetails } from './audit-details';
 import { errorText } from '../../shared/feedback/feedback.service';
+import type { AuditLogDto } from '../../contracts';
 
 /** Rows per page; the API allows up to 200. */
 export const AUDIT_PAGE_SIZE = 100;
@@ -58,7 +59,7 @@ export class AuditLogsComponent implements OnInit {
     try {
       const params: Record<string, string> = { limit: String(AUDIT_PAGE_SIZE) };
       if (before) params['before'] = before;
-      const res = await firstValueFrom(this.http.get<any[]>('/api/audit-logs', { params, observe: 'response' }));
+      const res = await firstValueFrom(this.http.get<AuditLogDto[]>('/api/audit-logs', { params, observe: 'response' }));
       const raw = res.body || [];
       this.logs = [...this.logs, ...raw.map(log => this.toRow(log))];
       this.nextCursor = res.headers.get('X-Next-Cursor') || null;
@@ -69,13 +70,13 @@ export class AuditLogsComponent implements OnInit {
     }
   }
 
-  private toRow(log: any) {
+  private toRow(log: AuditLogDto) {
     const u = this.users.find(usr => usr.id === log.userId);
     return {
       ...log,
       userName: u ? u.name : 'Unknown User',
       userEmail: u ? u.email : log.userId,
-      ip: log.ipAddress || log.ip || null,
+      ip: log.ipAddress || null,
       actionText: auditActionText(log.action),
       details: auditDetails(log.metadata, (id) => this.users.find((usr) => usr.id === id)?.name)
     };

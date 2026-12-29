@@ -4,6 +4,8 @@ import { of, throwError } from 'rxjs';
 import { EmailSettingsComponent, formFromConfig, payloadFromForm, sesRegion, EmailPreset } from './email-settings.component';
 import { ApiService } from '../../services/api.service';
 import { StepUpService } from '../../services/step-up.service';
+import { asContract } from '../../testing/fixture';
+import type { EmailSettingsDto } from '../../contracts';
 
 const PRESETS: EmailPreset[] = [
   { id: 'ses', label: 'Amazon SES', host: 'email-smtp.us-east-1.amazonaws.com', port: 587, tlsMode: 'starttls', region: true },
@@ -52,12 +54,12 @@ describe('EmailSettingsComponent', () => {
   }
 
   it('shows env-locked settings, status and DNS records', async () => {
-    api.getEmailSettings.and.returnValue(of({
+    api.getEmailSettings.and.returnValue(of(asContract<EmailSettingsDto>({
       configured: true, source: 'env', editable: false, envVars: ['SMTP_HOST', 'SMTP_PASS'], presets: PRESETS,
       config: { host: 'email-smtp.us-east-1.amazonaws.com', port: 587, tlsMode: 'starttls', fromEmail: 'noreply@example.com', hasPassword: true },
       status: { lastSendAt: '2026-12-01T00:00:00Z', ok: false, error: '535 Authentication failed' },
       dnsRecords: [{ type: 'TXT', name: 'example.com', value: 'v=spf1 include:amazonses.com ~all', purpose: 'SPF', source: 'email' }],
-    }));
+    })));
     const el = await render();
     expect(el.querySelector('[data-testid="email-env"]')?.textContent).toContain('SMTP_HOST');
     expect(el.querySelector('[data-testid="email-status"]')?.textContent).toContain('535 Authentication failed');
@@ -67,11 +69,11 @@ describe('EmailSettingsComponent', () => {
   });
 
   it('asks for the password again under the field when the server changed', async () => {
-    api.getEmailSettings.and.returnValue(of({
+    api.getEmailSettings.and.returnValue(of(asContract<EmailSettingsDto>({
       configured: true, source: 'database', editable: true, envVars: [], presets: PRESETS,
       config: { host: 'smtp.sendgrid.net', port: 587, tlsMode: 'starttls', username: 'apikey', fromEmail: 'a@b.co', hasPassword: true },
       status: null, dnsRecords: [],
-    }));
+    })));
     api.saveEmailSettings.and.returnValue(throwError(() => new HttpErrorResponse({
       status: 400, error: { error: 'Enter the password again: the server, port or username changed.', code: 'smtp_password_required' },
     })));

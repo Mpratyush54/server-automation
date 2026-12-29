@@ -1,6 +1,14 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import type {
+  AlertDto, ApiMetricsDto, BackupOverview, BootstrapStatusDto, ClusterCapacityDto, ContainerLogsDto, CreatedSdkTokenDto,
+  DeploymentDto, DeployResponse, DnsChecklistDto, EmailSettingsDto, EnvironmentAutoscalingDto, EnvironmentCertificatesDto,
+  EnvironmentDomainDto, EnvironmentEventsDto, EnvironmentPodsDto, FleetUsageDto, HeartbeatAggregateDto, HeartbeatDto,
+  IntegrationSettingsDto, LogSearchDto, ProjectBackupCoverage, ProjectDetailDto, ProjectListItemDto, ProjectMemberDto,
+  ProjectUsageDto, RestartResponse, RollbackResponse, SdkTokenDto, ServiceRegistrationDto, SuccessMessage, TemplateContentDto,
+  UsageQuotaDto,
+} from '../contracts';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -8,12 +16,12 @@ export class ApiService {
 
   constructor(private http: HttpClient) {}
 
-  getBackupStatus(): Observable<any> { return this.http.get(`${this.base}/settings/backups`); }
+  getBackupStatus(): Observable<BackupOverview> { return this.http.get<BackupOverview>(`${this.base}/settings/backups`); }
   getLicense(): Observable<any> { return this.http.get(`${this.base}/license`); }
 
   // Projects
-  getProjects(): Observable<any> { return this.http.get(`${this.base}/projects`); }
-  getProject(id: string): Observable<any> { return this.http.get(`${this.base}/projects/${id}`); }
+  getProjects(): Observable<ProjectListItemDto[]> { return this.http.get<ProjectListItemDto[]>(`${this.base}/projects`); }
+  getProject(id: string): Observable<ProjectDetailDto> { return this.http.get<ProjectDetailDto>(`${this.base}/projects/${id}`); }
   createProject(data: any): Observable<any> { return this.http.post(`${this.base}/projects`, data); }
   updateProject(id: string, data: any): Observable<any> { return this.http.put(`${this.base}/projects/${id}`, data); }
   /** Starts deleting the project in the background (needs the exact name and a recent step-up). */
@@ -21,7 +29,7 @@ export class ApiService {
     return this.http.delete(`${this.base}/projects/${id}`, { body });
   }
   getProjectDeletion(id: string): Observable<any> { return this.http.get(`${this.base}/projects/${id}/deletion`); }
-  getProjectMembers(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/members`); }
+  getProjectMembers(projectId: string): Observable<ProjectMemberDto[]> { return this.http.get<ProjectMemberDto[]>(`${this.base}/projects/${projectId}/members`); }
   addProjectMember(projectId: string, data: { email?: string; userId?: string; role: string }): Observable<any> {
     return this.http.post(`${this.base}/projects/${projectId}/members`, data);
   }
@@ -33,11 +41,11 @@ export class ApiService {
   }
 
   // Deployments
-  getEnvironmentAutoscaling(projectId: string, environmentId: string): Observable<any> {
-    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`);
+  getEnvironmentAutoscaling(projectId: string, environmentId: string): Observable<EnvironmentAutoscalingDto> {
+    return this.http.get<EnvironmentAutoscalingDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`);
   }
-  putEnvironmentAutoscaling(projectId: string, environmentId: string, settings: any): Observable<any> {
-    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`, settings);
+  putEnvironmentAutoscaling(projectId: string, environmentId: string, settings: any): Observable<EnvironmentAutoscalingDto> {
+    return this.http.put<EnvironmentAutoscalingDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling`, settings);
   }
   // Container CPU/memory and runtime status of one environment
   getEnvironmentResources(projectId: string, environmentId: string): Observable<any> {
@@ -58,27 +66,27 @@ export class ApiService {
     return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/autoscaling/validate`, settings);
   }
   /** CPU/memory the servers can hand out vs reserved, and pods waiting for room. */
-  getClusterCapacity(): Observable<any> { return this.http.get(`${this.base}/cluster/capacity`); }
-  getEnvironmentPods(projectId: string, environmentId: string): Observable<any> {
-    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods`);
+  getClusterCapacity(): Observable<ClusterCapacityDto> { return this.http.get<ClusterCapacityDto>(`${this.base}/cluster/capacity`); }
+  getEnvironmentPods(projectId: string, environmentId: string): Observable<EnvironmentPodsDto> {
+    return this.http.get<EnvironmentPodsDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/pods`);
   }
-  getEnvironmentEvents(projectId: string, environmentId: string, filter: { object?: string; type?: string } = {}): Observable<any> {
+  getEnvironmentEvents(projectId: string, environmentId: string, filter: { object?: string; type?: string } = {}): Observable<EnvironmentEventsDto> {
     const params: Record<string, string> = {};
     if (filter.object) params['object'] = filter.object;
     if (filter.type) params['type'] = filter.type;
-    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/events`, { params });
+    return this.http.get<EnvironmentEventsDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/events`, { params });
   }
-  getContainerLogs(projectId: string, environmentId: string, pod: string, opts: { container?: string; previous?: boolean; tailLines?: number } = {}): Observable<any> {
+  getContainerLogs(projectId: string, environmentId: string, pod: string, opts: { container?: string; previous?: boolean; tailLines?: number } = {}): Observable<ContainerLogsDto> {
     const params: Record<string, string> = {};
     if (opts.container) params['container'] = opts.container;
     if (opts.previous) params['previous'] = 'true';
     if (opts.tailLines) params['tailLines'] = String(opts.tailLines);
-    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/pods/${encodeURIComponent(pod)}/logs`, { params });
+    return this.http.get<ContainerLogsDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/pods/${encodeURIComponent(pod)}/logs`, { params });
   }
   getEnvironmentVariableStatus(projectId: string, environmentId: string): Observable<any> {
     return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/env-status`);
   }
-  deploy(data: any): Observable<any> { return this.http.post(`${this.base}/deploy`, data); }
+  deploy(data: any): Observable<DeployResponse> { return this.http.post<DeployResponse>(`${this.base}/deploy`, data); }
   /** Deploy form pre-check: deploy folder and hosts other environments own. */
   validateDeploy(projectId: string, body: { environmentId: string; gitPath?: string }): Observable<any> {
     return this.http.post(`${this.base}/projects/${projectId}/deploy/validate`, body);
@@ -87,17 +95,17 @@ export class ApiService {
     return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/deploy-folder`, { deployFolder });
   }
   /** Custom domain per environment; 409 dns_not_ready until DNS points here, unless confirmDns. */
-  setEnvironmentDomain(projectId: string, environmentId: string, customDomain: string | null, confirmDns = false): Observable<any> {
-    return this.http.put(`${this.base}/projects/${projectId}/environments/${environmentId}/domain`, { customDomain, ...(confirmDns ? { confirmDns: true } : {}) });
+  setEnvironmentDomain(projectId: string, environmentId: string, customDomain: string | null, confirmDns = false): Observable<EnvironmentDomainDto> {
+    return this.http.put<EnvironmentDomainDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/domain`, { customDomain, ...(confirmDns ? { confirmDns: true } : {}) });
   }
-  getEnvironmentCertificates(projectId: string, environmentId: string): Observable<any> {
-    return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/certificates`);
+  getEnvironmentCertificates(projectId: string, environmentId: string): Observable<EnvironmentCertificatesDto> {
+    return this.http.get<EnvironmentCertificatesDto>(`${this.base}/projects/${projectId}/environments/${environmentId}/certificates`);
   }
   /** "Records to add": every DNS record this install needs, with the last live check. */
-  getDnsRecords(): Observable<any> { return this.http.get(`${this.base}/dns/records`); }
-  recheckDnsRecords(): Observable<any> { return this.http.post(`${this.base}/dns/records/check`, {}); }
-  rollback(data: any): Observable<any> { return this.http.post(`${this.base}/rollback`, { reason: 'Manual rollback from deployment view', ...data }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); }
-  restartDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/restart`, {}); }
+  getDnsRecords(): Observable<DnsChecklistDto> { return this.http.get<DnsChecklistDto>(`${this.base}/dns/records`); }
+  recheckDnsRecords(): Observable<DnsChecklistDto> { return this.http.post<DnsChecklistDto>(`${this.base}/dns/records/check`, {}); }
+  rollback(data: any): Observable<RollbackResponse> { return this.http.post<RollbackResponse>(`${this.base}/rollback`, { reason: 'Manual rollback from deployment view', ...data }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }); }
+  restartDeployment(id: string): Observable<RestartResponse> { return this.http.post<RestartResponse>(`${this.base}/deployments/${id}/restart`, {}); }
   // Run command: one-off commands in an app's container, with history
   getCommandTargets(projectId: string, environmentId: string): Observable<any> {
     return this.http.get(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/targets`);
@@ -115,27 +123,29 @@ export class ApiService {
     return this.http.post(`${this.base}/projects/${projectId}/environments/${environmentId}/commands/${runId}/cancel`, {});
   }
   /** Deploy history; `includeSkipped` adds the pushes that started nothing (hidden by default). */
-  getProjectDeployments(projectId: string, opts: { includeSkipped?: boolean } = {}): Observable<any> {
+  getProjectDeployments(projectId: string, opts: { includeSkipped?: boolean } = {}): Observable<DeploymentDto[]> {
     return opts.includeSkipped
-      ? this.http.get(`${this.base}/deployments/${projectId}`, { params: { includeSkipped: 'true' } })
-      : this.http.get(`${this.base}/deployments/${projectId}`);
+      ? this.http.get<DeploymentDto[]>(`${this.base}/deployments/${projectId}`, { params: { includeSkipped: 'true' } })
+      : this.http.get<DeploymentDto[]>(`${this.base}/deployments/${projectId}`);
   }
   getDeployment(id: string): Observable<any> { return this.http.get(`${this.base}/deployments/${id}`); }
-  terminateDeployment(id: string): Observable<any> { return this.http.post(`${this.base}/deployments/${id}/terminate`, {}); }
+  terminateDeployment(id: string): Observable<DeploymentDto> { return this.http.post<DeploymentDto>(`${this.base}/deployments/${id}/terminate`, {}); }
 
   // SDK
+  /** Services the SDKs registered, in projects the caller may see. */
+  getServiceRegistrations(): Observable<ServiceRegistrationDto[]> { return this.http.get<ServiceRegistrationDto[]>(`${this.base}/sdk/registrations`); }
   registerService(data: any): Observable<any> { return this.http.post(`${this.base}/sdk/register`, data); }
   sendHeartbeat(data: any): Observable<any> { return this.http.post(`${this.base}/sdk/heartbeat`, data); }
   getSdkConfig(projectId: string, envId?: string): Observable<any> { return this.http.get(`${this.base}/sdk/config`, { params: { projectId, ...(envId ? { environmentId: envId } : {}) } }); }
   getDbCredentials(projectId: string, dbTypes: string): Observable<any> { return this.http.get(`${this.base}/sdk/db-credentials`, { params: { projectId, dbTypes } }); }
 
   // Metrics
-  getMetrics(projectId: string, serviceName?: string): Observable<any> { return this.http.get(`${this.base}/metrics`, { params: { projectId, ...(serviceName ? { serviceName } : {}) } }); }
-  getAggregatedMetrics(projectId: string): Observable<any> { return this.http.get(`${this.base}/metrics/aggregated`, { params: { projectId } }); }
+  getMetrics(projectId: string, serviceName?: string): Observable<HeartbeatDto[]> { return this.http.get<HeartbeatDto[]>(`${this.base}/metrics`, { params: { projectId, ...(serviceName ? { serviceName } : {}) } }); }
+  getAggregatedMetrics(projectId: string): Observable<HeartbeatAggregateDto> { return this.http.get<HeartbeatAggregateDto>(`${this.base}/metrics/aggregated`, { params: { projectId } }); }
   getObservabilityStatus(): Observable<any> { return this.http.get(`${this.base}/observability/status`); } // #48
 
   // Logs
-  searchLogs(params: any): Observable<any> { return this.http.get(`${this.base}/logs/search`, { params }); }
+  searchLogs(params: any): Observable<LogSearchDto> { return this.http.get<LogSearchDto>(`${this.base}/logs/search`, { params }); }
 
   // Config
   getConfig(projectId: string, envId?: string): Observable<any> { return this.http.get(`${this.base}/config`, { params: { projectId, ...(envId ? { environmentId: envId } : {}) } }); }
@@ -168,11 +178,11 @@ export class ApiService {
   getStorageAnalytics(projectId: string): Observable<any> { return this.http.get(`${this.base}/storage/analytics/${projectId}`); }
 
   // Usage metering (#57)
-  getProjectUsage(projectId: string, from?: string, to?: string): Observable<any> {
+  getProjectUsage(projectId: string, from?: string, to?: string): Observable<ProjectUsageDto> {
     const params: Record<string, string> = {};
     if (from) params['from'] = from;
     if (to) params['to'] = to;
-    return this.http.get(`${this.base}/projects/${projectId}/usage`, { params });
+    return this.http.get<ProjectUsageDto>(`${this.base}/projects/${projectId}/usage`, { params });
   }
   exportProjectUsageCsv(projectId: string, from?: string, to?: string): Observable<Blob> {
     const params: Record<string, string> = {};
@@ -180,17 +190,17 @@ export class ApiService {
     if (to) params['to'] = to;
     return this.http.get(`${this.base}/projects/${projectId}/usage/export.csv`, { params, responseType: 'blob' });
   }
-  getProjectUsageQuota(projectId: string): Observable<any> {
-    return this.http.get(`${this.base}/projects/${projectId}/usage/quota`);
+  getProjectUsageQuota(projectId: string): Observable<UsageQuotaDto> {
+    return this.http.get<UsageQuotaDto>(`${this.base}/projects/${projectId}/usage/quota`);
   }
-  updateProjectUsageQuota(projectId: string, data: any): Observable<any> {
-    return this.http.put(`${this.base}/projects/${projectId}/usage/quota`, data);
+  updateProjectUsageQuota(projectId: string, data: any): Observable<UsageQuotaDto> {
+    return this.http.put<UsageQuotaDto>(`${this.base}/projects/${projectId}/usage/quota`, data);
   }
-  getFleetUsage(from?: string, to?: string): Observable<any> {
+  getFleetUsage(from?: string, to?: string): Observable<FleetUsageDto> {
     const params: Record<string, string> = {};
     if (from) params['from'] = from;
     if (to) params['to'] = to;
-    return this.http.get(`${this.base}/usage`, { params });
+    return this.http.get<FleetUsageDto>(`${this.base}/usage`, { params });
   }
   exportFleetUsageCsv(from?: string, to?: string): Observable<Blob> {
     const params: Record<string, string> = {};
@@ -203,7 +213,7 @@ export class ApiService {
 
   // Bootstrap & Kubernetes
   bootstrapInit(data: any): Observable<any> { return this.http.post(`${this.base}/bootstrap/init`, data); }
-  getBootstrapStatus(): Observable<any> { return this.http.get(`${this.base}/bootstrap/status`); }
+  getBootstrapStatus(): Observable<BootstrapStatusDto> { return this.http.get<BootstrapStatusDto>(`${this.base}/bootstrap/status`); }
   getNodes(): Observable<any> { return this.http.get(`${this.base}/bootstrap/nodes`); }
   getNodeMetrics(): Observable<any> { return this.http.get(`${this.base}/bootstrap/node-metrics`); }
   getBootstrapHistory(): Observable<any> { return this.http.get(`${this.base}/bootstrap/history`); }
@@ -213,9 +223,9 @@ export class ApiService {
   deletePod(namespace: string, name: string): Observable<any> { return this.http.delete(`${this.base}/bootstrap/pods/${namespace}/${name}`); }
 
   // SDK Project Tokens
-  getProjectTokens(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/tokens`); }
-  createProjectToken(projectId: string, name: string, kind: 'server' | 'browser' = 'server'): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/tokens`, { name, kind }); }
-  deleteProjectToken(projectId: string, tokenId: string): Observable<any> { return this.http.delete(`${this.base}/projects/${projectId}/tokens/${tokenId}`); }
+  getProjectTokens(projectId: string): Observable<SdkTokenDto[]> { return this.http.get<SdkTokenDto[]>(`${this.base}/projects/${projectId}/tokens`); }
+  createProjectToken(projectId: string, name: string, kind: 'server' | 'browser' = 'server'): Observable<CreatedSdkTokenDto> { return this.http.post<CreatedSdkTokenDto>(`${this.base}/projects/${projectId}/tokens`, { name, kind }); }
+  deleteProjectToken(projectId: string, tokenId: string): Observable<SuccessMessage> { return this.http.delete<SuccessMessage>(`${this.base}/projects/${projectId}/tokens/${tokenId}`); }
   // Per-environment secrets: registry pull credential (cairn-registry) and the cairn-sdk token.
   getRegistryCredential(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/registry-credential`); }
   saveRegistryCredential(projectId: string, data: { registryHost: string; username: string; token?: string; extraSecretNames?: string | string[] }): Observable<any> {
@@ -244,14 +254,14 @@ export class ApiService {
   }
 
   // API Metrics (from Node.js SDK middleware)
-  getApiMetrics(projectId: string, environment?: string): Observable<any> {
-    return this.http.get(`${this.base}/sdk/api-metrics`, { params: { projectId, ...(environment ? { environment } : {}) } });
+  getApiMetrics(projectId: string, environment?: string): Observable<ApiMetricsDto> {
+    return this.http.get<ApiMetricsDto>(`${this.base}/sdk/api-metrics`, { params: { projectId, ...(environment ? { environment } : {}) } });
   }
 
   // Database Provisioning
   provisionDatabase(projectId: string, environment: string): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/databases/provision`, { environment }); }
   /** Whether the project's databases are in the nightly backup and point-in-time recovery (project viewers). */
-  getProjectBackupCoverage(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/backups/coverage`); }
+  getProjectBackupCoverage(projectId: string): Observable<ProjectBackupCoverage> { return this.http.get<ProjectBackupCoverage>(`${this.base}/projects/${projectId}/backups/coverage`); }
   getDbBackups(projectId: string, dbName?: string): Observable<any> {
     return this.http.get(`${this.base}/projects/${projectId}/databases/backups`, { params: dbName ? { dbName } : {} });
   }
@@ -259,7 +269,7 @@ export class ApiService {
   restoreBackup(projectId: string, _dbId: string, backupId: string): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/databases/backups/${backupId}/restore`, {}); }
 
   // Settings -> Email (admin) and own notification preferences
-  getEmailSettings(): Observable<any> { return this.http.get(`${this.base}/settings/email`); }
+  getEmailSettings(): Observable<EmailSettingsDto> { return this.http.get<EmailSettingsDto>(`${this.base}/settings/email`); }
   saveEmailSettings(data: any): Observable<any> { return this.http.put(`${this.base}/settings/email`, data); }
   removeEmailSettings(): Observable<any> { return this.http.delete(`${this.base}/settings/email`); }
   sendTestEmail(): Observable<any> { return this.http.post(`${this.base}/settings/email/test`, {}); }
@@ -274,7 +284,7 @@ export class ApiService {
   deleteStorageProvider(id: string): Observable<any> { return this.http.delete(`${this.base}/settings/storage/${id}`); }
 
   getAuthProviders(): Observable<any> { return this.http.get(`${this.base}/auth/providers`); }
-  getIntegrations(): Observable<any> { return this.http.get(`${this.base}/settings/integrations`); }
+  getIntegrations(): Observable<IntegrationSettingsDto> { return this.http.get<IntegrationSettingsDto>(`${this.base}/settings/integrations`); }
   saveIntegrations(data: any): Observable<any> { return this.http.put(`${this.base}/settings/integrations`, data); }
   rotateSecrets(confirm: string, idempotencyKey?: string): Observable<any> {
     const headers: Record<string, string> = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
@@ -350,13 +360,13 @@ export class ApiService {
   submitBugReport(data: any): Observable<any> { return this.http.post(`${this.base}/sdk/bug-report`, data); }
 
   // CI/CD
-  getGitlabCiYml(projectName: string, stack: string): Observable<any> { return this.http.get(`${this.base}/cicd/gitlab-ci`, { params: { projectName, stack } }); }
-  getDockerfile(stack: string): Observable<any> { return this.http.get(`${this.base}/cicd/dockerfile`, { params: { stack } }); }
-  getHelmChart(projectName: string, stack: string): Observable<any> { return this.http.get(`${this.base}/cicd/helm`, { params: { projectName, stack } }); }
-  getK8sManifests(projectName: string): Observable<any> { return this.http.get(`${this.base}/cicd/kubernetes`, { params: { projectName } }); }
+  getGitlabCiYml(projectName: string, stack: string): Observable<TemplateContentDto> { return this.http.get<TemplateContentDto>(`${this.base}/cicd/gitlab-ci`, { params: { projectName, stack } }); }
+  getDockerfile(stack: string): Observable<TemplateContentDto> { return this.http.get<TemplateContentDto>(`${this.base}/cicd/dockerfile`, { params: { stack } }); }
+  getHelmChart(projectName: string, stack: string): Observable<TemplateContentDto> { return this.http.get<TemplateContentDto>(`${this.base}/cicd/helm`, { params: { projectName, stack } }); }
+  getK8sManifests(projectName: string): Observable<TemplateContentDto> { return this.http.get<TemplateContentDto>(`${this.base}/cicd/kubernetes`, { params: { projectName } }); }
 
   // Alerts
-  getAlerts(projectId?: string): Observable<any> { return this.http.get(`${this.base}/alerts`, { params: projectId ? { projectId } : {} }); }
+  getAlerts(projectId?: string): Observable<AlertDto[]> { return this.http.get<AlertDto[]>(`${this.base}/alerts`, { params: projectId ? { projectId } : {} }); }
   createAlert(data: any): Observable<any> { return this.http.post(`${this.base}/alerts`, data); }
   updateAlert(id: string, data: any): Observable<any> { return this.http.put(`${this.base}/alerts/${id}`, data); }
   deleteAlert(id: string): Observable<any> { return this.http.delete(`${this.base}/alerts/${id}`); }

@@ -1,3 +1,5 @@
+import type { HeartbeatAggregateDto } from '../contracts/metrics';
+
 /**
  * Resources card on a project's Monitoring tab: averages over the newest SDK
  * heartbeats. A value no heartbeat reported is null, never 0 or a guess.
@@ -13,14 +15,8 @@ export interface HeartbeatRow {
   errors5xx?: number | null;
 }
 
-export interface HeartbeatAggregate {
-  cpuAvg: number | null;
-  memoryAvg: number | null;
-  /** 5xx responses as a percent of all responses, or null without request counts. */
-  errorRate: number | null;
-  /** Heartbeats the averages cover. */
-  samples: number;
-}
+/** The GET /metrics/aggregated body (src/contracts/metrics.ts). */
+export type HeartbeatAggregate = HeartbeatAggregateDto;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 

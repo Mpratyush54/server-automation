@@ -6,6 +6,7 @@ import { ApiService } from '../../services/api.service';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 import { deploymentNeverRan } from '../project-detail/project-sections';
+import type { DeploymentDto } from '../../contracts';
 
 @Component({
   selector: 'app-deployments',
@@ -15,7 +16,7 @@ import { deploymentNeverRan } from '../project-detail/project-sections';
   styleUrl: './deployments.component.css'
 })
 export class DeploymentsComponent implements OnInit {
-  deployments: any[] = [];
+  deployments: Array<DeploymentDto & { projectName?: string }> = [];
   deployDto = { projectId: '', version: '', branch: 'main' };
   rollbackDto = { projectId: '', deploymentId: '' };
   /** Progress of the last deploy started from this page. */
@@ -30,11 +31,11 @@ export class DeploymentsComponent implements OnInit {
 
   async ngOnInit() {
     try {
-      const projects = await firstValueFrom(this.api.getProjects()) as any[];
+      const projects = await firstValueFrom(this.api.getProjects());
       // Pushes that started nothing stay out of this list (see a project's history to show them).
-      this.deployments = projects.flatMap((p: any) => (p.deployments || [])
-        .filter((d: any) => !deploymentNeverRan(d))
-        .map((d: any) => ({ ...d, projectName: p.name })));
+      this.deployments = projects.flatMap((p) => (p.deployments || [])
+        .filter((d) => !deploymentNeverRan(d))
+        .map((d) => ({ ...d, projectName: p.name })));
     } catch { this.deployments = []; }
   }
 
@@ -42,7 +43,7 @@ export class DeploymentsComponent implements OnInit {
     try {
       const d = await firstValueFrom(this.api.deploy(this.deployDto));
       this.deployments.unshift(d);
-      this.lastOperationId = (d as any)?.operationId || null;
+      this.lastOperationId = d?.operationId || null;
       this.deployDto = { projectId: '', version: '', branch: 'main' };
       this.toast.ok('Deployment started');
     } catch (err: any) { this.toast.error('Deployment did not start: ' + errorText(err)); }

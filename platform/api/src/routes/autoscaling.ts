@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { EnvironmentAutoscalingDto } from '../contracts';
 import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { ProjectAccessRole } from '../entities/ProjectMember';
@@ -20,7 +22,7 @@ async function handle(req: Request, res: Response, write: boolean) {
     const repo = ds.getRepository(Environment);
     const env = await repo.findOne({ where: { id: req.params.environmentId, projectId: req.params.projectId } });
     if (!env) return res.status(404).json({ error: 'Environment not found' });
-    if (!write) return res.json(await readEnvironmentAutoscaling(env));
+    if (!write) return res.json(contract<EnvironmentAutoscalingDto>(await readEnvironmentAutoscaling(env)));
     const settings = validateAutoscaling(req.body, env.name === 'preview');
     const key = projectLockKey(env.projectId, 'deploy', env.id);
     const lock = await acquireLock(key, { holder: `autoscaling:${env.id}`, ttlMs: 60_000 });
@@ -32,7 +34,7 @@ async function handle(req: Request, res: Response, write: boolean) {
       env.autoscaling = settings;
       await repo.save(env);
       await logAudit({ userId: (req as AuthenticatedRequest).user?.id, action: 'environment.autoscaling.updated', targetType: 'Environment', targetId: env.id, metadata: settings, ip: req.ip });
-      return res.json(await readEnvironmentAutoscaling(env));
+      return res.json(contract<EnvironmentAutoscalingDto>(await readEnvironmentAutoscaling(env)));
     } finally { await lock.release(); }
   } catch (e: any) {
     if (e instanceof LockBusyError) return res.status(409).json(lockBusyBody(e));

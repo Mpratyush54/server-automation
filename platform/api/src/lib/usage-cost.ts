@@ -3,17 +3,10 @@
  * Estimates only — no billing/payment.
  */
 import { UsageMetrics, roundUsage } from './usage-metrics';
+import type { UsagePrices, CostBreakdown } from '../contracts/usage';
+// Wire shapes shared with the portal (src/contracts).
+export type { UsagePrices, CostBreakdown };
 
-export interface UsagePrices {
-  perCoreHour: number;
-  perGbHourMemory: number;
-  perGbMonthStorage: number;
-  perGbBandwidth: number;
-  perBuildMinute: number;
-  /** Fixed monthly server cost allocated by usage share when > 0. */
-  monthlyServerCost: number;
-  currency: string;
-}
 
 export const DEFAULT_USAGE_PRICES: UsagePrices = {
   perCoreHour: 0.04,
@@ -25,16 +18,6 @@ export const DEFAULT_USAGE_PRICES: UsagePrices = {
   currency: 'USD',
 };
 
-export interface CostBreakdown {
-  cpu: number;
-  memory: number;
-  storage: number;
-  bandwidth: number;
-  build: number;
-  /** Share of monthlyServerCost for this row (0 when not allocated yet). */
-  serverShare: number;
-  total: number;
-}
 
 /** Direct cost for one metrics bag over `dayCount` days (storage priced as GB-month / 30 * days). */
 export function directCost(metrics: UsageMetrics, prices: UsagePrices, dayCount = 1): CostBreakdown {

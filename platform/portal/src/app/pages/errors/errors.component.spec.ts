@@ -3,6 +3,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { ErrorsComponent } from './errors.component';
+import { asContract } from '../../testing/fixture';
+import type { ErrorIssueDetailDto } from '../../contracts';
 
 describe('ErrorsComponent', () => {
   let http: HttpTestingController;
@@ -57,7 +59,7 @@ describe('ErrorsComponent', () => {
     http.expectOne('/api/projects').flush([{ id: 'p1', name: 'shop' }]);
     await fixture.whenStable();
     c.project = 'p1';
-    c.detail = { issue: { id: 'e1', title: 'TypeError: boom', release_counts: { '1.0.0': 4 } }, events: [] };
+    c.detail = asContract<ErrorIssueDetailDto>({ issue: { id: 'e1', title: 'TypeError: boom', release_counts: { '1.0.0': 4 } }, events: [] });
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-testid="error-detail-no-events"]')?.textContent).toContain('retention policy');

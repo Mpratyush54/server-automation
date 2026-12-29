@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { errorText } from '../../shared/feedback/feedback.service';
+import type { EnvironmentEventDto, PodSummaryDto } from '../../contracts';
 
 type Tab = 'pods' | 'events' | 'logs' | 'variables';
 
@@ -27,8 +28,8 @@ export class EnvironmentRuntimeComponent {
   error = '';
   deployed = true;
 
-  pods: any[] = [];
-  events: any[] = [];
+  pods: PodSummaryDto[] = [];
+  events: EnvironmentEventDto[] = [];
   warningsOnly = false;
   eventObject = '';
   variables: any = null;

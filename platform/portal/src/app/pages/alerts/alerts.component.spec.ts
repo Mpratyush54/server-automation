@@ -6,6 +6,8 @@ import { AlertsComponent } from './alerts.component';
 import { ApiService } from '../../services/api.service';
 import { of } from 'rxjs';
 import { DialogService } from '../../shared/feedback/feedback.service';
+import { asContract } from '../../testing/fixture';
+import type { AlertDto } from '../../contracts';
 
 describe('AlertsComponent', () => {
   let apiService: jasmine.SpyObj<ApiService>;
@@ -24,7 +26,7 @@ describe('AlertsComponent', () => {
     }).compileComponents();
 
     apiService = TestBed.inject(ApiService) as jasmine.SpyObj<ApiService>;
-    apiService.getAlerts.and.returnValue(of([]));
+    apiService.getAlerts.and.returnValue(of(asContract<AlertDto[]>([])));
   });
 
   it('should create', () => {
@@ -33,9 +35,9 @@ describe('AlertsComponent', () => {
   });
 
   it('should load alerts on init', async () => {
-    apiService.getAlerts.and.returnValue(of([
-      { id: 'a1', type: 'cpu', threshold: 80 },
-    ]));
+    apiService.getAlerts.and.returnValue(of(asContract<AlertDto[]>([
+      { id: 'a1', type: 'cpu', config: { metric: 'cpu', operator: '>', threshold: 80 } },
+    ])));
 
     const fixture = TestBed.createComponent(AlertsComponent);
     fixture.detectChanges();
@@ -46,7 +48,7 @@ describe('AlertsComponent', () => {
   });
 
   it('should create an alert', async () => {
-    apiService.getAlerts.and.returnValue(of([{ id: 'a2' }]));
+    apiService.getAlerts.and.returnValue(of(asContract<AlertDto[]>([{ id: 'a2' }])));
     apiService.createAlert.and.returnValue(of({}));
 
     const fixture = TestBed.createComponent(AlertsComponent);
@@ -63,7 +65,7 @@ describe('AlertsComponent', () => {
     apiService.deleteAlert.and.returnValue(of({}));
 
     const fixture = TestBed.createComponent(AlertsComponent);
-    fixture.componentInstance.alerts = [{ id: 'a1' }];
+    fixture.componentInstance.alerts = asContract<AlertDto[]>([{ id: 'a1' }]);
 
     await fixture.componentInstance.deleteAlert('a1');
 
@@ -75,7 +77,7 @@ describe('AlertsComponent', () => {
     spyOn(TestBed.inject(DialogService), 'confirm').and.resolveTo(false);
 
     const fixture = TestBed.createComponent(AlertsComponent);
-    fixture.componentInstance.alerts = [{ id: 'a1' }];
+    fixture.componentInstance.alerts = asContract<AlertDto[]>([{ id: 'a1' }]);
 
     await fixture.componentInstance.deleteAlert('a1');
 

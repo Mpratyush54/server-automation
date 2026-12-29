@@ -16,8 +16,8 @@ export class CicdComponent {
   stack = 'nodejs';
   dockerfile: string | null = null;
   gitlabCi: string | null = null;
-  helm: any = null;
-  k8s: any = null;
+  helm: string | null = null;
+  k8s: string | null = null;
   loading = false;
 
   constructor(private api: ApiService) {}
@@ -25,8 +25,7 @@ export class CicdComponent {
   async loadDockerfile() {
     this.loading = true;
     try {
-      const r = await firstValueFrom(this.api.getDockerfile(this.stack)) as any;
-      this.dockerfile = r.dockerfile;
+      this.dockerfile = (await firstValueFrom(this.api.getDockerfile(this.stack))).content;
     } catch {}
     this.loading = false;
   }
@@ -34,8 +33,7 @@ export class CicdComponent {
   async loadGitlabCi() {
     this.loading = true;
     try {
-      const r = await firstValueFrom(this.api.getGitlabCiYml(this.projectName, this.stack)) as any;
-      this.gitlabCi = r.yaml;
+      this.gitlabCi = (await firstValueFrom(this.api.getGitlabCiYml(this.projectName, this.stack))).content;
     } catch {}
     this.loading = false;
   }
@@ -43,7 +41,7 @@ export class CicdComponent {
   async loadHelm() {
     this.loading = true;
     try {
-      this.helm = await firstValueFrom(this.api.getHelmChart(this.projectName, this.stack));
+      this.helm = (await firstValueFrom(this.api.getHelmChart(this.projectName, this.stack))).content;
     } catch {}
     this.loading = false;
   }
@@ -51,7 +49,7 @@ export class CicdComponent {
   async loadK8s() {
     this.loading = true;
     try {
-      this.k8s = await firstValueFrom(this.api.getK8sManifests(this.projectName));
+      this.k8s = (await firstValueFrom(this.api.getK8sManifests(this.projectName))).content;
     } catch {}
     this.loading = false;
   }

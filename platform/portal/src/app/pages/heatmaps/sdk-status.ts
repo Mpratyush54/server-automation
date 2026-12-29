@@ -2,18 +2,10 @@
  * What the browser SDKs report about themselves (`GET /api/projects/:id/browser-sdk/status`)
  * and the empty-state wording built from it, shared by the Heatmaps and Replays panels.
  */
-export type HeatmapDiagnosis = 'sdk-not-reporting' | 'privacy-blocked' | 'consent-missing' | 'waiting-for-data' | 'domain-missing';
+import type { BrowserSdkStatus, HeatmapDiagnosis } from '../../contracts';
 
-export interface BrowserSdkStatus {
-  heatmaps: {
-    diagnosis: HeatmapDiagnosis;
-    reportedAt: string | null;
-    consentGrantedAt: string | null;
-    consentPendingAt: string | null;
-  };
-  replay: { sampleRate: number | null; onErrorSampleRate: number | null; reportedAt: string } | null;
-  privacy: { analyticsDefault: boolean; replayDefault: boolean };
-}
+// The response shape is the shared API contract (src/app/contracts, generated).
+export type { BrowserSdkStatus, HeatmapDiagnosis };
 
 const KNOWN: HeatmapDiagnosis[] = ['sdk-not-reporting', 'privacy-blocked', 'consent-missing', 'waiting-for-data', 'domain-missing'];
 

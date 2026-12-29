@@ -1,4 +1,5 @@
 import * as k8s from '@kubernetes/client-node';
+import type { EnvironmentEventDto, EnvironmentPodsDto, PodSummaryDto } from '../contracts/environments';
 import { loadKubeConfig } from './kube-config';
 import { isReservedNamespace } from './namespace-baseline';
 import { autoscalingNamespace } from './autoscaling';
@@ -109,7 +110,7 @@ function containerState(s: any) {
 }
 
 /** One pod for the UI: phase, restarts, per-container state and reasons. No env values. */
-export function summarizePod(pod: any) {
+export function summarizePod(pod: any): PodSummaryDto {
   const specs: Record<string, any> = {};
   for (const c of [...(pod.spec?.initContainers || []), ...(pod.spec?.containers || [])]) specs[c.name] = c;
   const describe = (s: any, init: boolean) => ({
@@ -141,7 +142,7 @@ export function summarizePod(pod: any) {
   };
 }
 
-export function summarizeEvent(e: any) {
+export function summarizeEvent(e: any): EnvironmentEventDto {
   return {
     type: e.type || 'Normal',
     reason: e.reason || null,
@@ -153,7 +154,7 @@ export function summarizeEvent(e: any) {
   };
 }
 
-export async function listEnvironmentPods(env: EnvRef, c: Clients = statusClients()) {
+export async function listEnvironmentPods(env: EnvRef, c: Clients = statusClients()): Promise<EnvironmentPodsDto> {
   const namespace = await environmentNamespace(env, c);
   if (!namespace) return { namespace: autoscalingNamespace(env), deployed: false, pods: [] };
   const pods = body(await c.core.listNamespacedPod({ namespace })).items || [];

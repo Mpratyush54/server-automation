@@ -1,5 +1,7 @@
 import { requireProjectAccess, listAccessibleProjectIds } from '../lib/project-access';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { HeartbeatAggregateDto, HeartbeatDto } from '../contracts';
 import { connectMongo } from '../config/mongoose';
 import { getDb } from '../config/database';
 import { MetricsRawModel } from '../schemas/MetricsRaw';
@@ -33,7 +35,7 @@ router.get('/metrics', expressAuthenticate, async (req: Request, res: Response) 
 
 
     const raw = await MetricsRawModel.find(filter).sort({ timestamp: -1 }).limit(100).lean();
-    return res.json(raw);
+    return res.json(contract<HeartbeatDto[]>(raw));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -62,7 +64,7 @@ router.get('/metrics/aggregated', expressAuthenticate, async (req: Request, res:
     const environment = typeof req.query.environment === 'string' ? req.query.environment.trim() : '';
     if (environment) filter.environment = environment;
     const raw = await MetricsRawModel.find(filter).sort({ timestamp: -1 }).limit(HEARTBEAT_SAMPLE).lean();
-    return res.json(aggregateHeartbeats(raw));
+    return res.json(contract<HeartbeatAggregateDto>(aggregateHeartbeats(raw)));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

@@ -4,6 +4,8 @@ import { of, throwError } from 'rxjs';
 import { InfrastructureComponent } from './infrastructure.component';
 import { ApiService } from '../../services/api.service';
 import { ToastService, DialogService } from '../../shared/feedback/feedback.service';
+import { asContract } from '../../testing/fixture';
+import type { BootstrapStatusDto } from '../../contracts';
 
 describe('InfrastructureComponent metrics', () => {
   let api: jasmine.SpyObj<ApiService>;
@@ -19,7 +21,7 @@ describe('InfrastructureComponent metrics', () => {
       'getPodLogs',
       'deletePod',
     ]);
-    api.getBootstrapStatus.and.returnValue(of({ postgres: 'running', mongodb: 'running', k8s: 'connected' }));
+    api.getBootstrapStatus.and.returnValue(of(asContract<BootstrapStatusDto>({ postgres: 'running', mongodb: 'running', k8s: 'connected' })));
     api.getNodes.and.returnValue(of({ k8sConnected: true, nodes: [] }));
     api.getNamespaces.and.returnValue(of({ namespaces: [] }));
     api.getPods.and.returnValue(of({ k8sConnected: true, pods: [] }));

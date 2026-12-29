@@ -188,6 +188,17 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # API response contracts: the portal's copy must match platform/api/src/contracts,
+      # and api.service.ts may not gain Observable<any> methods (scripts/tests/api-contracts.test.mjs).
+      - name: Check API contracts are in sync
+        if: matrix.package == 'platform/api'
+        working-directory: .
+        run: |
+          node scripts/sync-contracts.mjs
+          git diff --exit-code -- platform/portal/src/app/contracts
+          test -z "$(git status --porcelain -- platform/portal/src/app/contracts)" || { git status --short -- platform/portal/src/app/contracts; echo "::error::Run node scripts/sync-contracts.mjs and commit the result."; exit 1; }
+          node --test scripts/tests/api-contracts.test.mjs
+
   mcp-server:
     name: MCP server (build and test)
     runs-on: ubuntu-latest

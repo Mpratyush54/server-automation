@@ -1,11 +1,14 @@
-export interface BackupStatus {
-  id: string;
-  success: boolean;
-  finishedAt: string;
-  durationSeconds: number;
-  bytes: number;
-  lastSuccessTimestamp: number;
-}
+import type {
+  ArchiveState, BackupHistoryEntry, BackupItem, BackupMode, BackupOverview, BackupStatus, BackupStorage, BackupTarget,
+  PostgresRecovery, ProjectBackupCoverage,
+} from '../contracts/backups';
+
+// The wire shapes live in src/contracts (shared with the portal).
+export type {
+  ArchiveState, BackupHistoryEntry, BackupItem, BackupMode, BackupOverview, BackupStatus, BackupStorage, BackupTarget,
+  PostgresRecovery, ProjectBackupCoverage,
+};
+
 
 export function parseBackupStatus(raw: string): BackupStatus {
   const v = JSON.parse(raw);
@@ -34,35 +37,10 @@ export function backupMetrics(operation: string, s: BackupStatus): string {
 // Inputs come from platformctl's ConfigMap and the CloudNativePG objects;
 // only whitelisted, validated fields are returned, never credentials.
 
-export type BackupMode = 'external' | 'local' | 'unset';
 
-export interface BackupTarget {
-  /** The endpoint as configured, scheme included (`http://` stays visible). */
-  endpoint: string;
-  endpointHost: string;
-  bucket: string;
-  prefix: string;
-  region: string;
-}
 
-export interface BackupStorage {
-  mode: BackupMode;
-  /** True unless an off-site target is configured: backups live only on this server. */
-  localOnly: boolean;
-  target: BackupTarget | null;
-}
 
-export type ArchiveState = 'ok' | 'failing' | 'not-configured' | 'unknown';
 
-export interface PostgresRecovery {
-  engine: 'cnpg' | 'bitnami';
-  archiving: ArchiveState;
-  lastArchivedWalAt: string | null;
-  lastFailedWalAt: string | null;
-  lastBaseBackupAt: string | null;
-  /** Earliest and latest point PostgreSQL can be recovered to. */
-  recoveryWindow: { from: string | null; to: string | null };
-}
 
 export interface ArchiverRow { last_archived_time?: unknown; last_failed_time?: unknown }
 
@@ -146,18 +124,7 @@ export function postgresRecovery(cluster: any | null, store: any | null, archive
   };
 }
 
-export interface BackupItem { operation: string; status: BackupStatus | null; localOnly?: boolean }
 
-export interface BackupOverview {
-  items: BackupItem[];
-  storage: BackupStorage;
-  postgres: PostgresRecovery | null;
-  lastFullBackupAt: string | null;
-  /** Whether the nightly job is set up; null when platformctl published no settings (older installs). */
-  nightlyScheduled: boolean | null;
-  /** Recent backup runs, newest first. Empty for ConfigMaps written before history existed. */
-  history: BackupHistoryEntry[];
-}
 
 function lastSuccessAt(backup: BackupStatus | null | undefined): string | null {
   return backup && backup.lastSuccessTimestamp > 0 ? new Date(backup.lastSuccessTimestamp * 1000).toISOString() : null;
@@ -211,13 +178,6 @@ export function parseBackupSettings(raw: string | undefined | null): BackupSetti
 
 export const BACKUP_HISTORY_LIMIT = 30;
 
-export interface BackupHistoryEntry {
-  id: string;
-  success: boolean;
-  finishedAt: string;
-  durationSeconds: number;
-  bytes: number;
-}
 
 /**
  * history.json from the status ConfigMap (platformctl keeps the last 30 runs, oldest first).
@@ -244,17 +204,6 @@ export function parseBackupHistory(raw: string | undefined | null): BackupHistor
 // ---------------------------------------------------------------------------
 // What a project member may see about backups: no bucket, endpoint, key or size.
 
-export interface ProjectBackupCoverage {
-  /** True when the nightly job is set up, false when it is off, null when unknown (older installs). */
-  nightlyScheduled: boolean | null;
-  lastRunAt: string | null;
-  lastRunSucceeded: boolean | null;
-  lastSuccessAt: string | null;
-  /** Backups are copied off this server. */
-  offsite: boolean;
-  /** PostgreSQL point-in-time recovery window, only while change-log archiving works. */
-  pointInTime: { from: string; to: string | null } | null;
-}
 
 export function projectBackupCoverage(backup: BackupStatus | null, settings: BackupSettings | null, storage: BackupStorage, postgres: PostgresRecovery | null): ProjectBackupCoverage {
   const from = postgres?.archiving === 'ok' ? postgres.recoveryWindow.from : null;

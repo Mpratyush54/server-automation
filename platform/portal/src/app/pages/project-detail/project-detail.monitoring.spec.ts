@@ -7,6 +7,8 @@ import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { MonitoringView } from '../observability/monitoring-views';
+import { asContract } from '../../testing/fixture';
+import type { ProjectDetailDto } from '../../contracts';
 
 /** Monitoring section: every view renders in place on the project page (?tab=monitoring&view=…). */
 describe('Project detail monitoring views', () => {
@@ -44,7 +46,7 @@ describe('Project detail monitoring views', () => {
     spyOn(c, 'loadMonitoringData').and.resolveTo([]);
     await c.ngOnInit();
     c.ngOnDestroy();
-    c.project = { id: 'p1', name: 'shop', isActive: true, environments: [] };
+    c.project = asContract<ProjectDetailDto>({ id: 'p1', name: 'shop', isActive: true, environments: [] });
     fixture.detectChanges();
     // Embedded views sit in @defer blocks (lazy chunks); render them without waiting on their HTTP calls.
     for (const block of await fixture.getDeferBlocks()) await block.render(DeferBlockState.Complete);

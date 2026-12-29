@@ -3,6 +3,8 @@ import { ActivatedRoute } from '@angular/router';
 import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { asContract } from '../../testing/fixture';
+import type { ProjectDetailDto } from '../../contracts';
 
 describe('Project namespace isolation status', () => {
   beforeEach(async () => {
@@ -19,7 +21,7 @@ describe('Project namespace isolation status', () => {
     const fixture = TestBed.createComponent(ProjectDetailComponent);
     spyOn(fixture.componentInstance, 'ngOnInit').and.stub();
     fixture.componentInstance.section = 'settings';
-    fixture.componentInstance.project = { name: 'Example', namespaceBaselines: [baseline] };
+    fixture.componentInstance.project = asContract<ProjectDetailDto>({ name: 'Example', namespaceBaselines: [baseline] });
     fixture.detectChanges();
     return fixture;
   }

@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { ClusterCapacityDto } from '../contracts';
 import { UserRole } from '../entities/User';
 import { AuthenticatedRequest, expressAuthenticate } from '../middleware/auth';
 import { capacityDetail, capacitySummary, readClusterCapacity } from '../lib/cluster-capacity';
@@ -19,7 +21,7 @@ router.get('/cluster/capacity', expressAuthenticate, async (req: Request, res: R
   try {
     const capacity = await readClusterCapacity();
     const detail = seesCapacityDetail(req as AuthenticatedRequest);
-    return res.json({ detail, ...(detail ? capacityDetail(capacity) : capacitySummary(capacity)) });
+    return res.json(contract<ClusterCapacityDto>(detail ? { detail: true, ...capacityDetail(capacity) } : { detail: false, ...capacitySummary(capacity) }));
   } catch (err: any) {
     console.warn(`[capacity] ${err?.message || err}`);
     return res.status(503).json({ error: 'Cluster capacity is unavailable. Try again when the cluster is reachable.' });

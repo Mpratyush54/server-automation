@@ -2,6 +2,8 @@ import { parseGitRemote } from '../lib/git-remote';
 import { requireProjectAccess } from '../lib/project-access';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { TemplateContentDto } from '../contracts';
 import { getDb } from '../config/database';
 import { Project } from '../entities/Project';
 import { expressAuthenticate, expressRequireRole, AuthenticatedRequest, logAudit } from '../middleware/auth';
@@ -160,7 +162,7 @@ build-job:
   script:
     - echo "Building docker image for ${projectName} (stack: ${stack})..."
 `;
-  return res.json({ content: template });
+  return res.json(contract<TemplateContentDto>({ content: template }));
 });
 
 router.get('/cicd/dockerfile', expressAuthenticate, async (req: Request, res: Response) => {
@@ -173,7 +175,7 @@ router.get('/cicd/dockerfile', expressAuthenticate, async (req: Request, res: Re
   } else {
     dockerfile = `FROM nginx:alpine\nCOPY dist/ /usr/share/nginx/html/`;
   }
-  return res.json({ content: dockerfile });
+  return res.json(contract<TemplateContentDto>({ content: dockerfile }));
 });
 
 router.get('/cicd/helm', expressAuthenticate, async (req: Request, res: Response) => {
@@ -186,7 +188,7 @@ type: application
 version: 0.1.0
 appVersion: "1.0.0"
 `;
-  return res.json({ content: helm });
+  return res.json(contract<TemplateContentDto>({ content: helm }));
 });
 
 router.get('/cicd/kubernetes', expressAuthenticate, async (req: Request, res: Response) => {
@@ -204,7 +206,7 @@ spec:
         - name: app
           image: registry.gitlab.com/${projectName}:latest
 `;
-  return res.json({ content: manifest });
+  return res.json(contract<TemplateContentDto>({ content: manifest }));
 });
 
 export default router;
