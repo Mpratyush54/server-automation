@@ -7,7 +7,6 @@ import { UserRole } from '../entities/User';
 import { expressAuthenticate, expressRequireRole, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import { LockBusyError, lockBusyBody } from '../lib/locks';
 import { idempotency } from '../middleware/idempotency';
-import { UnknownEnvironmentError, requireProjectEnvironment } from '../lib/project-db-ensure';
 
 const router = Router();
 
@@ -21,6 +20,8 @@ router.post('/projects/:projectId/databases/provision', expressAuthenticate, exp
     const project = await ds.getRepository(Project).findOne({ where: { id: req.params.projectId } });
     if (!project) return res.status(404).json({ error: 'Project not found' });
     // Credentials are saved under the environment's id; a name the project lacks is refused.
+    // Loaded lazily: project-db-ensure opens a pg pool when imported.
+    const { requireProjectEnvironment } = await import('../lib/project-db-ensure');
     await requireProjectEnvironment(project.id, String(environment));
 
     // Step-logged provisioning under lock:project:<id>:db-provision:<env> (issue #23).
@@ -54,7 +55,7 @@ router.post('/projects/:projectId/databases/provision', expressAuthenticate, exp
     });
   } catch (err: any) {
     if (err instanceof LockBusyError) return res.status(409).json(lockBusyBody(err));
-    if (err instanceof UnknownEnvironmentError) return res.status(400).json({ error: err.message, code: 'unknown_environment' });
+    if (err?.code === 'unknown_environment') return res.status(400).json({ error: err.message, code: 'unknown_environment' });
     return res.status(400).json({ error: err.message });
   }
 });
