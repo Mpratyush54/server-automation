@@ -13,7 +13,8 @@
 //     dropped as soon as the host names are known);
 //   - on --apply only: the full user pull secret it replaces (kept in memory for rollback), the
 //     cairn-registry data it copies, and PLATFORM_SDK_TOKEN of an SDK Secret it deletes, hashed at
-//     once to find and revoke the token in the database.
+//     once to find and revoke the token in the database; before revoking, PLATFORM_SDK_TOKEN of
+//     the project's other Secrets with that key, hashed at once, to check nothing still uses it.
 //
 // It never touches the user's repository; manifest changes are printed for the user to make.
 package secretmigrate

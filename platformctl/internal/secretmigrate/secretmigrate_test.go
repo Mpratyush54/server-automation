@@ -45,6 +45,7 @@ type fakeKube struct {
 	dbOut     map[string]string // SQL prefix -> output
 	dbFail    map[string]bool   // SQL prefix -> error
 	nsList    string            // NamespaceTemplate output (default: ns only)
+	noList    map[string]bool   // namespaces whose Secrets cannot be listed
 }
 
 func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
@@ -73,6 +74,9 @@ func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
 		}
 		return ns + "\t" + projectID + "\tproduction\n", nil
 	case strings.Contains(j, "get secrets -o go-template"):
+		if f.noList[args[1]] {
+			return "", errors.New("forbidden")
+		}
 		return f.secrets, nil
 	case strings.Contains(j, "get "+WorkloadKinds):
 		return f.workloads, nil
@@ -582,6 +586,73 @@ func TestDeleteRevokesTokenByHashOnly(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no revoke by hash in %+v", f.calls)
+	}
+}
+
+func detectOnly(t *testing.T, f *fakeKube, namespace, secret string) Report {
+	t.Helper()
+	rep, err := Detect(f.run, namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sel Report
+	for _, x := range rep.Findings {
+		if x.Secret == secret {
+			sel.Findings = append(sel.Findings, x)
+		}
+	}
+	return sel
+}
+
+func TestTokenKeptWhileAnotherEnvironmentStillCarriesIt(t *testing.T) {
+	f := scenario()
+	// --namespace shop-production; shop-staging (not in the report) has a Secret with the same token.
+	f.nsList = ns + "\t" + projectID + "\tproduction\n" + "shop-staging\t" + projectID + "\tstaging\n"
+	sel := detectOnly(t, f, ns, "old-sdk")
+	db, _ := OpenDB(f.run)
+	out := Apply(f.run, sel, Options{DB: db})
+	if len(out) != 1 || out[0].Result != "deleted" || len(out[0].RevokedTokens) != 0 || !strings.Contains(out[0].Detail, "still in shop-staging/old-sdk") {
+		t.Fatalf("outcome %+v", out)
+	}
+	for _, s := range dbStdins(f) {
+		if strings.Contains(s, "UPDATE sdk_credentials") {
+			t.Fatal("revoked a token another environment still uses")
+		}
+	}
+}
+
+func TestTokenKeptWhenAnEnvironmentCannotBeChecked(t *testing.T) {
+	f := scenario()
+	f.nsList = ns + "\t" + projectID + "\tproduction\n" + "shop-staging\t" + projectID + "\tstaging\n"
+	f.noList = map[string]bool{"shop-staging": true}
+	sel := detectOnly(t, f, ns, "old-sdk")
+	db, _ := OpenDB(f.run)
+	out := Apply(f.run, sel, Options{DB: db})
+	if len(out) != 1 || out[0].Result != "deleted" || len(out[0].RevokedTokens) != 0 || !strings.Contains(out[0].Detail, "could not check shop-staging") {
+		t.Fatalf("outcome %+v", out)
+	}
+}
+
+func TestLastCopyOfATokenIsRevokedAfterBothAreDeleted(t *testing.T) {
+	f := scenario()
+	f.nsList = ns + "\t" + projectID + "\tproduction\n" + "shop-staging\t" + projectID + "\tstaging\n"
+	rep, err := Detect(f.run, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sel Report
+	for _, x := range rep.Findings {
+		if x.Secret == "old-sdk" {
+			sel.Findings = append(sel.Findings, x)
+		}
+	}
+	if len(sel.Findings) != 2 {
+		t.Fatalf("findings %+v", sel.Findings)
+	}
+	db, _ := OpenDB(f.run)
+	out := Apply(f.run, sel, Options{DB: db})
+	if len(out) != 2 || len(out[0].RevokedTokens) != 0 || len(out[1].RevokedTokens) != 1 {
+		t.Fatalf("outcomes %+v", out)
 	}
 }
 

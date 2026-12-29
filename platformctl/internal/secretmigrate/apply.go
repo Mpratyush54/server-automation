@@ -36,33 +36,85 @@ type Outcome struct {
 // a failure in one finding does not stop the others.
 func Apply(run Runner, rep Report, opt Options) []Outcome {
 	var out []Outcome
-	tokenUsers := map[string][]string{} // token hash -> secrets (ns/name) that keep it
-	deleting := map[string]bool{}
-	for _, f := range rep.Findings {
-		if f.Kind == KindSDK && f.Action == ActionDelete {
-			deleting[f.Namespace+"/"+f.Secret] = true
-		}
-	}
-	if !opt.KeepTokens {
-		// A token that another remaining Secret still carries is not revoked.
-		for _, f := range rep.Findings {
-			if f.Kind != KindSDK || deleting[f.Namespace+"/"+f.Secret] || !hasKey(f.Keys, "PLATFORM_SDK_TOKEN") {
-				continue
-			}
-			if h, err := tokenHash(run, f.Namespace, f.Secret); err == nil && h != "" {
-				tokenUsers[h] = append(tokenUsers[h], f.Namespace+"/"+f.Secret)
-			}
-		}
-	}
+	tokens := &tokenIndex{run: run}
 	for _, f := range rep.Findings {
 		switch {
 		case f.Kind == KindRegistry && f.Action == ActionAdopt:
 			out = append(out, adopt(run, f, opt))
 		case f.Kind == KindSDK && f.Action == ActionDelete:
-			out = append(out, deleteSDK(run, f, opt, tokenUsers))
+			out = append(out, deleteSDK(run, f, opt, tokens))
 		}
 	}
 	return out
+}
+
+// tokenIndex finds the Secrets, in every environment namespace of a project, that still carry an
+// SDK token. The report may cover one namespace only (--namespace), while the same token can sit
+// in another environment, so the check before a revocation always looks at all of them. Key
+// names are listed without values; PLATFORM_SDK_TOKEN is read only from Secrets that have that
+// key, and hashed at once (tokenHash).
+type tokenIndex struct {
+	run     Runner
+	holders map[string][]string // project id -> "ns/name" of Secrets with PLATFORM_SDK_TOKEN
+	blind   map[string][]string // project id -> namespaces that could not be listed
+	hashes  map[string]string   // "ns/name" -> token hash ("" when it has no token)
+	gone    map[string]bool     // "ns/name" deleted in this run
+}
+
+func (ix *tokenIndex) load(projectID string) {
+	if ix.holders == nil {
+		ix.holders, ix.blind, ix.hashes, ix.gone = map[string][]string{}, map[string][]string{}, map[string]string{}, map[string]bool{}
+	}
+	if _, ok := ix.holders[projectID]; ok {
+		return
+	}
+	ix.holders[projectID] = []string{}
+	out, err := kubectl(ix.run, "get", "namespaces", "-l", ProjectLabel+"="+projectID+","+EnvLabel, "-o", "go-template="+NamespaceTemplate)
+	if err != nil {
+		ix.blind[projectID] = append(ix.blind[projectID], "the project's namespaces")
+		return
+	}
+	for _, n := range ParseNamespaces(out) {
+		if n.ProjectID != projectID {
+			continue
+		}
+		list, err := kubectl(ix.run, "-n", n.Name, "get", "secrets", "-o", "go-template="+SecretTemplate)
+		if err != nil {
+			ix.blind[projectID] = append(ix.blind[projectID], n.Name)
+			continue
+		}
+		for _, s := range ParseSecrets(list) {
+			if hasKey(s.Keys, "PLATFORM_SDK_TOKEN") {
+				ix.holders[projectID] = append(ix.holders[projectID], n.Name+"/"+s.Name)
+			}
+		}
+	}
+}
+
+// usersOf returns the Secrets (other than self) that still carry the token with this hash, and
+// the places that could not be checked.
+func (ix *tokenIndex) usersOf(projectID, hash, self string) (users, unchecked []string) {
+	ix.load(projectID)
+	unchecked = append(unchecked, ix.blind[projectID]...)
+	for _, ref := range ix.holders[projectID] {
+		if ref == self || ix.gone[ref] {
+			continue
+		}
+		h, ok := ix.hashes[ref]
+		if !ok {
+			parts := strings.SplitN(ref, "/", 2)
+			var err error
+			if h, err = tokenHash(ix.run, parts[0], parts[1]); err != nil {
+				unchecked = append(unchecked, ref)
+				continue
+			}
+			ix.hashes[ref] = h
+		}
+		if h == hash {
+			users = append(users, ref)
+		}
+	}
+	return users, unchecked
 }
 
 func outcome(f Finding, result, detail string) Outcome {
@@ -372,7 +424,7 @@ func tokenHash(run Runner, ns, name string) (string, error) {
 
 // deleteSDK deletes an SDK secret after checking again that no workload references it, then
 // revokes the token it carried if Cairn issued it for this project (not a managed cairn-sdk token).
-func deleteSDK(run Runner, f Finding, opt Options, tokenUsers map[string][]string) Outcome {
+func deleteSDK(run Runner, f Finding, opt Options, tokens *tokenIndex) Outcome {
 	if opt.DB == nil {
 		return outcome(f, "skipped", "database not reachable")
 	}
@@ -397,11 +449,20 @@ func deleteSDK(run Runner, f Finding, opt Options, tokenUsers map[string][]strin
 	meta := map[string]any{"namespace": f.Namespace, "secret": f.Secret, "environment": f.Env, "replacement": SDKSecret, "via": "platformctl secrets migrate", "host": opt.Host}
 	opt.DB.Audit("secret_migration.sdk_secret_deleted", "Project", f.ProjectID, meta)
 	o := outcome(f, "deleted", "")
+	self := f.Namespace + "/" + f.Secret
+	var users, unchecked []string
+	if !opt.KeepTokens && hash != "" {
+		tokens.load(f.ProjectID)
+		tokens.gone[self] = true
+		users, unchecked = tokens.usersOf(f.ProjectID, hash, self)
+	}
 	switch {
 	case opt.KeepTokens || hash == "":
 		o.Detail = "token left as it is"
-	case len(tokenUsers[hash]) > 0:
-		o.Detail = "token not revoked: still in " + strings.Join(tokenUsers[hash], ", ")
+	case len(users) > 0:
+		o.Detail = "token not revoked: still in " + strings.Join(users, ", ")
+	case len(unchecked) > 0:
+		o.Detail = "token not revoked: could not check " + strings.Join(unchecked, ", ") + " for it; revoke it in the portal once nothing uses it"
 	default:
 		ids, err := opt.DB.RevokeToken(f.ProjectID, hash, meta)
 		switch {
