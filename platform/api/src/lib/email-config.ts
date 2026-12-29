@@ -203,11 +203,14 @@ export function fromRow(row: SmtpConfig): ResolvedEmailConfig {
  * row with is_default=false (the old form had no set-default action), so when no row is marked
  * default and exactly one row exists, that row is used. With several unmarked rows nothing is
  * guessed here; migration 1799000000810 promotes the most recently updated one on upgrade.
+ * Saving through Settings -> Email unmarks every other row, so only one stays marked.
  */
 export async function loadDefaultRow(): Promise<SmtpConfig | null> {
   const { getDb } = await import('../config/database');
   const repo = (await getDb()).getRepository(SmtpConfig);
-  const marked = await repo.findOne({ where: { isDefault: true } });
+  // Newest first: if more than one row is marked default (older releases never unmarked the
+  // others), every reader agrees on the same one, and it is the row Settings -> Email last saved.
+  const marked = await repo.findOne({ where: { isDefault: true }, order: { updatedAt: 'DESC' } });
   if (marked) return marked;
   const rows = await repo.find({ take: 2 });
   return rows.length === 1 ? rows[0] : null;

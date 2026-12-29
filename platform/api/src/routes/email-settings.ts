@@ -5,6 +5,7 @@
  * (any signed-in person, their own only).
  */
 import { Router, Request, Response } from 'express';
+import { Not } from 'typeorm';
 import { getDb } from '../config/database';
 import { SmtpConfig, SmtpProvider } from '../entities/SmtpConfig';
 import {
@@ -114,6 +115,9 @@ router.put('/settings/email', expressAuthenticate, adminOnly, requireHumanJwt, r
       isDefault: true,
     });
     const saved = await repo.save(row);
+    // One default row: the sender reads the marked row, so any other row still marked would
+    // compete with the settings just saved.
+    await repo.update({ isDefault: true, id: Not(saved.id) }, { isDefault: false });
     await logAudit({
       userId: authReq.user?.id,
       action: existing ? 'settings.email.updated' : 'settings.email.created',

@@ -147,7 +147,7 @@ const ENV_KEYS = [
     expect(get.body.resolved.githubToken).toBe(true);
     await put({ githubToken: null }).expect(200);
     get = await request(app()).get('/api/settings/integrations').expect(200);
-    expect(get.body.githubToken).toBeFalsy();
+    expect(get.body.githubToken).toMatchObject({ set: false });
     // Still resolved: the boot environment has a token.
     expect(get.body.resolved.githubToken).toBe(true);
   });
