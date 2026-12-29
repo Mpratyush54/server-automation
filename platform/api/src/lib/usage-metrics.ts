@@ -79,9 +79,23 @@ export function promRegex(values: string[]): string {
   return uniq.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 }
 
+/** Subquery step for memory GB-hours: one working-set sample per namespace every 5 minutes. */
+export const MEMORY_STEP_SECONDS = 300;
+
 /**
  * PromQL used for a daily rollup. Window is the day length so `increase(...[1d])`
  * lines up with the calendar day the collector writes.
+ *
+ * CPU: increase() runs per container series and only counts growth while that
+ * series existed, so pods replaced during a deploy are not double counted.
+ *
+ * Memory: the namespace total is sampled every 5 minutes and summed over the day
+ * (byte-seconds). Averaging each series over the day and adding the averages
+ * counted a pod that lived one hour as if it ran all day, so deploy days were
+ * overcounted.
+ *
+ * Bandwidth: ingress-nginx exposes bytes_sent as a histogram, so the byte total
+ * is the `_sum` series.
  */
 export function usageQueries(namespaces: string[], hosts: string[], window = '1d'): {
   cpu: string;
@@ -94,11 +108,11 @@ export function usageQueries(namespaces: string[], hosts: string[], window = '1d
   return {
     // Core-seconds over the window → later / 3600 = core-hours.
     cpu: `sum by (namespace) (increase(container_cpu_usage_seconds_total{container!="",namespace=~"${ns}"}[${window}]))`,
-    // Average working-set bytes → later * hours / GiB = GB-hours.
-    memory: `sum by (namespace) (avg_over_time(container_memory_working_set_bytes{container!="",namespace=~"${ns}"}[${window}]))`,
+    // Byte-seconds over the window → later / 3600 / GiB = GB-hours.
+    memory: `sum_over_time((sum by (namespace) (container_memory_working_set_bytes{container!="",namespace=~"${ns}"}))[${window}:${MEMORY_STEP_SECONDS}s]) * ${MEMORY_STEP_SECONDS}`,
     pvc: `sum by (namespace) (kubelet_volume_stats_used_bytes{namespace=~"${ns}"})`,
     // Prefer bytes_sent; controllers without it still expose response size sums.
-    ingress: `sum by (host) (increase(nginx_ingress_controller_bytes_sent{host=~"${host}"}[${window}]) or increase(nginx_ingress_controller_response_size_sum{host=~"${host}"}[${window}]))`,
+    ingress: `sum by (host) (increase(nginx_ingress_controller_bytes_sent_sum{host=~"${host}"}[${window}]) or increase(nginx_ingress_controller_response_size_sum{host=~"${host}"}[${window}]))`,
   };
 }
 
@@ -112,6 +126,11 @@ export function memoryBytesToGbHours(avgBytes: number, hours: number): number {
   return roundUsage((avgBytes / GiB) * hours);
 }
 
+/** Memory byte-seconds (from the memory query) → GB-hours. */
+export function memoryByteSecondsToGbHours(byteSeconds: number): number {
+  return roundUsage(byteSeconds / HOUR / GiB);
+}
+
 export function bytesToGb(bytes: number): number {
   return roundUsage(bytes / GiB);
 }
@@ -122,20 +141,19 @@ export function bytesToGb(bytes: number): number {
  */
 export function metricsFromPromVectors(opts: {
   cpuByNs: Map<string, number>;
-  memoryBytesByNs: Map<string, number>;
+  memoryByteSecondsByNs: Map<string, number>;
   pvcBytesByNs: Map<string, number>;
   ingressBytesByHost: Map<string, number>;
-  hours: number;
 }): {
   byNamespace: Map<string, Pick<UsageMetrics, 'cpuCoreHours' | 'memoryGbHours' | 'pvcStorageGb'>>;
   byHost: Map<string, number>;
 } {
   const byNamespace = new Map<string, Pick<UsageMetrics, 'cpuCoreHours' | 'memoryGbHours' | 'pvcStorageGb'>>();
-  const keys = new Set([...opts.cpuByNs.keys(), ...opts.memoryBytesByNs.keys(), ...opts.pvcBytesByNs.keys()]);
+  const keys = new Set([...opts.cpuByNs.keys(), ...opts.memoryByteSecondsByNs.keys(), ...opts.pvcBytesByNs.keys()]);
   for (const ns of keys) {
     byNamespace.set(ns, {
       cpuCoreHours: coreSecondsToHours(opts.cpuByNs.get(ns) || 0),
-      memoryGbHours: memoryBytesToGbHours(opts.memoryBytesByNs.get(ns) || 0, opts.hours),
+      memoryGbHours: memoryByteSecondsToGbHours(opts.memoryByteSecondsByNs.get(ns) || 0),
       pvcStorageGb: bytesToGb(opts.pvcBytesByNs.get(ns) || 0),
     });
   }
@@ -158,14 +176,14 @@ export async function fetchDayVectors(
   query: PromQueryFn = promInstant,
 ): Promise<{
   cpuByNs: Map<string, number>;
-  memoryBytesByNs: Map<string, number>;
+  memoryByteSecondsByNs: Map<string, number>;
   pvcBytesByNs: Map<string, number>;
   ingressBytesByHost: Map<string, number>;
 }> {
   if (!namespaces.length) {
     return {
       cpuByNs: new Map(),
-      memoryBytesByNs: new Map(),
+      memoryByteSecondsByNs: new Map(),
       pvcBytesByNs: new Map(),
       ingressBytesByHost: new Map(),
     };
@@ -179,7 +197,7 @@ export async function fetchDayVectors(
   ]);
   return {
     cpuByNs: parsePromVector(cpu, 'namespace'),
-    memoryBytesByNs: parsePromVector(memory, 'namespace'),
+    memoryByteSecondsByNs: parsePromVector(memory, 'namespace'),
     pvcBytesByNs: parsePromVector(pvc, 'namespace'),
     ingressBytesByHost: parsePromVector(ingress, 'host'),
   };
@@ -207,6 +225,37 @@ export function assembleEnvMetrics(opts: {
     ingressBandwidthGb: bandwidth,
     buildMinutes: roundUsage(opts.buildMinutes),
   };
+}
+
+/**
+ * Usage rows grouped by UTC day, each day summed across environments. Quotas
+ * and storage peaks compare whole days, not single environment rows.
+ */
+export function dailyTotals(rows: Array<{ day: string; metrics: UsageMetrics }>): Map<string, UsageMetrics> {
+  const out = new Map<string, UsageMetrics>();
+  for (const r of rows) {
+    const day = String(r.day).slice(0, 10);
+    out.set(day, sumRollupMetrics([out.get(day) || { ...EMPTY_METRICS }, r.metrics]));
+  }
+  return out;
+}
+
+/** Period totals: compute, bandwidth and builds summed; storage is the largest daily total. */
+export function periodTotals(rows: Array<{ day: string; metrics: UsageMetrics }>): UsageMetrics {
+  return sumRollupMetrics([...dailyTotals(rows).values()], { storageMode: 'max' });
+}
+
+const TRUTHY = new Set(['1', 'true', 'yes', 'on', 'enabled', 'full']);
+
+/**
+ * Bandwidth comes from ingress-nginx metrics in Prometheus, so it needs the
+ * monitoring stack (PLATFORM_MONITORING, set by platformctl; the full profile's
+ * PLATFORM_OBSERVABILITY implies it). Without it the usage API reports bandwidth
+ * as unavailable instead of 0 GB.
+ */
+export function bandwidthAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  return [env.PLATFORM_MONITORING, env.PLATFORM_OBSERVABILITY]
+    .some((v) => TRUTHY.has(String(v || '').trim().toLowerCase()));
 }
 
 /** Sum daily rows into totals (object storage uses max/last, not sum — caller chooses). */

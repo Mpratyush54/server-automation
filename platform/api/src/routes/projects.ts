@@ -33,6 +33,7 @@ import { requestTelemetryOriginsSync } from '../lib/telemetry-origins';
 import { argoRepoUrl, requestRepoCredentialSync } from '../lib/argocd-repo-creds';
 import { RepositoryInUseError, isRepositoryConflict, repositoryKey, setProjectRepository } from '../lib/repository-binding';
 import { IsNull, Not } from 'typeorm';
+import { deployerIds, listedDeployments } from '../lib/project-list';
 
 /** Unique violation of the active-name index (a concurrent create or rename won the name). */
 function isProjectNameConflict(err: any): boolean {
@@ -70,7 +71,19 @@ router.get('/projects', expressAuthenticate, async (req: Request, res: Response)
             where: { id: In(ids), deletedAt: IsNull() },
             relations: ['environments', 'deployments'],
           });
-    return res.json(projects.map((p) => (p.isActive === false ? { ...p, deleting: true } : p)));
+    // Display names of the people who started the listed deployments (no emails).
+    const namesById = new Map<string, string>();
+    const userIds = deployerIds(projects);
+    if (userIds.length) {
+      try {
+        const users = await ds.getRepository(User).find({ where: { id: In(userIds) }, select: { id: true, name: true } });
+        for (const u of users || []) if (u?.id && u.name) namesById.set(u.id, u.name);
+      } catch { /* names are optional */ }
+    }
+    return res.json(projects.map((p) => {
+      const listed = { ...p, deployments: listedDeployments(p.deployments, namesById) };
+      return p.isActive === false ? { ...listed, deleting: true } : listed;
+    }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

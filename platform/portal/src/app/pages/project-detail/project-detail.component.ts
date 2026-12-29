@@ -60,7 +60,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   files: any[] = [];
   logs: any[] = [];
   metrics: any[] = [];
-  aggregatedMetrics: any = { cpuAvg: 0, memoryAvg: 0, errorRate: 0 };
+  /** GET /metrics/aggregated: null values have no data (shown as "—" / "No data"). */
+  aggregatedMetrics: any = { cpuAvg: null, memoryAvg: null, errorRate: null, samples: 0 };
   storageAnalytics: any = { totalBytes: 0, count: 0, providerBreakdown: {} };
   dbConnections: any[] = [];
 
@@ -862,7 +863,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     this.testingDbId = id;
     try {
       const res = await firstValueFrom(this.api.testDbConnection(id));
-      this.toast.ok(`Connection works: ${res.status}, ${res.latencyMs} ms`);
+      const seen = res.lastHeartbeat ? `, reported ${new Date(res.lastHeartbeat).toLocaleString()}` : '';
+      if (res.status === 'connected') this.toast.ok(`The SDK reports this connection as connected${seen}.`);
+      else this.toast.error(`The SDK reports this connection as ${res.status || 'unknown'}${seen}.`);
       await this.loadDbConnections();
     } catch (err: any) {
       this.toast.error('Connection test failed: ' + errorText(err));

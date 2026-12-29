@@ -111,7 +111,8 @@
           </dd>
           <dt>5xx error rate</dt>
           <dd>
-            @if (metricsCount > 0 && aggregatedMetrics) { {{ aggregatedMetrics.errorRate | number:'1.2-2' }}% }
+            @if (metricsCount > 0 && aggregatedMetrics?.errorRate != null) { {{ aggregatedMetrics.errorRate | number:'1.2-2' }}% }
+            @else if (metricsCount > 0) { <span class="muted">No data</span> }
             @else { <span class="muted">No heartbeat data</span> }
           </dd>
         </dl>

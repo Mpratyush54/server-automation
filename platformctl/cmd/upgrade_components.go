@@ -28,7 +28,7 @@ type componentChange struct {
 }
 
 // stepMarker is the done marker each graph step records ("" = none).
-var stepMarker = map[string]string{"ingress-nginx": "ingress", "ingress": "", "storage-scoped": ""}
+var stepMarker = map[string]string{"ingress-nginx": "ingress", "ingress": "", "storage-scoped": "", "ingress-metrics": ""}
 
 // reappliedSteps are idempotent and re-applied on every upgrade so value
 // changes in a release reach existing installs; Helm/kubectl only restart
@@ -45,9 +45,11 @@ var reappliedSteps = map[string]string{
 	// Platform Ingresses: security headers, routing and TLS settings of the release.
 	"ingress":       "none (Ingress objects; ingress-nginx reloads its configuration)",
 	"ingress-nginx": "ingress-nginx controller, only if its values changed",
-	"telemetry":     "Grafana/Prometheus/Loki/Tempo/Pyroscope/Alloy/profile-ingest, only where values changed",
-	"synthetics":    "none (namespace, policies and runner config)",
-	"kyverno":       "Kyverno controllers, only if their values changed",
+	// Older installs only scraped ingress-nginx with KEDA.
+	"ingress-metrics": "none (ingress-nginx PodMonitor)",
+	"telemetry":       "Grafana/Prometheus/Loki/Tempo/Pyroscope/Alloy/profile-ingest, only where values changed",
+	"synthetics":      "none (namespace, policies and runner config)",
+	"kyverno":         "Kyverno controllers, only if their values changed",
 }
 
 var installRestarts = map[string]string{

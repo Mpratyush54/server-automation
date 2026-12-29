@@ -12,6 +12,7 @@ import { PostgresManager } from './db/postgres';
 import { MongoManager } from './db/mongo';
 import { RedisManager } from './db/redis';
 import { MetricsClient, metricsClient } from './metrics';
+import { ProcessSampler } from './process-stats';
 import { Telemetry, telemetryAllowed } from './telemetry';
 import { captureConsole as _captureConsole } from './console-capture';
 import { createWinstonTransport, createPinoTransport } from './transports';
@@ -93,8 +94,6 @@ export class PlatformClient {
   private initialized = false;
   private telemetry?: Telemetry;
   private heartbeatInterval?: ReturnType<typeof setInterval>;
-  private cpuSampleInterval?: ReturnType<typeof setInterval>;
-  private cpuPct = 0;
 
   registration: RegistrationClient;
   logger: LoggerClient = logger;
@@ -140,7 +139,6 @@ export class PlatformClient {
 
     // Re-init safety: never leave a second set of timers running.
     if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
-    if (this.cpuSampleInterval) clearInterval(this.cpuSampleInterval);
 
     // Configure context inside singletons
     this.logger.configure(
@@ -209,41 +207,43 @@ export class PlatformClient {
     // Heartbeat sending dynamic statuses
     const heartbeat = new HeartbeatClient(this.http, this.options);
     const regId = registrationData?.id || null;
+    // Real process numbers; the first sample only primes the CPU baseline.
+    const sampler = new ProcessSampler();
+    sampler.sample();
     this.heartbeatInterval = setInterval(async () => {
       const healthStatus: Record<string, any> = {};
       if (this.db.postgres) {
         healthStatus.postgres = {
           status: this.db.postgres.isConnected ? 'connected' : 'disconnected',
-          activeCount: this.db.postgres.isConnected ? 2 : 0,
-          idleCount: this.db.postgres.isConnected ? 8 : 0,
+          ...this.db.postgres.poolStats(),
         };
       }
       if (this.db.mongo) {
         healthStatus.mongo = {
           status: this.db.mongo.isConnected ? 'connected' : 'disconnected',
-          activeCount: this.db.mongo.isConnected ? 1 : 0,
-          idleCount: this.db.mongo.isConnected ? 4 : 0,
         };
       }
       if (this.db.redis) {
         healthStatus.redis = {
           status: this.db.redis.isConnected ? 'connected' : 'disconnected',
-          activeCount: 1,
-          idleCount: 0,
         };
       }
 
       heartbeat.setDbHealth(Object.entries(healthStatus).map(([dbType, h]: any) => ({ dbType, ...h })));
 
       try {
+        const stats = sampler.sample();
+        // Request totals only when the metrics middleware records requests.
+        const requests = this.metrics.takeWindow();
         await this.http.post('/api/sdk/heartbeat', {
           registrationId: regId,
           projectId: this.options.projectName,
           serviceName: this.options.projectName,
           dbHealth: healthStatus,
-          cpuPct: this.cpuPct,
-          memoryMb: 128 + Math.random() * 32,
-          heapMb: 90,
+          cpuPct: stats.cpuPct,
+          memoryMb: stats.memoryMb,
+          heapMb: stats.heapMb,
+          ...(requests || {}),
           uptimeS: Math.floor(process.uptime()),
           environment: this.options.environmentName!,
           timestamp: new Date().toISOString(),
@@ -252,24 +252,6 @@ export class PlatformClient {
     }, 15000);
     (this.heartbeatInterval as any).unref?.();
 
-    // Real CPU sampling every 10 seconds
-    this.cpuSampleInterval = setInterval(async () => {
-      try {
-        const before = os.cpus();
-        await new Promise(r => setTimeout(r, 500));
-        const after = os.cpus();
-        let idle = 0, total = 0;
-        after.forEach((cpu, i) => {
-          const idleDiff = cpu.times.idle - before[i].times.idle;
-          const totalDiff = Object.values(cpu.times).reduce((a, b) => a + b, 0)
-            - Object.values(before[i].times).reduce((a, b) => a + b, 0);
-          idle += idleDiff;
-          total += totalDiff;
-        });
-        this.cpuPct = total > 0 ? Math.round((1 - idle / total) * 100) : 0;
-      } catch {}
-    }, 10000);
-    (this.cpuSampleInterval as any).unref?.();
 
     // Setup DB manager pools (ensure/init via platform if missing)
     const issued: Record<string, any> = {};
@@ -351,7 +333,6 @@ export class PlatformClient {
 
   async shutdown(): Promise<void> {
     if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
-    if (this.cpuSampleInterval) clearInterval(this.cpuSampleInterval);
     await this.telemetry?.shutdown();
     this.metrics.stop();
     this.configClient.stopBackgroundRefresh();

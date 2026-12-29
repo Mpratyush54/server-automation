@@ -106,7 +106,9 @@ func IngressSecurityValues(c *config.Config) map[string]any {
 			}
 		}
 	}
-	if KEDAEnabled(c) {
+	// Controller metrics feed request autoscaling (KEDA) and the usage page's
+	// bandwidth, so they are on whenever the monitoring stack is installed.
+	if IngressMetricsEnabled(c) {
 		controller["metrics"] = map[string]any{"enabled": true}
 	}
 	return map[string]any{"controller": controller}

@@ -57,11 +57,9 @@ router.post('/db-connections/:id/test', expressAuthenticate, async (req: Request
     const access = await requireProjectAccess(req as AuthenticatedRequest, conn.projectId, ProjectAccessRole.DEVOPS);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
 
-
-    conn.status = DbConnectionStatus.CONNECTED;
-    conn.lastHeartbeat = new Date();
-    await repo.save(conn);
-    return res.json({ status: 'connected', latencyMs: Math.floor(Math.random() * 20) + 1 });
+    // The API cannot open the app's database itself: the SDK reports the connection in
+    // every heartbeat. Return that report instead of marking it connected.
+    return res.json({ status: conn.status, lastHeartbeat: conn.lastHeartbeat ?? null });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

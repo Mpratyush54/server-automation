@@ -107,11 +107,44 @@ describe('dashboard model', () => {
 
   it('builds a newest-first activity feed with plain sentences', () => {
     const feed = buildActivity([project({ deployments: [
-      { status: 'deployed', environmentId: 'e1', createdAt: at(30), version: 'v1', deployedBy: 'ben@example.com', commitMessage: 'Fix tax' },
+      { status: 'deployed', environmentId: 'e1', createdAt: at(30), version: 'v1', branch: 'main', deployedById: 'u1', deployedBy: { id: 'u1', name: 'Ben' } },
       { status: 'failed', environmentId: 'e2', createdAt: at(2), version: 'v2' },
     ] })], [{ projectId: 'p1', title: 'Errors up', severity: 'critical', firstSeenAt: at(10) }]);
     expect(feed.map((f) => f.text)).toEqual(['shop staging: v2 failed', 'Alert: Errors up', 'shop production: v1 is live']);
-    expect(feed[2].detail).toBe('Fix tax · by ben');
+    expect(feed[2].detail).toBe('from main · by Ben');
+  });
+
+  it('shows who deployed: the person, else CI or an assistant', () => {
+    const apps = buildApps([project({ deployments: [
+      { status: 'deployed', environmentId: 'e1', createdAt: at(5), version: 'v3', deployedById: 'u1', deployedBy: { id: 'u1', name: 'Ana Ruiz' } },
+    ] })]);
+    expect(apps[0].lastBy).toBe('Ana Ruiz');
+    const ci = buildActivity([project({ deployments: [
+      { status: 'deployed', environmentId: 'e1', createdAt: at(5), version: 'v4', deployedById: null, deployedBy: null, metadata: { trigger: 'ci', triggeredVia: 'deploy-bot' } },
+    ] })], []);
+    expect(ci[0].detail).toBe('by CI (deploy-bot)');
+    const nobody = buildActivity([project({ deployments: [
+      { status: 'deployed', environmentId: 'e1', createdAt: at(5), version: 'v5', deployedById: null, deployedBy: null, metadata: { trigger: 'portal' } },
+    ] })], []);
+    expect(nobody[0].detail).toBe('');
+  });
+
+  it('leaves out pushes that never ran from the feed, the app row and the checklist', () => {
+    const skipped = [
+      { status: 'terminated', environmentId: 'e1', createdAt: at(1), version: 'v9', metadata: { neverRan: true } },
+      { status: 'pending', environmentId: null, createdAt: at(2), version: 'v8', metadata: null },
+    ];
+    const projects = [project({ repositoryUrl: 'https://git.example.com/shop.git', deployments: skipped })];
+    expect(buildActivity(projects, [])).toEqual([]);
+    const apps = buildApps(projects);
+    expect(apps[0].lastVersion).toBeNull();
+    expect(apps[0].envs.map((e) => e.label)).toEqual(['Not deployed', 'Not deployed']);
+    const deploy = buildChecklist({ projects, mfaEnabled: undefined, userCount: null, backupOk: null }).find((c) => c.id === 'deploy')!;
+    expect(deploy.done).toBeFalse();
+    // A real deployment still counts.
+    const real = [project({ deployments: [...skipped, { status: 'deployed', environmentId: 'e1', createdAt: at(30), version: 'v1', deployedAt: at(29) }] })];
+    expect(buildChecklist({ projects: real, mfaEnabled: undefined, userCount: null, backupOk: null }).find((c) => c.id === 'deploy')!.done).toBeTrue();
+    expect(buildActivity(real, []).map((f) => f.text)).toEqual(['shop production: v1 is live']);
   });
 
   it('leaves out checklist items whose state is unknown', () => {
