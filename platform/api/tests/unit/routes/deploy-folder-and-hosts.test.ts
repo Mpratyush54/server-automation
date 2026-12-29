@@ -19,7 +19,12 @@ jest.mock('../../../src/config/database', () => ({
 }));
 const mockAudit = jest.fn(async (..._a: any[]) => undefined);
 jest.mock('../../../src/middleware/auth', () => ({
-  expressAuthenticate: (req: any, _res: any, next: any) => { req.user = { id: 'u1', role: 'devops' }; next(); },
+  expressAuthenticate: (req: any, _res: any, next: any) => {
+    req.user = { id: 'u1', role: 'devops' };
+    if (req.headers['x-test-agent']) req.agentToken = { kind: 'agent_token', name: 'github-actions' };
+    else req.humanJwt = true;
+    next();
+  },
   expressRequireRole: () => (_req: any, _res: any, next: any) => next(),
   logAudit: (...a: any[]) => mockAudit(...a),
 }));
@@ -89,6 +94,18 @@ describe('POST /deploy', () => {
     expect(res.status).toBe(201);
     expect(mockEnvRepo.save).not.toHaveBeenCalled();
     expect(mockDeploymentRepo.create.mock.calls[0][0].metadata.gitPath).toBe('k8s-preview');
+  });
+
+  it('a person\'s deploy is not labelled CI even when the body claims it', async () => {
+    const res = await request(app).post('/deploy').send({ ...body, source: 'ci' });
+    expect(res.status).toBe(201);
+    expect(mockDeploymentRepo.create.mock.calls[0][0].metadata.trigger).toBeUndefined();
+  });
+
+  it('an agent token deploy is labelled CI', async () => {
+    const res = await request(app).post('/deploy').set('x-test-agent', '1').send(body);
+    expect(res.status).toBe(201);
+    expect(mockDeploymentRepo.create.mock.calls[0][0].metadata).toMatchObject({ trigger: 'ci', triggeredVia: 'github-actions' });
   });
 
   it('refuses folders outside the repository', async () => {

@@ -71,13 +71,15 @@ describe('deployTrigger', () => {
     expect(deployTrigger({ sdkToken: true })).toEqual({ trigger: 'ci', via: 'SDK token' });
     expect(deployTrigger({ agentToken: { kind: 'mcp_grant', name: 'Claude' } })).toEqual({ trigger: 'assistant', via: 'Claude' });
   });
-  it('treats people as the portal unless the body says CI', () => {
+  it('treats people as the portal, whatever the request body says', () => {
     expect(deployTrigger({ humanJwt: true })).toEqual({ trigger: 'portal' });
-    expect(deployTrigger({ humanJwt: true }, { source: 'ci' })).toEqual({ trigger: 'ci' });
+    // The route used to read body.source; the signature no longer takes the body at all.
+    expect(deployTrigger.length).toBe(2);
+    expect(deployTrigger({ humanJwt: true }, null)).toEqual({ trigger: 'portal' });
   });
   it('labels an approved agent action by the agent that asked for it', () => {
-    expect(deployTrigger({ humanJwt: true }, {}, { kind: 'agent_token', name: 'github-actions' })).toEqual({ trigger: 'ci', via: 'github-actions' });
-    expect(deployTrigger({ humanJwt: true }, {}, { kind: 'mcp_grant', name: 'Claude' })).toEqual({ trigger: 'assistant', via: 'Claude' });
-    expect(deployTrigger({ humanJwt: true }, {}, null)).toEqual({ trigger: 'portal' });
+    expect(deployTrigger({ humanJwt: true }, { kind: 'agent_token', name: 'github-actions' })).toEqual({ trigger: 'ci', via: 'github-actions' });
+    expect(deployTrigger({ humanJwt: true }, { kind: 'mcp_grant', name: 'Claude' })).toEqual({ trigger: 'assistant', via: 'Claude' });
+    expect(deployTrigger({ humanJwt: true }, null)).toEqual({ trigger: 'portal' });
   });
 });

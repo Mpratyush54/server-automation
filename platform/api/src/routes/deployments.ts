@@ -159,7 +159,7 @@ router.post('/deploy', expressAuthenticate, expressRequireRole([UserRole.DEVOPS,
           ip: req.ip,
         });
       }
-      const trigger = deployTrigger(req as AuthenticatedRequest, body, currentAuditAgent()?.agent);
+      const trigger = deployTrigger(req as AuthenticatedRequest, currentAuditAgent()?.agent);
       const deployment = ds.getRepository(Deployment).create({
         projectId: body.projectId,
         environmentId: env.id,
