@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { DnsChecklistDto } from '../contracts';
 import { UserRole } from '../entities/User';
 import { expressAuthenticate, expressRequireRole } from '../middleware/auth';
 import { Checklist, buildChecklist } from '../lib/dns-requirements';
@@ -45,7 +47,7 @@ async function runCheck(): Promise<Checklist> {
 
 router.get('/dns/records', ...access, async (_req: Request, res: Response) => {
   try {
-    return res.json((await readLast()) || (await runCheck()));
+    return res.json(contract<DnsChecklistDto>((await readLast()) || (await runCheck())));
   } catch {
     return res.status(500).json({ error: 'Could not check the DNS records' });
   }
@@ -53,7 +55,7 @@ router.get('/dns/records', ...access, async (_req: Request, res: Response) => {
 
 router.post('/dns/records/check', ...access, async (_req: Request, res: Response) => {
   try {
-    return res.json(await runCheck());
+    return res.json(contract<DnsChecklistDto>(await runCheck()));
   } catch {
     return res.status(500).json({ error: 'Could not check the DNS records' });
   }

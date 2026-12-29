@@ -9,6 +9,8 @@ import {
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
 import { ThemeService } from './theme.service';
+import { asContract } from '../testing/fixture';
+import type { ProjectListItemDto } from '../contracts';
 
 describe('rankMatch', () => {
   it('orders exact > prefix > word start > substring', () => {
@@ -136,7 +138,7 @@ describe('SearchService', () => {
     auth.isAdmin.and.returnValue(false);
     auth.canManageUsers.and.returnValue(false);
     api = jasmine.createSpyObj('ApiService', ['getProjects']);
-    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'Shop', domain: 'shop.example.com' }]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([{ id: 'p1', name: 'Shop', domain: 'shop.example.com' }])));
     theme = jasmine.createSpyObj('ThemeService', ['cycle']);
     TestBed.configureTestingModule({
       providers: [

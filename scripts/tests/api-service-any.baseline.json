@@ -1,0 +1,5 @@
+{
+  "file": "platform/portal/src/app/services/api.service.ts",
+  "observableAny": 127,
+  "note": "Methods still returning Observable<any>. The count may only go down: type a method with its contract from src/app/contracts, then lower this number."
+}

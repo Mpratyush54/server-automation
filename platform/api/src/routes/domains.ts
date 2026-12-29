@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { EnvironmentCertificatesDto, EnvironmentDomainDto } from '../contracts';
 import { getDb } from '../config/database';
 import { Environment, EnvironmentName } from '../entities/Environment';
 import { Project } from '../entities/Project';
@@ -60,7 +62,7 @@ router.put('/projects/:projectId/environments/:environmentId/domain', expressAut
     const host = custom || defaultEnvironmentHost(env, project);
     if (!host) return res.status(400).json({ error: 'This environment has no namespace yet. Deploy it once, then set its domain.' });
     if (custom === previousCustom && host === previousHost) {
-      return res.json({ id: env.id, customDomain: custom, domain: host, ingress: 'unchanged' });
+      return res.json(contract<EnvironmentDomainDto>({ id: env.id, customDomain: custom, domain: host, ingress: 'unchanged' }));
     }
 
     const conflicts = await findHostConflicts({ projectId: env.projectId, environmentId: env.id, hosts: [host] });
@@ -107,7 +109,7 @@ router.put('/projects/:projectId/environments/:environmentId/domain', expressAut
       metadata: { projectId: env.projectId, from: previousCustom, to: custom, host, ingress, dnsConfirmed: req.body?.confirmDns === true },
       ip: req.ip,
     });
-    return res.json({ id: env.id, customDomain: custom, domain: host, ingress, ...(dns ? { dns } : {}) });
+    return res.json(contract<EnvironmentDomainDto>({ id: env.id, customDomain: custom, domain: host, ingress, ...(dns ? { dns } : {}) }));
   } catch {
     return res.status(400).json({ error: 'Could not save the domain' });
   }
@@ -127,13 +129,13 @@ router.get('/projects/:projectId/environments/:environmentId/certificates', expr
     // DNS for hosts whose certificate is not ready: the usual reason a challenge fails.
     const waiting = rows.filter((r) => r.state !== 'ready').map((r) => ({ host: r.host }));
     const dns = waiting.length ? await checkHosts(waiting) : undefined;
-    return res.json({
+    return res.json(contract<EnvironmentCertificatesDto>({
       host,
       customDomain: env.customDomain ?? null,
       certificates: rows.map((r) => ({ ...r, dns: dns?.rows.find((d) => d.host === r.host) || null })),
       ...(dns && !dns.checked ? { dnsNote: dns.skippedReason } : {}),
       ...(live.error ? { readError: live.error } : {}),
-    });
+    }));
   } catch {
     return res.status(400).json({ error: 'Could not read certificate status' });
   }

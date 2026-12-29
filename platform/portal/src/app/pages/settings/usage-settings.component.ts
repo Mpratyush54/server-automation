@@ -5,6 +5,7 @@ import { RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
+import type { FleetUsageDto } from '../../contracts';
 
 @Component({
   selector: 'app-usage-settings',
@@ -141,7 +142,7 @@ export class UsageSettingsComponent implements OnInit {
     monthlyServerCost: 0,
     currency: 'USD',
   };
-  fleet: any = null;
+  fleet: FleetUsageDto | null = null;
   loadError = '';
   busy = false;
 

@@ -14,6 +14,8 @@
  * channels stays platform-admin only. Agent tokens are read-only. Channel secrets are write-only.
  */
 import { Router, Request, Response, NextFunction } from 'express';
+import { contract } from '../lib/contract';
+import type { AlertIncidentDto } from '../contracts';
 import { In } from 'typeorm';
 import { getDb } from '../config/database';
 import { expressAuthenticate, AuthenticatedRequest, logAudit } from '../middleware/auth';
@@ -137,7 +139,7 @@ router.get('/alerting/incidents', expressAuthenticate, wrap(async (req, res) => 
   const base = ids === null ? {} : { projectId: In(ids) };
   const where = status === 'all' ? [base] : status === 'resolved' ? [{ ...base, status: 'resolved' }] : [{ ...base, status: 'firing' }, { ...base, status: 'acknowledged' }];
   const rows = await repo.find({ where: where as any, order: { lastSeenAt: 'DESC' } as any, take: Math.min(500, Number(req.query.limit) || 200) });
-  res.json(rows);
+  res.json(contract<AlertIncidentDto[]>(rows));
 }));
 
 // ---------------------------------------------------------------------------
@@ -635,7 +637,7 @@ router.get('/projects/:projectId/alerting/incidents', expressAuthenticate, wrap(
   const status = String(req.query.status || 'open');
   const rows = await (await getDb()).getRepository(AlertIncident).find({ where: { projectId: pid }, order: { lastSeenAt: 'DESC' } as any, take: 1000 });
   const filtered = rows.filter((i) => status === 'all' || (status === 'resolved' ? i.status === 'resolved' : i.status !== 'resolved'));
-  res.json(filtered.slice(0, Math.min(500, Number(req.query.limit) || 200)));
+  res.json(contract<AlertIncidentDto[]>(filtered.slice(0, Math.min(500, Number(req.query.limit) || 200))));
 }));
 
 router.get('/projects/:projectId/alerting/incidents/:id', expressAuthenticate, wrap(async (req, res) => {

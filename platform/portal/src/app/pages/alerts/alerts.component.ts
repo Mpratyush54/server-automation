@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
+import type { AlertDto } from '../../contracts';
 
 @Component({
   selector: 'app-alerts',
@@ -14,7 +15,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
   styleUrl: './alerts.component.css'
 })
 export class AlertsComponent implements OnInit {
-  alerts: any[] = [];
+  alerts: AlertDto[] = [];
   newAlert = { projectId: '', metric: 'cpu', operator: '>', threshold: 80 };
   loading = false;
 

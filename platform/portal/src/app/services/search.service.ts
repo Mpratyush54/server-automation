@@ -251,7 +251,7 @@ export class SearchService {
   /** Palette open state, shared by the header field, the mobile button and shortcuts. */
   readonly isOpen = signal(false);
 
-  private projects: { id: string; name: string; domain?: string }[] = [];
+  private projects: { id: string; name: string; domain?: string | null }[] = [];
   private projectsFetchedAt = 0;
   private docs: SearchItem[] = [];
   private docsRequested = false;

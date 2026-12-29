@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { contract } from '../lib/contract';
+import type { BrowserSdkStatus } from '../contracts';
 import rateLimit from 'express-rate-limit';
 import { getDb } from '../config/database';
 import { allowBrowserSdkToken, sdkTokenAuth, expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
@@ -150,7 +152,7 @@ router.get('/projects/:projectId/browser-sdk/status', expressAuthenticate, async
     const [status, defaults, hasBrowserOrigin] = await Promise.all([
       getBrowserSdkStatus(db, projectId), getProjectConsentDefaults(db, projectId), projectHasBrowserOrigin(db, projectId),
     ]);
-    return res.json({
+    return res.json(contract<BrowserSdkStatus>({
       heatmaps: {
         diagnosis: diagnoseHeatmaps(status, { analyticsDefault: defaults.analytics, hasBrowserOrigin }),
         reportedAt: status?.heatmapsReportedAt ?? null,
@@ -161,7 +163,7 @@ router.get('/projects/:projectId/browser-sdk/status', expressAuthenticate, async
         ? { sampleRate: status.replaySampleRate, onErrorSampleRate: status.replayOnErrorRate, reportedAt: status.replayReportedAt }
         : null,
       privacy: { analyticsDefault: defaults.analytics, replayDefault: defaults.replay },
-    });
+    }));
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Status lookup failed' });
   }

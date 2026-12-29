@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
+import type { ServiceRegistrationDto } from '../../contracts';
 
 @Component({
   selector: 'app-services',
@@ -13,7 +14,7 @@ import { ToastService, errorText } from '../../shared/feedback/feedback.service'
   styleUrl: './services.component.css'
 })
 export class ServicesComponent implements OnInit {
-  registrations: any[] = [];
+  registrations: ServiceRegistrationDto[] = [];
   reg = { serviceName: '', projectName: 'development', environmentName: 'development', version: '1.0.0', branch: 'main', dbTypes: '' };
 
   private toast = inject(ToastService);
@@ -22,8 +23,7 @@ export class ServicesComponent implements OnInit {
 
   async ngOnInit() {
     try {
-      const projects = await firstValueFrom(this.api.getProjects()) as any[];
-      this.registrations = projects.flatMap((p: any) => p.registrations || []);
+      this.registrations = await firstValueFrom(this.api.getServiceRegistrations());
     } catch { this.registrations = []; }
   }
 

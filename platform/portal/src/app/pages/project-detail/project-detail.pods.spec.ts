@@ -6,6 +6,9 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ProjectDetailComponent } from './project-detail.component';
 import { defaultArgoEnvironment, worstArgoStatus } from './argo-status';
+import { asContract } from '../../testing/fixture';
+import type { ContainerLogsDto } from '../../contracts';
+import type { ProjectDetailDto } from '../../contracts';
 
 describe('Project page wiring', () => {
   let api: jasmine.SpyObj<ApiService>;
@@ -22,10 +25,10 @@ describe('Project page wiring', () => {
     component = TestBed.runInInjectionContext(() => new ProjectDetailComponent(
       TestBed.inject(ActivatedRoute), TestBed.inject(ApiService), TestBed.inject(AuthService)
     ));
-    component.project = {
+    component.project = asContract<ProjectDetailDto>({
       id: 'p1', name: 'shop',
       environments: [{ id: 'e-stg', name: 'staging' }, { id: 'e-prod', name: 'production' }],
-    };
+    });
   });
 
   it('loads Argo CD status for every environment and shows the worst one', async () => {
@@ -62,7 +65,7 @@ describe('Project page wiring', () => {
   });
 
   it('reads pod logs through the project-scoped route, not the cluster-wide one', fakeAsync(() => {
-    api.getContainerLogs.and.returnValue(of({ logs: 'hello' }));
+    api.getContainerLogs.and.returnValue(of(asContract<ContainerLogsDto>({ logs: 'hello' })));
     component.openPodLogs({ name: 'web-1', namespace: 'shop-staging', environmentId: 'e-stg' });
     tick();
     expect(api.getContainerLogs).toHaveBeenCalledWith('p1', 'e-stg', 'web-1');

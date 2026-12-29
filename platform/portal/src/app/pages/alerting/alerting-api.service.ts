@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import type { AlertIncidentDto } from '../../contracts';
 
 export type AlertingCollection = 'channels' | 'monitors' | 'slos' | 'silences' | 'policies' | 'schedules' | 'incidents';
 
@@ -12,7 +13,7 @@ export class AlertingApiService {
   constructor(private http: HttpClient) {}
 
   status(): Observable<any> { return this.http.get(`${this.base}/alerting/status`); }
-  allIncidents(status = 'open'): Observable<any[]> { return this.http.get<any[]>(`${this.base}/alerting/incidents`, { params: { status } }); }
+  allIncidents(status = 'open'): Observable<AlertIncidentDto[]> { return this.http.get<AlertIncidentDto[]>(`${this.base}/alerting/incidents`, { params: { status } }); }
 
   list(projectId: string, what: AlertingCollection, params: Record<string, string> = {}): Observable<any[]> {
     return this.http.get<any[]>(`${this.base}/projects/${projectId}/alerting/${what}`, { params });

@@ -28,8 +28,9 @@ describe('CicdComponent', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
+  // The API sends every template as { content } (TemplateContentDto).
   it('should load dockerfile', async () => {
-    apiService.getDockerfile.and.returnValue(of({ dockerfile: 'FROM node:20' }));
+    apiService.getDockerfile.and.returnValue(of({ content: 'FROM node:20' }));
 
     const fixture = TestBed.createComponent(CicdComponent);
     fixture.componentInstance.stack = 'nodejs';
@@ -41,7 +42,7 @@ describe('CicdComponent', () => {
   });
 
   it('should load gitlab CI', async () => {
-    apiService.getGitlabCiYml.and.returnValue(of({ yaml: 'stages:\n  - build' }));
+    apiService.getGitlabCiYml.and.returnValue(of({ content: 'stages:\n  - build' }));
 
     const fixture = TestBed.createComponent(CicdComponent);
     fixture.componentInstance.projectName = 'test';
@@ -53,20 +54,20 @@ describe('CicdComponent', () => {
   });
 
   it('should load helm chart', async () => {
-    apiService.getHelmChart.and.returnValue(of({ chart: { name: 'test-chart' } }));
+    apiService.getHelmChart.and.returnValue(of({ content: 'apiVersion: v2\nname: test-chart' }));
 
     const fixture = TestBed.createComponent(CicdComponent);
     await fixture.componentInstance.loadHelm();
 
-    expect(fixture.componentInstance.helm).toEqual({ chart: { name: 'test-chart' } });
+    expect(fixture.componentInstance.helm).toBe('apiVersion: v2\nname: test-chart');
   });
 
   it('should load k8s manifests', async () => {
-    apiService.getK8sManifests.and.returnValue(of({ kind: 'Deployment' }));
+    apiService.getK8sManifests.and.returnValue(of({ content: 'kind: Deployment' }));
 
     const fixture = TestBed.createComponent(CicdComponent);
     await fixture.componentInstance.loadK8s();
 
-    expect(fixture.componentInstance.k8s).toEqual({ kind: 'Deployment' });
+    expect(fixture.componentInstance.k8s).toBe('kind: Deployment');
   });
 });

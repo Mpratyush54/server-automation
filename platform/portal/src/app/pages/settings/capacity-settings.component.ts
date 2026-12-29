@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { errorText } from '../../shared/feedback/feedback.service';
 import { CapacityBarComponent } from '../../shared/capacity/capacity-bar.component';
+import type { ClusterCapacityDetailDto, ClusterCapacityDto } from '../../contracts';
 
 /**
  * Settings > Capacity: CPU and memory the servers can hand out, what pods reserved (requests) and
@@ -32,7 +33,7 @@ import { CapacityBarComponent } from '../../shared/capacity/capacity-bar.compone
       }
     }
   </div>
-  @if (capacity?.detail) {
+  @if (detailView; as capacity) {
     <div class="table-scroll">
       <table>
         <thead>
@@ -65,7 +66,7 @@ import { CapacityBarComponent } from '../../shared/capacity/capacity-bar.compone
     </div>
     <div class="st-body">
       <p class="st-note">Free for new pods: {{ capacity.total.free.cpu }} CPU and {{ capacity.total.free.memory }} memory. Limits above 100% are allowed, but pods then compete for CPU and the busiest ones can run out of memory.</p>
-      @if (capacity.pending?.length) {
+      @if (capacity.pending.length) {
         <h3 class="cap-h3">Waiting for room</h3>
         <ul class="cap-pending">
           @for (p of capacity.pending; track p.namespace + '/' + p.name) {
@@ -88,7 +89,12 @@ import { CapacityBarComponent } from '../../shared/capacity/capacity-bar.compone
 `],
 })
 export class CapacitySettingsComponent implements OnInit {
-  capacity: any = null;
+  capacity: ClusterCapacityDto | null = null;
+
+  /** The per-server view (administrators and DevOps only). */
+  get detailView(): ClusterCapacityDetailDto | null {
+    return this.capacity?.detail ? this.capacity : null;
+  }
   loading = false;
   error = '';
 

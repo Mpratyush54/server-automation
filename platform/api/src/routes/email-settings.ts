@@ -5,6 +5,8 @@
  * (any signed-in person, their own only).
  */
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { EmailSettingsDto } from '../contracts';
 import { getDb } from '../config/database';
 import { SmtpConfig, SmtpProvider } from '../entities/SmtpConfig';
 import {
@@ -51,7 +53,7 @@ router.get('/settings/email', expressAuthenticate, adminOnly, async (_req: Reque
   try {
     const row = await loadDefaultRow();
     const cfg = await resolveEmailConfig();
-    return res.json({
+    return res.json(contract<EmailSettingsDto>({
       configured: !!cfg,
       source: cfg?.source || 'none',
       editable: !envOverrides(),
@@ -61,7 +63,7 @@ router.get('/settings/email', expressAuthenticate, adminOnly, async (_req: Reque
       status: await statusFor(row),
       presets: EMAIL_PRESETS,
       dnsRecords: emailDnsRows(cfg),
-    });
+    }));
   } catch {
     return res.status(500).json({ error: 'Could not load the e-mail settings' });
   }

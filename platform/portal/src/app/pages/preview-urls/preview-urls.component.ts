@@ -34,7 +34,7 @@ export class PreviewUrlsComponent implements OnInit, OnDestroy {
 
   async loadPreviews() {
     try {
-      const projects = await firstValueFrom(this.api.getProjects()) as any[];
+      const projects = await firstValueFrom(this.api.getProjects());
       const tempPreviews: any[] = [];
 
       for (const p of projects) {

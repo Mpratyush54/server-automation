@@ -6,6 +6,7 @@ import { ApiService } from '../../services/api.service';
 import { StepUpService } from '../../services/step-up.service';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 import { describeApiError } from '../../shared/error-messages';
+import type { EmailSettingsDto } from '../../contracts';
 
 export interface EmailPreset {
   id: string;
@@ -207,7 +208,7 @@ export function payloadFromForm(f: EmailForm): Record<string, unknown> {
       <table data-testid="email-dns">
         <thead><tr><th>Type</th><th>Name</th><th>Value</th><th>Why</th></tr></thead>
         <tbody>
-          @for (r of view.dnsRecords; track $index) {
+          @for (r of view?.dnsRecords || []; track $index) {
             <tr>
               <td>{{ r.type }}</td>
               <td class="mono">{{ r.name }}</td>
@@ -232,7 +233,7 @@ export class EmailSettingsComponent implements OnInit {
   private dialog = inject(DialogService);
 
   readonly regions = AWS_REGIONS;
-  view: any = null;
+  view: EmailSettingsDto | null = null;
   loadError = '';
   saving = false;
   testing = false;

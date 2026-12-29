@@ -40,6 +40,7 @@ import { fitWarning } from '../../shared/capacity/capacity-view';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
 import { ARGO_OFFLINE, defaultArgoEnvironment, worstArgoStatus } from './argo-status';
+import type { ApiRouteMetricDto, DeploymentDto, HeartbeatAggregateDto, HeartbeatDto, LogEntryDto, ProjectDetailDto, ProjectMemberDto, SdkTokenDto } from '../../contracts';
 
 /** Query params that belong to a monitoring view; cleared when leaving it. */
 const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'service'] as const;
@@ -53,18 +54,18 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
 })
 export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit {
-  project: any;
+  project: ProjectDetailDto | null = null;
   /** Deploy history without the pushes that started nothing (overview, current deployment). */
-  deployments: any[] = [];
+  deployments: DeploymentDto[] = [];
   /** Every history row, including skipped pushes, for "Show skipped pushes". */
-  allDeployments: any[] = [];
+  allDeployments: DeploymentDto[] = [];
   /** History toggle: show pushes that started no build or deploy (off by default). */
   showSkipped = false;
   files: any[] = [];
-  logs: any[] = [];
-  metrics: any[] = [];
+  logs: LogEntryDto[] = [];
+  metrics: HeartbeatDto[] = [];
   /** GET /metrics/aggregated: null values have no data (shown as "—" / "No data"). */
-  aggregatedMetrics: any = { cpuAvg: null, memoryAvg: null, errorRate: null, samples: 0 };
+  aggregatedMetrics: HeartbeatAggregateDto = { cpuAvg: null, memoryAvg: null, errorRate: null, samples: 0 };
   storageAnalytics: any = { totalBytes: 0, count: 0, providerBreakdown: {} };
   dbConnections: any[] = [];
 
@@ -90,7 +91,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   role = 'devops';
 
   // SDK Tokens
-  tokens: any[] = [];
+  tokens: SdkTokenDto[] = [];
   newKeyName = '';
   /** `server`: backend SDKs (config, secrets, registration). `browser`: frontend SDKs (ingest only). */
   newKeyKind: 'server' | 'browser' = 'server';
@@ -102,7 +103,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   argoStatus: any = null;
 
   // API Metrics
-  apiMetrics: any[] = [];
+  apiMetrics: ApiRouteMetricDto[] = [];
 
   // Databases
   newDb = { dbType: 'postgres', poolSize: 10 };
@@ -140,7 +141,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   gitMeta: { ownerRepo?: string; defaultBranch?: string; provider?: string } = {};
   projectSettings = { repositoryUrl: '', domain: '', gitRevision: '' };
   savingSettings = false;
-  members: any[] = [];
+  members: ProjectMemberDto[] = [];
   newMember = { email: '', role: 'developer' };
   memberBusy = false;
   memberError = '';
@@ -385,8 +386,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     this.gitMeta = {};
     // #155: only call /git/branches when the project actually has a saved repository URL.
     // Unsaved projectSettings.repositoryUrl must not trigger provider API traffic.
-    const repositoryUrl = (this.project?.repositoryUrl || '').trim();
-    if (!repositoryUrl) {
+    const project = this.project;
+    const repositoryUrl = (project?.repositoryUrl || '').trim();
+    if (!project || !repositoryUrl) {
       this.deployDto.branch = '';
       this.deployDto.commitSha = '';
       this.deployDto.version = '';
@@ -394,16 +396,16 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
     this.gitLoading = true;
     try {
-      const data = await firstValueFrom(this.api.getProjectGitBranches(this.project.id));
+      const data = await firstValueFrom(this.api.getProjectGitBranches(project.id));
       this.gitBranches = data.branches || [];
       this.gitMeta = {
         ownerRepo: data.ownerRepo,
         defaultBranch: data.defaultBranch,
         provider: data.provider,
       };
-      if (data.defaultBranch && data.defaultBranch !== 'HEAD') this.project.defaultBranch = data.defaultBranch;
+      if (data.defaultBranch && data.defaultBranch !== 'HEAD') project.defaultBranch = data.defaultBranch;
       const preferred =
-        this.project.gitRevision ||
+        project.gitRevision ||
         this.gitBranches.find((b) => b.name === data.defaultBranch)?.name ||
         this.gitBranches[0]?.name ||
         '';
@@ -417,7 +419,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       }
 
       try {
-        const rel = await firstValueFrom(this.api.getProjectGitReleases(this.project.id));
+        const rel = await firstValueFrom(this.api.getProjectGitReleases(project.id));
         this.gitReleases = rel.releases || [];
         this.latestRelease = rel.latestRelease || null;
         this.updateAvailable = !!rel.updateAvailable;
@@ -535,11 +537,13 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   }
 
   async deploy() {
-    if (!this.project?.repositoryUrl && !this.projectSettings.repositoryUrl) {
+    const project = this.project;
+    if (!project) return;
+    if (!project.repositoryUrl && !this.projectSettings.repositoryUrl) {
       this.toast.warn('Add a Git repository URL under Configuration, Git and domain, then deploy.');
       return;
     }
-    if (!this.project.repositoryUrl && this.projectSettings.repositoryUrl) {
+    if (!project.repositoryUrl && this.projectSettings.repositoryUrl) {
       await this.saveProjectSettings();
     }
     const selectedEnv = this.project?.environments?.find((e: any) => e.id === this.deployDto.environmentId);
@@ -556,7 +560,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     const gitPath = this.deployDto.gitPath.trim() || undefined;
     try {
       const payload = {
-        projectId: this.project.id,
+        projectId: project.id,
         environmentId: this.deployDto.environmentId,
         version: this.deployDto.version,
         branch: this.deployDto.branch || this.project?.gitRevision || this.project?.defaultBranch || 'HEAD',
@@ -566,7 +570,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         gitPath,
         pullFromGit: true,
       };
-      const started: any = await firstValueFrom(this.api.deploy(payload));
+      const started = await firstValueFrom(this.api.deploy(payload));
       if (gitPath && selectedEnv) selectedEnv.deployFolder = gitPath.replace(/^\.\/+/, '').replace(/\/+$/, '') || gitPath;
       this.deployOperationId = started?.operationId || null;
       await this.loadDeployments();
@@ -691,11 +695,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   /** Argo CD status of every environment; the overview shows the worst one. */
   async loadArgoStatus() {
-    if (!this.project) return;
-    const envs: any[] = this.project.environments || [];
+    const project = this.project;
+    if (!project) return;
+    const envs: any[] = project.environments || [];
     const results = await Promise.all(envs.map(async (env: any) => {
       try {
-        return [env.name, await firstValueFrom(this.api.getArgoCDStatus(this.project.id, env.name))] as const;
+        return [env.name, await firstValueFrom(this.api.getArgoCDStatus(project.id, env.name))] as const;
       } catch {
         return [env.name, { ...ARGO_OFFLINE }] as const;
       }

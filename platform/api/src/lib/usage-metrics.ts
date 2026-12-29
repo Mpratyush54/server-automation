@@ -3,19 +3,14 @@
  * daily rollup aggregation. Pure functions are unit-tested with fixed vectors.
  */
 import { PromResult, promInstant, vectorBy } from './observability-backends';
+import type { UsageMetrics } from '../contracts/usage';
+// Wire shapes shared with the portal (src/contracts).
+export type { UsageMetrics };
 
 export const GiB = 1024 ** 3;
 export const HOUR = 3600;
 export const DAY_SECONDS = 86_400;
 
-export interface UsageMetrics {
-  cpuCoreHours: number;
-  memoryGbHours: number;
-  pvcStorageGb: number;
-  objectStorageGb: number;
-  ingressBandwidthGb: number;
-  buildMinutes: number;
-}
 
 export const EMPTY_METRICS: UsageMetrics = {
   cpuCoreHours: 0,

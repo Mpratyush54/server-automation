@@ -4,6 +4,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { LogsComponent } from './logs.component';
 import { ApiService } from '../../services/api.service';
 import { of } from 'rxjs';
+import { asContract } from '../../testing/fixture';
+import type { LogSearchDto } from '../../contracts';
 
 describe('LogsComponent', () => {
   let apiService: jasmine.SpyObj<ApiService>;
@@ -37,10 +39,10 @@ describe('LogsComponent', () => {
   });
 
   it('should search logs', async () => {
-    apiService.searchLogs.and.returnValue(of({
+    apiService.searchLogs.and.returnValue(of(asContract<LogSearchDto>({
       logs: [{ message: 'test log' }],
       total: 1,
-    }));
+    })));
 
     const fixture = TestBed.createComponent(LogsComponent);
     fixture.componentInstance.query = { projectId: 'p1', serviceName: '', level: 'INFO', search: '' };
@@ -53,7 +55,7 @@ describe('LogsComponent', () => {
   });
 
   it('should pass query params correctly', async () => {
-    apiService.searchLogs.and.returnValue(of({ logs: [], total: 0 }));
+    apiService.searchLogs.and.returnValue(of(asContract<LogSearchDto>({ logs: [], total: 0 })));
 
     const fixture = TestBed.createComponent(LogsComponent);
     fixture.componentInstance.query = { projectId: 'p1', serviceName: 'svc', level: 'ERROR', search: 'fail' };
@@ -69,7 +71,7 @@ describe('LogsComponent', () => {
   });
 
   it('should not send empty params', async () => {
-    apiService.searchLogs.and.returnValue(of({ logs: [], total: 0 }));
+    apiService.searchLogs.and.returnValue(of(asContract<LogSearchDto>({ logs: [], total: 0 })));
 
     const fixture = TestBed.createComponent(LogsComponent);
     fixture.componentInstance.query = { projectId: '', serviceName: '', level: '', search: '' };

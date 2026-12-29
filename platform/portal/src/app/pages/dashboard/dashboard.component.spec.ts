@@ -7,6 +7,8 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from '../alerting/alerting-api.service';
 import { of, throwError } from 'rxjs';
+import { asContract } from '../../testing/fixture';
+import type { AlertIncidentDto, BackupOverview, BootstrapStatusDto, ProjectListItemDto } from '../../contracts';
 
 describe('DashboardComponent', () => {
   let api: jasmine.SpyObj<ApiService>;
@@ -38,17 +40,17 @@ describe('DashboardComponent', () => {
         },
       ],
     }).compileComponents();
-    api.getProjects.and.returnValue(of([]));
-    api.getBootstrapStatus.and.returnValue(of({ services: {} }));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([])));
+    api.getBootstrapStatus.and.returnValue(of(asContract<BootstrapStatusDto>({ services: {} })));
     api.getPlatformVersion.and.returnValue(of({}));
     api.getNodes.and.returnValue(of({ k8sConnected: true, nodes: [{ name: 'node-1', status: 'Ready' }] }));
-    api.getBackupStatus.and.returnValue(of({ items: [{ operation: 'backup', status: { success: true, finishedAt: recent(60) } }] }));
+    api.getBackupStatus.and.returnValue(of(asContract<BackupOverview>({ items: [{ operation: 'backup', status: { success: true, finishedAt: recent(60) } }] })));
     api.getMe.and.returnValue(of({}));
     api.getUsers.and.returnValue(of([]));
     api.getMyAgentTokens.and.returnValue(of({ tokens: [] }));
     api.getClusterCapacity.and.returnValue(of({ detail: false, level: 'ok', percent: { cpu: 20, memory: 30, cpuLimits: 50, memoryLimits: 40 }, nodes: 1, pendingCount: 0 }));
     api.getArgoCDStatus.and.returnValue(of({ connected: true, healthStatus: 'Degraded', syncStatus: 'Synced' }));
-    alerting.allIncidents.and.returnValue(of([]));
+    alerting.allIncidents.and.returnValue(of(asContract<AlertIncidentDto[]>([])));
     try { localStorage.removeItem('platform.dashboard.agentCardHidden'); } catch { /* storage unavailable */ }
   });
 
@@ -84,8 +86,8 @@ describe('DashboardComponent', () => {
   }
 
   it('greets the user and says when everything is running', async () => {
-    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'shop', environments: [{ id: 'e1', name: 'production' }],
-      deployments: [{ id: 'd1', status: 'deployed', environmentId: 'e1', createdAt: recent(5), version: 'v1' }] }]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([{ id: 'p1', name: 'shop', environments: [{ id: 'e1', name: 'production' }],
+      deployments: [{ id: 'd1', status: 'deployed', environmentId: 'e1', createdAt: recent(5), version: 'v1' }] }])));
     const f = await render();
     const text = f.nativeElement.textContent;
     expect(text).toContain('Asha');
@@ -95,9 +97,9 @@ describe('DashboardComponent', () => {
   });
 
   it('lists what needs attention, most serious first', async () => {
-    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'billing', environments: [{ id: 'e1', name: 'production' }],
-      deployments: [{ id: 'd1', status: 'failed', environmentId: 'e1', createdAt: recent(5) }] }]));
-    alerting.allIncidents.and.returnValue(of([{ id: 'i1', projectId: 'p1', status: 'firing', severity: 'warning', title: 'Slow checkout', firstSeenAt: recent(3) }]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([{ id: 'p1', name: 'billing', environments: [{ id: 'e1', name: 'production' }],
+      deployments: [{ id: 'd1', status: 'failed', environmentId: 'e1', createdAt: recent(5) }] }])));
+    alerting.allIncidents.and.returnValue(of(asContract<AlertIncidentDto[]>([{ id: 'i1', projectId: 'p1', status: 'firing', severity: 'warning', title: 'Slow checkout', firstSeenAt: recent(3) }])));
     const f = await render();
     const items = Array.from(f.nativeElement.querySelectorAll('.db-attention li')).map((li: any) => li.textContent);
     expect(items.length).toBe(2);
@@ -107,8 +109,8 @@ describe('DashboardComponent', () => {
   });
 
   it('drops a stale failed-deploy warning when the environment is healthy now', async () => {
-    api.getProjects.and.returnValue(of([{ id: 'p1', name: 'billing', environments: [{ id: 'e1', name: 'development' }],
-      deployments: [{ id: 'd1', status: 'failed', environmentId: 'e1', createdAt: recent(50) }] }]));
+    api.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([{ id: 'p1', name: 'billing', environments: [{ id: 'e1', name: 'development' }],
+      deployments: [{ id: 'd1', status: 'failed', environmentId: 'e1', createdAt: recent(50) }] }])));
     api.getArgoCDStatus.and.returnValue(of({ connected: true, healthStatus: 'Healthy', syncStatus: 'Synced' }));
     const f = await render();
     expect(api.getArgoCDStatus).toHaveBeenCalledWith('p1', 'development');
@@ -119,7 +121,7 @@ describe('DashboardComponent', () => {
   });
 
   it('shows the platform name when the install has one', async () => {
-    api.getBootstrapStatus.and.returnValue(of({ platformName: 'install.example.test', services: {} }));
+    api.getBootstrapStatus.and.returnValue(of(asContract<BootstrapStatusDto>({ platformName: 'install.example.test', services: {} })));
     const f = await render();
     expect(f.nativeElement.textContent).toContain('install.example.test');
     f.destroy();

@@ -5,6 +5,8 @@ import { DeploymentsComponent } from './deployments.component';
 import { ApiService } from '../../services/api.service';
 import { of } from 'rxjs';
 import { ToastService } from '../../shared/feedback/feedback.service';
+import { asContract } from '../../testing/fixture';
+import type { DeployResponse, ProjectListItemDto, RestartResponse, RollbackResponse } from '../../contracts';
 
 describe('DeploymentsComponent', () => {
   let apiService: jasmine.SpyObj<ApiService>;
@@ -22,7 +24,7 @@ describe('DeploymentsComponent', () => {
     }).compileComponents();
 
     apiService = TestBed.inject(ApiService) as jasmine.SpyObj<ApiService>;
-    apiService.getProjects.and.returnValue(of([]));
+    apiService.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([])));
   });
 
   it('should create', () => {
@@ -31,7 +33,7 @@ describe('DeploymentsComponent', () => {
   });
 
   it('should load deployments from projects', async () => {
-    apiService.getProjects.and.returnValue(of([
+    apiService.getProjects.and.returnValue(of(asContract<ProjectListItemDto[]>([
       {
         id: 'p1', name: 'App',
         deployments: [
@@ -41,7 +43,7 @@ describe('DeploymentsComponent', () => {
           { id: 'd3', status: 'terminated', metadata: { neverRan: true, skipped: true } },
         ],
       },
-    ]));
+    ])));
 
     const fixture = TestBed.createComponent(DeploymentsComponent);
     fixture.detectChanges();
@@ -51,7 +53,7 @@ describe('DeploymentsComponent', () => {
   });
 
   it('should deploy a new version', async () => {
-    const newDep = { id: 'd3', status: 'pending', projectId: 'p1', version: '1.0', branch: 'main' };
+    const newDep = asContract<DeployResponse>({ id: 'd3', status: 'pending', projectId: 'p1', version: '1.0', branch: 'main' });
     apiService.deploy.and.returnValue(of(newDep));
 
     const fixture = TestBed.createComponent(DeploymentsComponent);
@@ -64,7 +66,7 @@ describe('DeploymentsComponent', () => {
   });
 
   it('should rollback a deployment', async () => {
-    apiService.rollback.and.returnValue(of({}));
+    apiService.rollback.and.returnValue(of(asContract<RollbackResponse>({})));
     const ok = spyOn(TestBed.inject(ToastService), 'ok');
 
     const fixture = TestBed.createComponent(DeploymentsComponent);
@@ -76,7 +78,7 @@ describe('DeploymentsComponent', () => {
   });
 
   it('should restart a deployment', async () => {
-    apiService.restartDeployment.and.returnValue(of({}));
+    apiService.restartDeployment.and.returnValue(of(asContract<RestartResponse>({})));
     const ok = spyOn(TestBed.inject(ToastService), 'ok');
 
     const fixture = TestBed.createComponent(DeploymentsComponent);

@@ -6,6 +6,7 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { HttpClient } from '@angular/common/http';
 import { ToastService, errorText } from '../../shared/feedback/feedback.service';
+import type { BootstrapStatusDto } from '../../contracts';
 
 @Component({
   selector: 'app-clickup',
@@ -15,7 +16,7 @@ import { ToastService, errorText } from '../../shared/feedback/feedback.service'
   styleUrl: './clickup.component.css'
 })
 export class ClickupComponent implements OnInit {
-  status: any = null;
+  status: BootstrapStatusDto | null = null;
   linkedTasks: any[] = [];
   isDevOps = false;
   webhookUrl = '';
@@ -41,13 +42,13 @@ export class ClickupComponent implements OnInit {
     try {
       this.status = await firstValueFrom(this.api.getBootstrapStatus()); // fallback or dummy
     } catch {
-      this.status = { services: { clickup: 'active' } };
+      this.status = null;
     }
   }
 
   async loadLinkedTasks() {
     try {
-      const projects = await firstValueFrom(this.api.getProjects()) as any[];
+      const projects = await firstValueFrom(this.api.getProjects());
       const tempLinks: any[] = [];
 
       for (const p of projects) {

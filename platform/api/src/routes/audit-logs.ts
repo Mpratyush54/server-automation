@@ -1,6 +1,8 @@
 import { projectIdMongoFilter, resolveProjectRef } from '../lib/project-resolve';
 import { requireProjectAccess, listAccessibleProjectIds } from '../lib/project-access';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { AuditLogDto, LogSearchDto } from '../contracts';
 import { getDb } from '../config/database';
 import { connectMongo } from '../config/mongoose';
 import { AuditLog } from '../entities/AuditLog';
@@ -80,7 +82,7 @@ router.get('/audit-logs', expressAuthenticate, requireAgentScopeOrRole(['audit:r
       const last = raw[limit - 1];
       res.setHeader('X-Next-Cursor', `${last.cursor_ts}_${page[limit - 1].id}`);
     }
-    return res.json(page);
+    return res.json(contract<AuditLogDto[]>(page));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -125,7 +127,7 @@ router.get('/logs/search', expressAuthenticate, async (req: Request, res: Respon
       LogModel.countDocuments(filter),
     ]);
 
-    return res.json({ logs, total });
+    return res.json(contract<LogSearchDto>({ logs, total }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

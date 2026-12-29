@@ -3,6 +3,8 @@ import { provideRouter } from '@angular/router';
 import { BootstrapComponent } from './bootstrap.component';
 import { ApiService } from '../../services/api.service';
 import { of, throwError } from 'rxjs';
+import { asContract } from '../../testing/fixture';
+import type { BootstrapStatusDto } from '../../contracts';
 
 describe('BootstrapComponent', () => {
   let apiService: jasmine.SpyObj<ApiService>;
@@ -36,9 +38,9 @@ describe('BootstrapComponent', () => {
   });
 
   it('should map service status from the bootstrap status endpoint', async () => {
-    apiService.getBootstrapStatus.and.returnValue(of({
+    apiService.getBootstrapStatus.and.returnValue(of(asContract<BootstrapStatusDto>({
       services: { postgresql: 'running', redis: 'degraded' },
-    }));
+    })));
 
     const fixture = TestBed.createComponent(BootstrapComponent);
     const component = fixture.componentInstance;
@@ -52,10 +54,10 @@ describe('BootstrapComponent', () => {
   });
 
   it('shows optional services that are absent as Not installed, with ready copies', async () => {
-    apiService.getBootstrapStatus.and.returnValue(of({
+    apiService.getBootstrapStatus.and.returnValue(of(asContract<BootstrapStatusDto>({
       services: { portainer: 'not_installed', grafana: 'running', redis: 'offline' },
       servicePods: { grafana: { ready: 1, total: 1 }, portainer: { ready: 0, total: 0 } },
-    }));
+    })));
 
     const fixture = TestBed.createComponent(BootstrapComponent);
     const component = fixture.componentInstance;
@@ -70,10 +72,10 @@ describe('BootstrapComponent', () => {
   });
 
   it('should mark integrations configured from the status response', async () => {
-    apiService.getBootstrapStatus.and.returnValue(of({
+    apiService.getBootstrapStatus.and.returnValue(of(asContract<BootstrapStatusDto>({
       services: {},
       integrations: { github: true, clickup: false },
-    }));
+    })));
 
     const fixture = TestBed.createComponent(BootstrapComponent);
     const component = fixture.componentInstance;

@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { contract } from '../lib/contract';
+import type { EnvironmentEventsDto, EnvironmentPodsDto } from '../contracts';
 import { getDb } from '../config/database';
 import { Environment } from '../entities/Environment';
 import { ProjectAccessRole } from '../entities/ProjectMember';
@@ -48,8 +50,8 @@ function route(handler: Handler, scope?: string) {
 
 const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 
-router.get(`${base}/pods`, expressAuthenticate, route(env => listEnvironmentPods(env)));
-router.get(`${base}/events`, expressAuthenticate, route((env, req) => listEnvironmentEvents(env, { object: text(req.query.object), type: text(req.query.type) })));
+router.get(`${base}/pods`, expressAuthenticate, route(async env => contract<EnvironmentPodsDto>(await listEnvironmentPods(env))));
+router.get(`${base}/events`, expressAuthenticate, route(async (env, req) => contract<EnvironmentEventsDto>(await listEnvironmentEvents(env, { object: text(req.query.object), type: text(req.query.type) }))));
 router.get(`${base}/pods/:podName/logs`, expressAuthenticate, route((env, req) => readContainerLogs(env, req.params.podName, {
   container: text(req.query.container),
   previous: req.query.previous === 'true' || req.query.previous === '1',

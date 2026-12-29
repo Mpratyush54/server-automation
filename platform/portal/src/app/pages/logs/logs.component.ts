@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import type { LogEntryDto } from '../../contracts';
 
 @Component({
   selector: 'app-logs',
@@ -13,7 +14,7 @@ import { ApiService } from '../../services/api.service';
 })
 export class LogsComponent {
   query = { projectId: '', serviceName: '', level: '', search: '' };
-  logs: any[] = [];
+  logs: LogEntryDto[] = [];
   total = 0;
   loading = false;
 

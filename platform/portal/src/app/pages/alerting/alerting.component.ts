@@ -8,6 +8,7 @@ import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from './alerting-api.service';
 import { internalUrlTree } from '../../shared/internal-link';
 import { DialogService, errorText } from '../../shared/feedback/feedback.service';
+import type { ProjectListItemDto } from '../../contracts';
 
 type Tab = 'incidents' | 'monitors' | 'slos' | 'silences' | 'channels' | 'oncall';
 
@@ -56,7 +57,7 @@ export class AlertingComponent implements OnInit {
   readonly channelTypes = Object.keys(CHANNEL_FIELDS);
 
   tab: Tab = 'incidents';
-  projects: any[] = [];
+  projects: ProjectListItemDto[] = [];
   projectId = '';
   mode = '';
   error = '';

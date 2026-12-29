@@ -27,8 +27,8 @@
               <td class="sv-strong">{{ s.serviceName }}</td>
               <td class="mono sv-id">{{ s.projectId }}</td>
               <td class="mono">{{ s.version }}</td>
-              <td>{{ s.dbTypes?.join(', ') || '—' }}</td>
-              <td class="muted sv-nowrap">{{ s.lastHeartbeat ? (s.lastHeartbeat | date:'short') : 'Never' }}</td>
+              <td>{{ s.dbTypes.join(', ') || '—' }}</td>
+              <td class="muted sv-nowrap">{{ s.lastSeen ? (s.lastSeen | date:'short') : 'Never' }}</td>
               <td><span class="status" [class.status-ok]="s.isActive" [class.status-down]="!s.isActive">{{ s.isActive ? 'Active' : 'Inactive' }}</span></td>
             </tr>
           }

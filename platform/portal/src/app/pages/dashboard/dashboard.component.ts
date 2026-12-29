@@ -12,6 +12,7 @@ import {
   ActivityItem, AppRow, AttentionItem, ChecklistItem, EnvHealth,
   applyLiveHealth, backupStaleText, buildActivity, buildApps, buildAttention, buildChecklist, failedEnvironments, healthKey, timeAgo,
 } from './dashboard-model';
+import type { ClusterCapacityDto, ProjectListItemDto } from '../../contracts';
 
 /** At most this many failed environments are checked for current health per refresh. */
 const MAX_HEALTH_CHECKS = 10;
@@ -38,7 +39,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   platformVersion = '';
   releasesUrl = '';
 
-  projects: any[] = [];
+  projects: ProjectListItemDto[] = [];
   apps: AppRow[] = [];
   attention: AttentionItem[] = [];
   activity: ActivityItem[] = [];
@@ -56,7 +57,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   backup: { success: boolean; finishedAt: string } | null = null;
   backupKnown = false;
   /** GET /cluster/capacity: CPU/memory reserved on the servers (summary for most roles). */
-  capacity: any = null;
+  capacity: ClusterCapacityDto | null = null;
 
   readonly timeAgo = timeAgo;
   private timer?: ReturnType<typeof setInterval>;
@@ -102,7 +103,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       this.auth.canManageUsers() ? settle(firstValueFrom(this.api.getUsers())) : Promise.resolve(null),
       settle(firstValueFrom(this.api.getMyAgentTokens())),
       settle(firstValueFrom(this.api.getClusterCapacity())),
-    ]) as any[];
+    ]);
     this.capacity = capacity && capacity.percent ? capacity : null;
     this.myAgentTokens = Array.isArray(mine?.tokens)
       ? mine.tokens.filter((t: any) => t.isActive !== false && !t.revokedAt).length

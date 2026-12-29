@@ -4,6 +4,8 @@ import { of } from 'rxjs';
 import { ProjectDetailComponent } from './project-detail.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
+import { asContract } from '../../testing/fixture';
+import type { DeploymentDto, ProjectDetailDto } from '../../contracts';
 
 /** Page shell (#185): header, section navigation, role-gated actions in the new sections. */
 describe('Project detail sections (#185)', () => {
@@ -35,7 +37,7 @@ describe('Project detail sections (#185)', () => {
     await c.ngOnInit();
     c.ngOnDestroy();
     // `id` is omitted so child panels that fetch on their own (privacy, releases) stay idle.
-    c.project = { name: 'shop', isActive: true, stack: 'nodejs', domain: 'shop.example.com', repositoryUrl: 'https://github.com/acme/shop.git', environments: [] };
+    c.project = asContract<ProjectDetailDto>({ name: 'shop', isActive: true, stack: 'nodejs', domain: 'shop.example.com', repositoryUrl: 'https://github.com/acme/shop.git', environments: [] });
     setup(c);
     fixture.detectChanges();
     return fixture;
@@ -62,10 +64,10 @@ describe('Project detail sections (#185)', () => {
   });
 
   it('shows Being deleted, with a way to the progress, for projects the API marks inactive', async () => {
-    const fixture = await render('devops', (c) => (c.project.isActive = false));
+    const fixture = await render('devops', (c) => (c.project!.isActive = false));
     expect(fixture.nativeElement.querySelector('[data-testid="project-status"]').textContent.trim()).toBe('Being deleted');
     (fixture.nativeElement.querySelector('[data-testid="project-deleting-progress"]') as HTMLButtonElement).click();
-    expect(fixture.componentInstance.deleteDialogProject).toEqual({ id: fixture.componentInstance.project.id, name: fixture.componentInstance.project.name });
+    expect(fixture.componentInstance.deleteDialogProject).toEqual({ id: fixture.componentInstance.project!.id, name: fixture.componentInstance.project!.name });
     fixture.destroy();
   });
 
@@ -79,7 +81,7 @@ describe('Project detail sections (#185)', () => {
   });
 
   it('deployment history keeps role-gated rollback and restart', async () => {
-    const deps = [{ id: 'd1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'deployed', imageTag: 'x' }];
+    const deps = asContract<DeploymentDto[]>([{ id: 'd1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'deployed', imageTag: 'x' }]);
     for (const [role, rollback, restart] of [['developer', false, false], ['tech_lead', true, false], ['devops', true, true]] as const) {
       TestBed.resetTestingModule();
       // The history table reads allDeployments (it can include skipped pushes).
@@ -93,7 +95,7 @@ describe('Project detail sections (#185)', () => {
 
   it('Settings: access form only for managers; generating a token uses the typed name and kind', async () => {
     // tech_lead: may create SDK tokens but not manage project access.
-    const fixture = await render('tech_lead', (c) => { c.section = 'settings'; c.project.id = 'p1'; });
+    const fixture = await render('tech_lead', (c) => { c.section = 'settings'; c.project!.id = 'p1'; });
     const el: HTMLElement = fixture.nativeElement;
     const c = fixture.componentInstance;
     expect(el.querySelector('#member-email')).toBeNull();

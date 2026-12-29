@@ -1,5 +1,7 @@
 import * as crypto from 'crypto';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { BootstrapStatusDto } from '../contracts';
 import { getDb } from '../config/database';
 import mongoose from 'mongoose';
 import { connectMongo } from '../config/mongoose';
@@ -110,7 +112,7 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
   };
 
   // ── Build services map ────────────────────────────────────────────────────
-  const services: Record<string, string> = {
+  const services: BootstrapStatusDto['services'] = {
     'platform-api':       pgStatus === 'running' ? 'running' : 'degraded',
     'platform-portal':    'running',  // if this API responded, portal is up
     'postgresql':     pgStatus,
@@ -127,7 +129,7 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
   };
 
   const overallHealthy = pgStatus === 'running' && mongoStatus === 'running';
-  return res.json({
+  return res.json(contract<BootstrapStatusDto>({
     platformName: process.env.PLATFORM_NAME?.trim() || process.env.DOMAIN?.trim() || null,
     status: overallHealthy ? 'healthy' : 'degraded',
     postgres: pgStatus,
@@ -141,7 +143,7 @@ router.get('/bootstrap/status', expressAuthenticate, async (req: Request, res: R
       .filter(([key]) => key in services)
       .map(([key, h]) => [key, { ready: h.ready, total: h.total }])),
     integrations,
-  });
+  }));
 });
 
 router.get('/bootstrap/history', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {

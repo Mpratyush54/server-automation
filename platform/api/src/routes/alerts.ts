@@ -2,6 +2,8 @@ import { requireProjectAccess, listAccessibleProjectIds } from '../lib/project-a
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { In } from 'typeorm';
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { AlertDto } from '../contracts';
 import { getDb } from '../config/database';
 import { Alert } from '../entities/Alert';
 import { UserRole } from '../entities/User';
@@ -48,7 +50,7 @@ router.get('/alerts', expressAuthenticate, async (req: Request, res: Response) =
     }
     const filter = projectId ? { projectId: String(projectId) } : ids === null ? {} : { projectId: In(ids) };
     const alerts = await ds.getRepository(Alert).find({ where: filter });
-    return res.json(alerts);
+    return res.json(contract<AlertDto[]>(alerts));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

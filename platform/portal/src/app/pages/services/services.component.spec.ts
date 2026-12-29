@@ -5,12 +5,14 @@ import { ServicesComponent } from './services.component';
 import { ApiService } from '../../services/api.service';
 import { of } from 'rxjs';
 import { ToastService } from '../../shared/feedback/feedback.service';
+import { asContract } from '../../testing/fixture';
+import type { ServiceRegistrationDto } from '../../contracts';
 
 describe('ServicesComponent', () => {
   let apiService: jasmine.SpyObj<ApiService>;
 
   beforeEach(async () => {
-    const spy = jasmine.createSpyObj('ApiService', ['getProjects', 'registerService']);
+    const spy = jasmine.createSpyObj('ApiService', ['getServiceRegistrations', 'registerService']);
 
     await TestBed.configureTestingModule({
       imports: [ServicesComponent],
@@ -22,7 +24,7 @@ describe('ServicesComponent', () => {
     }).compileComponents();
 
     apiService = TestBed.inject(ApiService) as jasmine.SpyObj<ApiService>;
-    apiService.getProjects.and.returnValue(of([]));
+    apiService.getServiceRegistrations.and.returnValue(of([]));
   });
 
   it('should create', () => {
@@ -30,11 +32,10 @@ describe('ServicesComponent', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it('should load registrations from projects', async () => {
-    apiService.getProjects.and.returnValue(of([
-      { id: 'p1', registrations: [{ id: 'r1', serviceName: 'svc1' }] },
-      { id: 'p2', registrations: [] },
-    ]));
+  it('should load the registered services (GET /sdk/registrations)', async () => {
+    apiService.getServiceRegistrations.and.returnValue(of(asContract<ServiceRegistrationDto[]>([
+      { id: 'r1', projectId: 'p1', serviceName: 'svc1', lastSeen: '2026-12-01T00:00:00.000Z', isActive: true },
+    ])));
 
     const fixture = TestBed.createComponent(ServicesComponent);
     fixture.detectChanges();

@@ -4,9 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import type { BootstrapStatusDto } from '../../contracts';
 
 interface IntegrationItem {
-  key: string;
+  key: keyof BootstrapStatusDto['integrations'];
   label: string;
   description: string;
   docsUrl: string;
@@ -104,8 +105,8 @@ sudo platformctl provision`;
   async loadStatus() {
     this.loadingStatus = true;
     try {
-      const res = await firstValueFrom(this.api.getBootstrapStatus()) as any;
-      const services = res?.services || {};
+      const res = await firstValueFrom(this.api.getBootstrapStatus());
+      const services: Partial<Record<string, string>> = { ...res?.services };
 
       // Map to display list
       this.statusServices = [

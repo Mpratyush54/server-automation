@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { contract } from '../lib/contract';
+import type { ErrorIssueDetailDto, ErrorIssueDto } from '../contracts';
 import rateLimit from 'express-rate-limit';
 import { getDb } from '../config/database';
 import { allowBrowserSdkToken, sdkTokenAuth, expressAuthenticate, AuthenticatedRequest } from '../middleware/auth';
@@ -76,7 +78,7 @@ router.get('/projects/:id/errors', expressAuthenticate, async (req, res) => {
       AND ($2::text IS NULL OR environment=$2) AND ($3::text IS NULL OR release_counts ? $3)
       AND ($4::text IS NULL OR status=$4) ORDER BY last_seen DESC LIMIT $5 OFFSET $6`,
     [req.params.id, req.query.environment || null, req.query.release || null, req.query.status || null, limit, offset]);
-    return res.json(rows);
+    return res.json(contract<ErrorIssueDto[]>(rows));
   } catch (e) { return failed(res, e); }
 });
 
@@ -90,7 +92,7 @@ router.get('/projects/:id/errors/:issueId', expressAuthenticate, async (req, res
     const events = await db.query(`SELECT id, received_at, payload FROM error_events WHERE project_id=$1 AND issue_id=$2
       AND ($3::text IS NULL OR payload->>'release'=$3) ORDER BY received_at DESC LIMIT 20`, [req.params.id, issue.id, req.query.release || null]);
     for (const e of events) e.symbolicated = (await symbolicate(req.params.id, e.payload)).frames;
-    return res.json({ issue, events });
+    return res.json(contract<ErrorIssueDetailDto>({ issue, events }));
   } catch (e) { return failed(res, e); }
 });
 
