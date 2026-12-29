@@ -8,6 +8,8 @@
     "build:public": "node scripts/build-docs-search.mjs && ng build && node scripts/prerender-docs.mjs && node scripts/prerender-landing.mjs",
     "watch": "node scripts/build-docs-search.mjs && ng build --watch --configuration development",
     "test": "ng test",
+    "test:ci": "node scripts/run-karma-ci.mjs",
+    "test:quarantine": "node --test scripts/karma-quarantine.test.mjs",
     "test:docs": "ng test --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.docs-spec.json --include=src/app/guards/docs.matcher.spec.ts --include=src/app/pages/docs/docs.component.spec.ts",
     "test:security": "ng test --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.security-spec.json --include=src/app/pages/docs/docs-sanitize.spec.ts --include=src/app/services/auth.interceptor.spec.ts --include=src/app/guards/public-domain.guard.spec.ts --include=src/app/pages/iframe-view/iframe-view.component.spec.ts && node --test scripts/nginx-headers.test.mjs scripts/prerender-docs.test.mjs",
     "test:scripts": "node --test scripts/nginx-headers.test.mjs scripts/prerender-docs.test.mjs scripts/prerender-landing.test.mjs scripts/docs-links.test.mjs scripts/prerender-output.test.mjs",

@@ -7,13 +7,13 @@ name: SDK Demo Image
 
 on:
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
     paths:
       - "sdk-node/**"
       - "examples/sdk-apps/node-api/**"
       - ".github/workflows/sdk-demo-image.yml"
   push:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
     paths:
       - "sdk-node/**"
       - "examples/sdk-apps/node-api/**"

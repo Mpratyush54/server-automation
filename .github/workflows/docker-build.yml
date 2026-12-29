@@ -2,7 +2,7 @@ name: Build and Publish Docker Images
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
     tags: [ "v*.*.*" ]
     paths:
       - "platform/api/**"
@@ -13,7 +13,7 @@ on:
       - ".github/workflows/docker-build.yml"
       - ".trivyignore"
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
     paths:
       - "platform/api/**"
       - "platform/portal/**"
@@ -33,6 +33,9 @@ env:
   # Identity used by cosign keyless signing / verify (must match Kyverno attestor).
   COSIGN_CERTIFICATE_IDENTITY_REGEXP: https://github.com/Mpratyush54/server-automation/\.github/workflows/.*
   COSIGN_CERTIFICATE_OIDC_ISSUER: https://token.actions.githubusercontent.com
+  # Publish (push, sign, copy to the Cairn registry) only for master and tags.
+  # Pull requests and integration/** branches build and scan a local image.
+  PUBLISH: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/integration/') }}
 
 jobs:
   build-and-push:
@@ -67,14 +70,14 @@ jobs:
           persist-credentials: false
 
       - name: Set up QEMU
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to the Container registry
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -93,10 +96,10 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
-      # Pull requests: build locally (amd64) and scan; never push or sign.
-      - name: Build (PR, local load)
+      # Pull requests and integration branches: build locally (amd64) and scan; never push or sign.
+      - name: Build (PR or integration, local load)
         id: build_pr
-        if: github.event_name == 'pull_request'
+        if: env.PUBLISH != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
@@ -111,7 +114,7 @@ jobs:
 
       - name: Build and push
         id: build
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
@@ -125,7 +128,7 @@ jobs:
 
       # Optional copy to the Cairn registry; skipped unless CAIRN_REGISTRY_* secrets are set.
       - name: Copy to the Cairn registry
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         env:
           CAIRN_REGISTRY_USERNAME: ${{ secrets.CAIRN_REGISTRY_USERNAME }}
           CAIRN_REGISTRY_PASSWORD: ${{ secrets.CAIRN_REGISTRY_PASSWORD }}
@@ -147,20 +150,20 @@ jobs:
           docker buildx imagetools create "${args[@]}" "$SOURCE@$DIGEST"
 
       - name: Install Cosign
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Resolve image reference for scan
         id: ref
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          PUBLISH: ${{ env.PUBLISH }}
           IMAGE: ${{ matrix.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
           REGISTRY: ${{ env.REGISTRY }}
           IMAGE_PREFIX: ${{ env.IMAGE_PREFIX }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "pull_request" ]; then
+          if [ "$PUBLISH" != "true" ]; then
             echo "target=local/${IMAGE}:scan" >> "$GITHUB_OUTPUT"
             echo "digest=" >> "$GITHUB_OUTPUT"
             echo "signed_ref=" >> "$GITHUB_OUTPUT"
@@ -214,7 +217,7 @@ jobs:
           category: trivy-${{ matrix.image }}
 
       - name: Generate CycloneDX SBOM
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.ref.outputs.target }}
@@ -226,7 +229,7 @@ jobs:
           trivyignores: .trivyignore
 
       - name: Sign image and attest SBOM (keyless)
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         env:
           DIGEST_REF: ${{ steps.ref.outputs.signed_ref }}
           IMAGE_NAME: ${{ matrix.image }}
@@ -243,7 +246,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Append digests to release notes
-        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/')
+        if: env.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -270,7 +273,7 @@ jobs:
 
   make-packages-public:
     needs: build-and-push
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/integration/')
     runs-on: ubuntu-latest
     permissions:
       packages: write
