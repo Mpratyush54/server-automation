@@ -488,7 +488,9 @@ router.get('/projects/:projectId/argocd-status', expressAuthenticate, async (req
     });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
-    const envHint = String(req.query.env || 'development');
+    // No ?env=: production, else the first environment (a project rarely has one named development).
+    const names = (project.environments || []).map(e => String(e.name));
+    const envHint = String(req.query.env || (names.includes('production') ? 'production' : names[0] || ''));
     const env = project.environments?.find(e => String(e.name) === envHint);
     if (!env) return res.status(404).json({ error: 'Environment not found' });
     const appName = env.namespace || argoAppName(project.name, envHint, project.id);

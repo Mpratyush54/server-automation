@@ -24,9 +24,12 @@ export async function scalingCapabilities(c: Clients) {
   return { rps: await exists('scaledobjects.keda.sh'), scaleToZero: await exists('httpscaledobjects.http.keda.sh') };
 }
 
-async function workloads(env: Environment, c: Clients) {
+/** The environment's Deployments, or null when its namespace does not exist yet (never deployed). */
+async function workloads(env: Environment, c: Clients): Promise<any[] | null> {
   if (isReservedNamespace(env.namespace)) throw new AutoscalingError('Dedicated project namespace required', 409);
-  const ns = body(await c.core.readNamespace({ name: env.namespace }));
+  let ns: any;
+  try { ns = body(await c.core.readNamespace({ name: env.namespace })); }
+  catch (e) { if (missing(e)) return null; throw e; }
   if (ns.metadata?.labels?.['platform.io/project'] !== env.projectId || ns.metadata?.labels?.['platform.io/env'] !== env.name) throw new AutoscalingError('Namespace ownership could not be verified', 409);
   const items = body(await c.apps.listNamespacedDeployment({ namespace: env.namespace })).items || [];
   if (env.name === 'preview' && items.some((d: any) => d.metadata?.labels?.['platform-project-id'] !== env.projectId)) throw new AutoscalingError('Preview ownership could not be verified', 409);
@@ -115,9 +118,14 @@ async function routePreview(c: Clients, env: Environment, deployment: any, enabl
 export async function readEnvironmentAutoscaling(env: Environment, c = autoscalingClients()) {
   env = { ...env, namespace: autoscalingNamespace(env) };
   const deployments = await workloads(env, c);
+  if (!deployments) {
+    // Never deployed: show the saved settings; there is nothing in the cluster to read yet.
+    const capabilities = await scalingCapabilities(c).catch(() => ({ rps: false, scaleToZero: false }));
+    return { namespace: env.namespace, deployed: false, settings: env.autoscaling || defaultAutoscaling, capabilities, workloads: [] };
+  }
   const capabilities = await scalingCapabilities(c);
   const hpas = body(await c.hpa.listNamespacedHorizontalPodAutoscaler({ namespace: env.namespace })).items || [];
-  return { namespace: env.namespace, settings: env.autoscaling || defaultAutoscaling, capabilities,
+  return { namespace: env.namespace, deployed: true, settings: env.autoscaling || defaultAutoscaling, capabilities,
     workloads: deployments.map((d: any) => ({ name: d.metadata.name, currentReplicas: d.status?.replicas ?? 0,
       readyReplicas: d.status?.readyReplicas ?? 0,
       hpa: hpas.find((h: any) => h.spec?.scaleTargetRef?.name === d.metadata.name)?.status || null })),
@@ -127,7 +135,13 @@ export async function readEnvironmentAutoscaling(env: Environment, c = autoscali
 export async function applyEnvironmentAutoscaling(env: Environment, settings: AutoscalingSettings, c = autoscalingClients()) {
   env = { ...env, namespace: autoscalingNamespace(env) };
   const namespace = env.namespace;
-  const deployments = await workloads(env, c);
+  const found = await workloads(env, c);
+  if (!found) {
+    // Never deployed: saving turned-off settings needs no cluster change.
+    if (settings.enabled) throw new AutoscalingError('Deploy the environment before enabling autoscaling', 409);
+    return;
+  }
+  const deployments = found;
   if (settings.enabled && !deployments.length) throw new AutoscalingError('Deploy the environment before enabling autoscaling', 409);
   const capabilities = await scalingCapabilities(c);
   const zero = settings.enabled && settings.minReplicas === 0;

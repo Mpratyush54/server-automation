@@ -38,6 +38,14 @@ describe('Environment autoscaling', () => {
     expect(api.putEnvironmentAutoscaling).toHaveBeenCalledWith('project', 'env', { enabled: true, minReplicas: 1, maxReplicas: 3, targetRps: 20 });
     expect(toast.ok).toHaveBeenCalled();
   });
+  it('shows saved settings and "Not deployed yet" for a never-deployed environment', async () => {
+    api.getEnvironmentAutoscaling.and.returnValue(of({ namespace: 'shop-staging', deployed: false, settings: { enabled: false, minReplicas: 2, maxReplicas: 5 }, capabilities: { rps: false, scaleToZero: false }, workloads: [] }));
+    const f = await render();
+    const el: HTMLElement = f.nativeElement;
+    expect(el.querySelector('[data-testid="autoscaling-not-deployed"]')!.textContent).toContain('Not deployed yet');
+    expect(el.querySelector('.error')).toBeNull();
+    expect(f.componentInstance.settings.maxReplicas).toBe(5);
+  });
   it('makes controls read-only for viewers', async () => {
     const f = await render(false);
     expect(f.nativeElement.querySelector('input[type="checkbox"]').disabled).toBeTrue();

@@ -41,6 +41,8 @@ export const API_ERROR_CODES = [
   'dns_not_ready',
   // E-mail settings
   'smtp_password_required',
+  // Databases
+  'unknown_environment',
   // Server (host) operations and backups
   'host_operations_disabled',
   'HOST_OPERATION_RUNNING',

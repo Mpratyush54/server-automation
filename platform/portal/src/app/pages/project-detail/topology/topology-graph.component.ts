@@ -60,7 +60,7 @@ export class TopologyGraphComponent implements OnInit, OnChanges, OnDestroy {
   @Input({ required: true }) projectId!: string;
   @Input() environments: Array<{ id: string; name: string }> = [];
   /** Emitted for "View logs" on a pod node; the parent opens its log viewer. */
-  @Output() podLogs = new EventEmitter<{ name: string; namespace: string }>();
+  @Output() podLogs = new EventEmitter<{ name: string; namespace: string; environmentId: string }>();
 
   @ViewChild('viewport') viewport?: ElementRef<HTMLDivElement>;
 
@@ -253,7 +253,7 @@ export class TopologyGraphComponent implements OnInit, OnChanges, OnDestroy {
 
   openLogs(n: TopologyNode): void {
     if (n.kind !== 'Pod' || !this.data) return;
-    this.podLogs.emit({ name: n.name, namespace: this.data.namespace });
+    this.podLogs.emit({ name: n.name, namespace: this.data.namespace, environmentId: this.data.environmentId || this.envId });
   }
 
   @HostListener('document:keydown.escape')

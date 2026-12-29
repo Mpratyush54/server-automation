@@ -162,6 +162,8 @@ export class ApiService {
   getUploadUrl(data: any): Observable<any> { return this.http.post(`${this.base}/storage/upload-url`, data); }
   deleteFile(fileId: string): Observable<any> { return this.http.post(`${this.base}/storage/delete`, { fileId }); }
   getFile(id: string): Observable<any> { return this.http.get(`${this.base}/storage/file/${id}`); }
+  /** The file's bytes, sent with the sign-in header (a plain link would get 401). */
+  downloadFile(id: string): Observable<Blob> { return this.http.get(`${this.base}/storage/file/${encodeURIComponent(id)}`, { responseType: 'blob' }); }
   getProjectFiles(projectId: string): Observable<any> { return this.http.get(`${this.base}/storage/project/${projectId}`); }
   getStorageAnalytics(projectId: string): Observable<any> { return this.http.get(`${this.base}/storage/analytics/${projectId}`); }
 
@@ -369,7 +371,6 @@ export class ApiService {
 
   // Authentication & Users
   login(email: string, password: string): Observable<any> { return this.http.post(`${this.base}/auth/login`, { email, password }); }
-  initDemoUsers(): Observable<any> { return this.http.get(`${this.base}/users/init-demo`); }
   getUsers(): Observable<any> { return this.http.get(`${this.base}/users`); }
   createUser(data: any): Observable<any> { return this.http.post(`${this.base}/users`, data); }
   updateUser(id: string, data: any): Observable<any> { return this.http.put(`${this.base}/users/${id}`, data); }

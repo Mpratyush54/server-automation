@@ -1,7 +1,8 @@
-import { Component, EventEmitter, Input, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { errorText } from '../../shared/feedback/feedback.service';
+import { defaultArgoEnvironment } from './argo-status';
 
 @Component({
   selector: 'app-argocd-panel', standalone: true,
@@ -10,11 +11,11 @@ import { errorText } from '../../shared/feedback/feedback.service';
       <div class="card-header">
         <h2>Deployed version</h2>
         <div class="argo-actions">
-          <select class="argo-env" aria-label="ArgoCD environment" [value]="environment" (change)="selectEnvironment($any($event.target).value)" [disabled]="!!busy || loading">
-            @for (env of project?.environments || []; track env.id) { <option [value]="env.name">{{ env.name }}</option> }
+          <select class="argo-env" aria-label="ArgoCD environment" (change)="selectEnvironment($any($event.target).value)" [disabled]="!!busy">
+            @for (env of project?.environments || []; track env.id) { <option [value]="env.name" [selected]="env.name === selectedEnvironment">{{ env.name }}</option> }
           </select>
-          <button class="btn btn-sm" (click)="act('refresh')" [disabled]="!!busy || loading || !view?.connected">{{ busy === 'refresh' ? 'Checking…' : 'Check again' }}</button>
-          <button class="btn btn-sm" (click)="act('sync')" [disabled]="!!busy || loading || !view?.connected || view?.operationState?.phase === 'Running' || view?.operationState?.phase === 'Terminating'">{{ busy === 'sync' ? 'Applying…' : 'Apply from Git' }}</button>
+          <button class="btn btn-sm" (click)="act('refresh')" [disabled]="!!busy || !view?.connected">{{ busy === 'refresh' ? 'Checking…' : 'Check again' }}</button>
+          <button class="btn btn-sm" (click)="act('sync')" [disabled]="!!busy || !view?.connected || view?.operationState?.phase === 'Running' || view?.operationState?.phase === 'Terminating'">{{ busy === 'sync' ? 'Applying…' : 'Apply from Git' }}</button>
         </div>
       </div>
       <div class="argo-body">
@@ -39,7 +40,7 @@ import { errorText } from '../../shared/feedback/feedback.service';
           </div>
         }
         @if (view?.error) { <p role="alert" class="argo-alert">{{ view.error }}</p> }
-        @if (loading) { <p role="status" class="argo-note">Loading status…</p> }
+        @if (!view && selectedEnvironment) { <p role="status" class="argo-note">Loading status…</p> }
         @if (error) { <p role="alert" class="argo-alert">{{ error }}</p> }
         @if (notice) { <p role="status" class="argo-note">{{ notice }}</p> }
       </div>
@@ -59,31 +60,17 @@ import { errorText } from '../../shared/feedback/feedback.service';
 })
 export class ArgocdPanelComponent {
   @Input() project: any;
-  @Input() status: any;
+  /** Argo CD status per environment name (the page loads every environment). */
+  @Input() statuses: Record<string, any> = {};
   @Output() reload = new EventEmitter<void>();
   private http = inject(HttpClient);
-  ngOnChanges(changes: SimpleChanges) {
-    if (changes['status'] && this.environment !== 'development' && this.project?.id && !this.loading && !this.busy) {
-      void this.loadEnvironmentStatus();
-    }
-  }
-  environment = 'development';
-  loading = false;
-  private environmentStatus: any = null;
-  get view(): any { return this.environment === 'development' ? this.status : this.environmentStatus; }
-  async selectEnvironment(environment: string) {
+  /** Chosen in the select; empty until then, which means production or the first environment. */
+  environment = '';
+  get selectedEnvironment(): string { return this.environment || defaultArgoEnvironment(this.project?.environments); }
+  get view(): any { return this.statuses?.[this.selectedEnvironment] ?? null; }
+  selectEnvironment(environment: string) {
     this.environment = environment;
-    this.environmentStatus = null;
     this.error = this.notice = '';
-    if (environment === 'development') { this.reload.emit(); return; }
-    await this.loadEnvironmentStatus();
-  }
-  private async loadEnvironmentStatus() {
-    this.loading = true;
-    try {
-      this.environmentStatus = await firstValueFrom(this.http.get(`/api/projects/${encodeURIComponent(this.project.id)}/argocd-status`, { params: { env: this.environment } }));
-    } catch (err: any) { this.error = errorText(err, 'Could not load the deployed version. Try again in a moment.'); }
-    finally { this.loading = false; }
   }
   busy: 'refresh' | 'sync' | null = null;
   /** Plain words for Argo CD's sync status. */
@@ -102,10 +89,9 @@ export class ArgocdPanelComponent {
     this.busy = action;
     this.error = this.notice = '';
     try {
-      await firstValueFrom(this.http.post(`/api/projects/${encodeURIComponent(this.project.id)}/argocd/${action}`, { env: this.environment }));
+      await firstValueFrom(this.http.post(`/api/projects/${encodeURIComponent(this.project.id)}/argocd/${action}`, { env: this.selectedEnvironment }));
       this.notice = action === 'sync' ? 'Applying the latest commit. Progress shows here.' : 'Checking Git again.';
-      if (this.environment === 'development') this.reload.emit();
-      else await this.loadEnvironmentStatus();
+      this.reload.emit();
     } catch (err: any) {
       this.error = errorText(err, 'That did not work. Try again, or check the server status in Infrastructure.');
     } finally { this.busy = null; }

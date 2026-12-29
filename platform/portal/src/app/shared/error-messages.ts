@@ -86,6 +86,9 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
   // E-mail settings
   smtp_password_required:
     { message: 'Enter the password again. It is needed when the server, port or username changes.' },
+  // Databases
+  unknown_environment:
+    { message: 'This project has no environment with that name. Pick one from the list.', useServerText: true },
 
   // Server (host) operations and backups
   host_operations_disabled:

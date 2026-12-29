@@ -21,6 +21,8 @@ export class AutoscalingComponent implements OnChanges {
   capabilities = { rps: false, scaleToZero: false };
   workloads: any[] = [];
   namespace = '';
+  /** False when the environment was never deployed (no namespace yet); the saved settings still show. */
+  deployed = true;
   loading = true;
   saving = false;
   error = '';
@@ -47,6 +49,7 @@ export class AutoscalingComponent implements OnChanges {
     this.capabilities = result.capabilities;
     this.workloads = result.workloads;
     this.namespace = result.namespace || '';
+    this.deployed = result.deployed !== false;
   }
 
   private body() {
