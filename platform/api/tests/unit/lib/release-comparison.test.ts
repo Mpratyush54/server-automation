@@ -30,3 +30,25 @@ it('uses SHA then image tag and rejects resource attribute injection', () => {
   expect(() => releaseEnv('v2,team=evil')).toThrow();
   expect(() => releaseEnv('v2',[{name:'OTEL_RESOURCE_ATTRIBUTES',valueFrom:{secretKeyRef:{}}}])).toThrow();
 });
+
+// error-tracking is required lazily below; these keep its imports off real backends.
+jest.mock('../../../src/config/database', () => ({ getDb: jest.fn() }));
+jest.mock('../../../src/lib/alert-events', () => ({ publishAlertEvent: jest.fn() }));
+jest.mock('../../../src/lib/error-sourcemaps', () => ({ symbolicate: jest.fn() }));
+
+describe('countNewErrorIssues', () => {
+  it('counts error_issues first seen in the window for the project environment', async () => {
+    const { countNewErrorIssues } = require('../../../src/lib/error-tracking');
+    const query = jest.fn().mockResolvedValue([{ n: 3 }]);
+    const start = new Date('2026-01-01T00:00:00Z'), end = new Date('2026-01-01T00:15:00Z');
+    expect(await countNewErrorIssues({ query }, 'proj', 'production', start, end)).toBe(3);
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toMatch(/FROM error_issues/);
+    expect(sql).toMatch(/first_seen >= \$3 AND first_seen < \$4/);
+    expect(params).toEqual(['proj', 'production', start, end]);
+  });
+  it('returns 0 when there are no rows', async () => {
+    const { countNewErrorIssues } = require('../../../src/lib/error-tracking');
+    expect(await countNewErrorIssues({ query: jest.fn().mockResolvedValue([]) }, 'p', 'e', new Date(), new Date())).toBe(0);
+  });
+});

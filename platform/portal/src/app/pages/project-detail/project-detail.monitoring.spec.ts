@@ -85,6 +85,14 @@ describe('Project detail monitoring views', () => {
     fixture.destroy();
   });
 
+  it('errors view lists error issues and browser bug reports', async () => {
+    const fixture = await render('errors', true);
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('app-errors')).toBeTruthy();
+    expect(el.querySelector('app-bug-reports')).toBeTruthy();
+    fixture.destroy();
+  });
+
   it('without full telemetry, logs show a one-line notice and the SDK log stream', async () => {
     const fixture = await render('logs', false);
     const el: HTMLElement = fixture.nativeElement;

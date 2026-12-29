@@ -2,7 +2,8 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import axios from 'axios';
 import { PlatformConfig, PlatformContext, PlatformContextValue } from './context';
 import { platformHeaders, redactSensitive } from './telemetry';
-import { reportRumError } from './rum';
+import { getRum, reportRumError } from './rum';
+import { crashErrorEvent } from './crash-event';
 
 export interface ErrorBoundaryProps {
   /** Defaults to the config of the enclosing `<PlatformProvider>`. */
@@ -41,6 +42,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return;
     }
     const message = redactSensitive(error?.message || String(error));
+    // Also send the crash to error tracking so it shows on the Errors page.
+    // Skipped while RUM runs: RUM already forwards the error reported above.
+    if (!getRum()) {
+      const release = config.rum ? config.rum.appVersion : undefined;
+      axios.post(`${config.apiBase}/api/sdk/errors`, crashErrorEvent(error, { environment: config.environment, release, redact: redactSensitive }), {
+        headers: platformHeaders(config),
+      }).catch(() => {});
+    }
     try {
       await axios.post(`${config.apiBase}/api/sdk/bug-report`, {
         projectId: config.projectId,

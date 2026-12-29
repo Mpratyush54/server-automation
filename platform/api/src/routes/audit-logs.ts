@@ -10,6 +10,18 @@ import { LogModel } from '../schemas/Log';
 
 const router = Router();
 
+const escapeRegex = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Case-insensitive match on the stored level: SDKs send upper case (`ERROR`), the
+ * portal filters on lower case (`error`). `warn` also matches `WARNING` (Python).
+ */
+export function logLevelFilter(level: string): { $regex: string; $options: string } {
+  const lower = level.trim().toLowerCase();
+  const names = lower === 'warn' || lower === 'warning' ? ['warn', 'warning'] : [lower];
+  return { $regex: `^(${names.map(escapeRegex).join('|')})$`, $options: 'i' };
+}
+
 router.get('/audit-logs', expressAuthenticate, requireAgentScopeOrRole(['audit:read'], [UserRole.DEVOPS, UserRole.TECH_LEAD]), async (req: Request, res: Response) => {
   try {
     const ds = await getDb();
@@ -56,8 +68,8 @@ router.get('/logs/search', expressAuthenticate, async (req: Request, res: Respon
 
     if (environmentId) filter.environment = environmentId;
     if (serviceName) filter.serviceName = serviceName;
-    if (level) filter.level = level;
-    if (search) filter.message = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    if (level) filter.level = logLevelFilter(level);
+    if (search) filter.message = { $regex: escapeRegex(search), $options: 'i' };
 
     const maxLimit = Math.min(500, Math.max(1, parseInt(limit || '50', 10) || 50));
     const skipOffset = Math.max(0, parseInt(offset || '0', 10) || 0);

@@ -28,6 +28,7 @@ import {
 import { ObsProjectComponent } from '../observability/obs-project.component';
 import { MONITORING_VIEWS, MonitoringView, VIEW_OBS_TABS, isMonitoringView } from '../observability/monitoring-views';
 import { ErrorsComponent } from '../errors/errors.component';
+import { BugReportsComponent } from '../errors/bug-reports.component';
 import { ReplaysComponent } from '../replays/replays.component';
 import { HeatmapsComponent } from '../heatmaps/heatmaps.component';
 import { SyntheticsComponent } from '../synthetics/synthetics.component';
@@ -45,7 +46,7 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
   selector: 'app-project-detail',
   standalone: true,
   imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, EnvironmentDomainComponent, DnsCheckTableComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
-    ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
+    ObsProjectComponent, ErrorsComponent, BugReportsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
   templateUrl: './project-detail.component.html',
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
 })

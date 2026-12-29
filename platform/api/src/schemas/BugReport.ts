@@ -5,7 +5,8 @@ export interface IBugReport extends Document {
   environment: string;
   description: string;
   category: string;
-  consoleLogs: string[];
+  /** Strings (older reports) or `{ level, message, stack }` entries sent by the browser SDKs. */
+  consoleLogs: any[];
   networkTimeline: any[];
   screenshotBase64?: string;
   browserInfo: Record<string, any>;
@@ -21,7 +22,7 @@ const BugReportSchema = new Schema<IBugReport>({
   environment: String,
   description: { type: String, required: true },
   category: String,
-  consoleLogs: [String],
+  consoleLogs: [Schema.Types.Mixed],
   networkTimeline: [Schema.Types.Mixed],
   screenshotBase64: String,
   browserInfo: Schema.Types.Mixed,

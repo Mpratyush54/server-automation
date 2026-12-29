@@ -15,12 +15,21 @@ export interface OutgoingRes {
 
 export type NextFn = (err?: any) => void;
 
-// Normalize a URL path — strips IDs/UUIDs/numbers and replaces with :id
+const ID_SEGMENT = [
+  /^\d+$/, // numeric ids
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, // uuid
+];
+
+/**
+ * Normalize a URL path for metrics: strip the query string and replace whole numeric or
+ * UUID segments with `:id`. `/users/42` becomes `/users/:id`; `/2fa` and `/v2` stay as they are.
+ */
 export function normalizePath(path: string): string {
-  return path
-    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id')
-    .replace(/\/\d+/g, '/:id')
-    .replace(/\?.*$/, '')  // strip query string
+  const clean = String(path || '/').replace(/[?#].*$/, '');
+  return clean
+    .split('/')
+    .map((seg) => (seg && ID_SEGMENT.some((re) => re.test(seg)) ? ':id' : seg))
+    .join('/')
     .replace(/\/+$/, '') || '/';
 }
 

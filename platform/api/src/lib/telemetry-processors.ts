@@ -28,6 +28,8 @@ export interface LogDoc {
   branch: string;
   commitSha: string;
   hostname: string;
+  /** Service that wrote the log (SDK `serviceName`); optional for older SDKs. */
+  serviceName?: string;
   level: string;
   message: unknown;
   fields: Record<string, any>;

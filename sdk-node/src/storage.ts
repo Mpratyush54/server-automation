@@ -59,10 +59,28 @@ export class StorageClient {
     }
   }
 
+  /**
+   * A time-limited link that works without the SDK token (for example in a browser).
+   * `expiresIn` is in seconds (the API allows 60 s to 7 days; default 15 minutes).
+   * Throws when the file's store cannot make signed links.
+   */
   async signedUrl(fileId: string, options?: { expiresIn?: number }): Promise<string> {
     if (!this.http) throw new Error('SDK Storage not initialized');
-    const baseURL = this.http.defaults.baseURL || '';
-    return `${baseURL}/api/storage/file/${fileId}`;
+    const params: Record<string, string | number> = { presigned: 1 };
+    if (options?.expiresIn !== undefined) params.expiresIn = options.expiresIn;
+    let data: any;
+    try {
+      ({ data } = await this.http.get(`/api/storage/file/${encodeURIComponent(fileId)}`, { params }));
+    } catch (err: any) {
+      if (err?.response?.data?.code === 'presign_unsupported') {
+        throw new Error('This file store cannot make signed links. Download the file through the API instead.');
+      }
+      throw err;
+    }
+    if (!data || typeof data.url !== 'string' || !data.url) {
+      throw new Error('The API did not return a signed link for this file.');
+    }
+    return data.url;
   }
 
   async delete(fileId: string): Promise<boolean> {

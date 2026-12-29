@@ -103,6 +103,10 @@ export const ERROR_MESSAGES: Record<string, ErrorMessage> = {
   IDEMPOTENCY_IN_PROGRESS:
     { message: 'This request is still being processed. Wait a moment.' },
 
+  // Object storage
+  presign_unsupported:
+    { message: 'This file store cannot make signed links. Download the file instead.' },
+
   // Observability
   observability_disabled:
     { message: 'Logs, metrics and traces need the full install profile.' },

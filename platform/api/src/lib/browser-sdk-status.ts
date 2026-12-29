@@ -100,20 +100,40 @@ export async function getBrowserSdkStatus(db: Queryable, projectId: string): Pro
  *  - `privacy-blocked`    the project's "Allow analytics by default" privacy setting is off, so
  *                         the API discards heatmap events from visitors without a recorded consent;
  *  - `consent-missing`    the SDK is configured but visitors have not given consent (lately);
- *  - `waiting-for-data`   a visitor gave consent recently: counts arrive within minutes.
+ *  - `waiting-for-data`   a visitor gave consent recently: counts arrive within minutes;
+ *  - `domain-missing`     like `sdk-not-reporting`, and the project has no app domain (environment
+ *                         or project domain, or TELEMETRY_ALLOWED_ORIGINS), so no browser ingest
+ *                         token is issued. Older SDKs only start heatmaps with that token.
  */
-export type HeatmapDiagnosis = 'sdk-not-reporting' | 'privacy-blocked' | 'consent-missing' | 'waiting-for-data';
+export type HeatmapDiagnosis = 'sdk-not-reporting' | 'privacy-blocked' | 'consent-missing' | 'waiting-for-data' | 'domain-missing';
 
 const DAY = 86_400_000;
 
 export function diagnoseHeatmaps(
   status: BrowserSdkStatus | null,
-  opts: { analyticsDefault: boolean; now?: number },
+  opts: { analyticsDefault: boolean; now?: number; hasBrowserOrigin?: boolean },
 ): HeatmapDiagnosis {
   const now = opts.now ?? Date.now();
   const recent = (d: Date | null, ms: number) => !!d && now - d.getTime() <= ms;
-  if (!status || !recent(status.heatmapsReportedAt, 30 * DAY)) return 'sdk-not-reporting';
+  if (!status || !recent(status.heatmapsReportedAt, 30 * DAY)) return opts.hasBrowserOrigin === false ? 'domain-missing' : 'sdk-not-reporting';
   if (!opts.analyticsDefault) return 'privacy-blocked';
   if (recent(status.heatmapsGrantedAt, DAY)) return 'waiting-for-data';
   return 'consent-missing';
+}
+
+/**
+ * Does the project have a browser origin for the RUM ingest token: an environment or project
+ * domain (placeholder example.com hosts do not count), or TELEMETRY_ALLOWED_ORIGINS
+ * (see allowedBrowserOrigins in telemetry-sdk-config.ts)?
+ */
+export async function projectHasBrowserOrigin(db: Queryable, projectId: string): Promise<boolean> {
+  const rows: any[] = await db.query(
+    `SELECT (
+       EXISTS (SELECT 1 FROM environments WHERE project_id = $1 AND COALESCE(domain, '') <> '' AND domain !~* 'example\\.com$')
+       OR EXISTS (SELECT 1 FROM projects WHERE id = $1 AND COALESCE(domain, '') <> '' AND domain !~* 'example\\.com$')
+       OR EXISTS (SELECT 1 FROM project_configs WHERE project_id = $1 AND key = 'TELEMETRY_ALLOWED_ORIGINS' AND COALESCE(value, '') <> '')
+     ) AS has_origin`,
+    [projectId],
+  );
+  return rows?.[0]?.has_origin === true;
 }

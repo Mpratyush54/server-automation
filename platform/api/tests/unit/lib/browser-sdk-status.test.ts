@@ -21,6 +21,13 @@ function status(p: Partial<BrowserSdkStatus> = {}): BrowserSdkStatus {
 }
 
 describe('diagnoseHeatmaps (empty Heatmaps panel)', () => {
+  it('says the app domain is missing when no SDK reports and the project has no browser origin', () => {
+    expect(diagnoseHeatmaps(null, { analyticsDefault: true, now: NOW, hasBrowserOrigin: false })).toBe('domain-missing');
+    expect(diagnoseHeatmaps(null, { analyticsDefault: true, now: NOW, hasBrowserOrigin: true })).toBe('sdk-not-reporting');
+    const reporting = status({ heatmapsReportedAt: ago(MIN), heatmapsGrantedAt: ago(MIN) });
+    expect(diagnoseHeatmaps(reporting, { analyticsDefault: true, now: NOW, hasBrowserOrigin: false })).toBe('waiting-for-data');
+  });
+
   it('asks to set heatmaps: true only when no SDK has reported heatmaps on', () => {
     expect(diagnoseHeatmaps(null, { analyticsDefault: true, now: NOW })).toBe('sdk-not-reporting');
     expect(diagnoseHeatmaps(status({ replayReportedAt: ago(MIN) }), { analyticsDefault: true, now: NOW })).toBe('sdk-not-reporting');

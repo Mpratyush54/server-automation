@@ -21,8 +21,11 @@ const mockLogChain: any = { sort: jest.fn().mockReturnThis(), skip: jest.fn().mo
 jest.mock('../../src/schemas/MetricsRaw', () => ({ MetricsRawModel: { find: (...args: any[]) => mockLogFind(...args) } }));
 const mockLogFind = jest.fn((..._args: any[]) => mockLogChain);
 jest.mock('../../src/schemas/Log', () => ({ LogModel: { find: (...args: any[]) => mockLogFind(...args), countDocuments: jest.fn().mockResolvedValue(0) } }));
+const mockBugFind = jest.fn((..._args: any[]) => mockLogChain);
+jest.mock('../../src/schemas/BugReport', () => ({ BugReportModel: { find: (...args: any[]) => mockBugFind(...args), countDocuments: jest.fn().mockResolvedValue(0) } }));
 
 import deployments from '../../src/routes/deployments';
+import bugReports from '../../src/routes/bug-reports';
 import projects from '../../src/routes/projects';
 import connections from '../../src/routes/db-connections';
 import alerts from '../../src/routes/alerts';
@@ -44,7 +47,7 @@ function repo(rows: any[] = []): any {
 function app(raw = true) {
   const result = express();
   result.use(express.json({ verify: (req: any, _res, buffer) => { if (raw) req.rawBody = buffer; } }));
-  for (const router of [deployments, projects, connections, alerts, logs, webhooks, bootstrap, metrics, dbProvision, cicd, notifications]) result.use(router);
+  for (const router of [deployments, projects, connections, alerts, logs, webhooks, bootstrap, metrics, dbProvision, cicd, notifications, bugReports]) result.use(router);
   return result;
 }
 beforeEach(() => {
@@ -136,10 +139,40 @@ describe('project isolation', () => {
     expect(filter.message.$regex).toBe('\\(a\\+\\)\\+\\$');
     expect(mockLogChain.limit).toHaveBeenCalledWith(500);
   });
+  it('matches the log level case-insensitively', async () => {
+    const response = await request(app()).get('/logs/search').query({ level: 'error' });
+    expect(response.status).toBe(200);
+    const { $regex, $options } = mockLogFind.mock.calls[0][0].level;
+    const re = new RegExp($regex, $options);
+    expect(re.test('ERROR')).toBe(true);
+    expect(re.test('error')).toBe(true);
+    expect(re.test('ERRORS')).toBe(false);
+  });
+  it('matches warn and WARNING with the warn filter', async () => {
+    await request(app()).get('/logs/search').query({ level: 'warn' });
+    const { $regex, $options } = mockLogFind.mock.calls[0][0].level;
+    const re = new RegExp($regex, $options);
+    expect(['WARN', 'WARNING', 'warn'].every((l) => re.test(l))).toBe(true);
+  });
+  it('scopes bug reports to the requested project the caller can access', async () => {
+    const response = await request(app()).get('/bug-reports').query({ projectId: own, limit: 999999 });
+    expect(response.status).toBe(200);
+    expect(mockBugFind.mock.calls[0][0]).toEqual({ projectId: { $in: [own, 'own'] } });
+    expect(mockLogChain.limit).toHaveBeenCalledWith(100);
+  });
+  it('refuses bug reports of a project the caller is not a member of', async () => {
+    const response = await request(app()).get('/bug-reports').query({ projectId: foreign });
+    expect(response.status).toBe(403);
+    expect(mockBugFind).not.toHaveBeenCalled();
+  });
+  it('limits unfiltered bug reports to accessible projects', async () => {
+    await request(app()).get('/bug-reports');
+    expect(mockBugFind.mock.calls[0][0].$or).toEqual([{ projectId: { $in: [own, 'own'] } }]);
+  });
   it('coerces Mongo query operators to strings', async () => {
     const response = await request(app()).get('/logs/search?level[$ne]=INFO&serviceName[$ne]=other');
     expect(response.status).toBe(200);
-    expect(mockLogFind.mock.calls[0][0].level).toBe('[object Object]');
+    expect(mockLogFind.mock.calls[0][0].level).toEqual({ $regex: '^(\\[object object\\])$', $options: 'i' });
     expect(mockLogFind.mock.calls[0][0].serviceName).toBe('[object Object]');
   });
 });

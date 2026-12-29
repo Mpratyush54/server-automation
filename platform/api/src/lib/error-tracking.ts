@@ -41,6 +41,19 @@ export function validateErrorEvent(body: any): ErrorEvent {
   return event;
 }
 
+/**
+ * Error issues first seen in [start, end) for one project environment (Postgres
+ * `error_issues`). Used by the release comparison as "new errors after the deploy".
+ */
+export async function countNewErrorIssues(
+  db: { query: (sql: string, params: unknown[]) => Promise<any[]> },
+  projectId: string, environment: string, start: Date, end: Date,
+): Promise<number> {
+  const rows = await db.query(`SELECT count(*)::int AS n FROM error_issues
+    WHERE project_id=$1 AND environment=$2 AND first_seen >= $3 AND first_seen < $4`, [projectId, environment, start, end]);
+  return Number(rows[0]?.n) || 0;
+}
+
 export async function processErrorEvent(payload: { projectId: string; event: ErrorEvent }): Promise<void> {
   const { projectId } = payload;
   const event = validateErrorEvent(payload.event);

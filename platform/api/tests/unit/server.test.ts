@@ -26,7 +26,7 @@ process.env.AUTH_RATE_LIMIT_MAX = '3';
 process.env.MCP_TOKEN_RATE_LIMIT_MAX = '4';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { buildApp, jsonBodyParser, requestLogger, redactUrlForLog, isMcpPublicTokenRequest } = require('../../src/server');
+const { buildApp, jsonBodyParser, requestLogger, redactUrlForLog, isMcpPublicTokenRequest, unlessRawBody, RAW_BODY_PATH } = require('../../src/server');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { stripInternalMcpHeader, MCP_INTERNAL_HEADER } = require('../../src/lib/mcp-internal');
 
@@ -119,6 +119,38 @@ describe('buildApp security middleware', () => {
     await request(probe).post('/x').set('Content-Type', 'application/json').send(payload);
     expect(raw?.toString()).toBe(payload);
     expect(parsed).toEqual({ a: 1, b: [2] });
+  });
+
+  it('leaves JSON and form bodies of raw upload routes unread for the handler to stream', async () => {
+    const probe = express();
+    probe.use(unlessRawBody(jsonBodyParser));
+    probe.use(unlessRawBody(express.urlencoded({ extended: true })));
+    const read = (req: express.Request) => new Promise<string>((resolve) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => resolve(Buffer.concat(chunks).toString()));
+    });
+    probe.put('/api/storage/upload-raw/:id', async (req, res) => res.json({ streamed: await read(req), body: req.body ?? null }));
+    probe.post('/api/other', (req, res) => res.json({ body: req.body }));
+
+    const json = '{"a":1,"b":[2]}';
+    let r = await request(probe).put('/api/storage/upload-raw/f1').set('Content-Type', 'application/json').send(json);
+    expect(r.body.streamed).toBe(json);
+    const form = 'a=1&b=2';
+    r = await request(probe).put('/api/storage/upload-raw/f1').set('Content-Type', 'application/x-www-form-urlencoded').send(form);
+    expect(r.body.streamed).toBe(form);
+    // Every other route is still parsed.
+    r = await request(probe).post('/api/other').set('Content-Type', 'application/json').send(json);
+    expect(r.body.body).toEqual({ a: 1, b: [2] });
+    expect(RAW_BODY_PATH.test('/api/storage/upload-raw/abc')).toBe(true);
+    expect(RAW_BODY_PATH.test('/api/storage/upload-url')).toBe(false);
+  });
+
+  it('buildApp passes a JSON upload body through to upload-raw unparsed', async () => {
+    // No auth header: the route answers 401, but only after the parsers ran (or were skipped).
+    const r = await request(app).put('/api/storage/upload-raw/00000000-0000-4000-8000-000000000001')
+      .set('Content-Type', 'application/json').send('{not json');
+    expect(r.status).not.toBe(400);
   });
 
   it('never writes query-string values (OAuth code/state, tokens) to the access log', async () => {

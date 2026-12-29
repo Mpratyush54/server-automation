@@ -182,15 +182,17 @@ describe('browser SDK status (empty-panel diagnosis)', () => {
 
   it('GET /projects/:id/browser-sdk/status: set heatmaps: true hint only when the SDK never reported', async () => {
     (getProjectConsentDefaults as jest.Mock).mockResolvedValue({ analytics: true, replay: false });
-    db.query.mockResolvedValue([]);
+    let statusRows: any[] = [];
+    let hasOrigin = true;
+    db.query.mockImplementation(async (sql: string) => (sql.includes('has_origin') ? [{ has_origin: hasOrigin }] : statusRows));
     const none = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
     expect(none.status).toBe(200);
     expect(none.body.heatmaps.diagnosis).toBe('sdk-not-reporting');
     expect(none.body.replay).toBeNull();
 
     const recent = new Date(Date.now() - 60_000).toISOString();
-    db.query.mockResolvedValue([{ heatmaps_reported_at: recent, heatmaps_granted_at: null, heatmaps_pending_at: recent,
-      replay_sample_rate: 0.1, replay_on_error_rate: 1, replay_reported_at: recent }]);
+    statusRows = [{ heatmaps_reported_at: recent, heatmaps_granted_at: null, heatmaps_pending_at: recent,
+      replay_sample_rate: 0.1, replay_on_error_rate: 1, replay_reported_at: recent }];
     const pending = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
     expect(pending.body.heatmaps.diagnosis).toBe('consent-missing');
     expect(pending.body.replay).toMatchObject({ sampleRate: 0.1, onErrorSampleRate: 1 });
@@ -199,6 +201,17 @@ describe('browser SDK status (empty-panel diagnosis)', () => {
     const blocked = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
     expect(blocked.body.heatmaps.diagnosis).toBe('privacy-blocked');
     expect(blocked.body.privacy).toEqual({ analyticsDefault: false, replayDefault: false });
+  });
+
+  it('GET /projects/:id/browser-sdk/status says the app domain is missing when no SDK reports and no origin is set', async () => {
+    (getProjectConsentDefaults as jest.Mock).mockResolvedValue({ analytics: true, replay: false });
+    db.query.mockImplementation(async (sql: string) => (sql.includes('has_origin') ? [{ has_origin: false }] : []));
+    const r = await request(app).get(`/projects/${PROJECT}/browser-sdk/status`).set('Authorization', 'Bearer u');
+    expect(r.status).toBe(200);
+    expect(r.body.heatmaps.diagnosis).toBe('domain-missing');
+    const sql = db.query.mock.calls.map((c: any[]) => c[0]).find((q: string) => q.includes('has_origin'));
+    expect(sql).toMatch(/environments/);
+    expect(sql).toMatch(/TELEMETRY_ALLOWED_ORIGINS/);
   });
 
   it('GET /projects/:id/browser-sdk/status checks project access', async () => {
