@@ -12,6 +12,7 @@ on:
       - "platformctl/go.mod"
       - ".github/workflows/docker-build.yml"
       - ".trivyignore"
+      - "scripts/kubectl-image-key.sh"
   pull_request:
     branches: [ "master" ]
     paths:
@@ -93,6 +94,42 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
+      # Prebuilt kubectl for the API image (kubectl-image.yml), behind the
+      # repository variable API_KUBECTL_PREBUILT=true. The image for the
+      # current kubectl-source stage is pinned by digest and used only when
+      # its keyless signature verifies; otherwise the API image builds kubectl
+      # from source as before (the build args stay empty).
+      - name: Install Cosign (prebuilt kubectl)
+        if: matrix.name == 'api' && vars.API_KUBECTL_PREBUILT == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Prebuilt kubectl (API)
+        id: kubectl
+        if: matrix.name == 'api' && vars.API_KUBECTL_PREBUILT == 'true'
+        env:
+          KUBECTL_REPO: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/platform-kubectl
+        run: |
+          set -uo pipefail
+          tag="$(bash scripts/kubectl-image-key.sh)" || exit 1
+          digest="$(docker buildx imagetools inspect "$KUBECTL_REPO:$tag" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty')"
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::warning title=kubectl::$KUBECTL_REPO:$tag is not published (run kubectl-image.yml); building kubectl from source"
+            exit 0
+          fi
+          if ! cosign verify "$KUBECTL_REPO@$digest" \
+              --certificate-identity-regexp '^https://github\.com/Mpratyush54/server-automation/\.github/workflows/kubectl-image\.yml@' \
+              --certificate-oidc-issuer "$COSIGN_CERTIFICATE_OIDC_ISSUER" >/dev/null; then
+            echo "::warning title=kubectl::$KUBECTL_REPO@$digest has no valid signature; building kubectl from source"
+            exit 0
+          fi
+          {
+            echo "args<<EOF"
+            echo "KUBECTL_SOURCE=prebuilt"
+            echo "KUBECTL_IMAGE=$KUBECTL_REPO:$tag@$digest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "kubectl: $KUBECTL_REPO:$tag@$digest (signature verified)" >> "$GITHUB_STEP_SUMMARY"
+
       # Pull requests: build locally (amd64) and scan; never push or sign.
       - name: Build (PR, local load)
         id: build_pr
@@ -106,6 +143,7 @@ jobs:
           push: false
           tags: local/${{ matrix.image }}:scan
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ steps.kubectl.outputs.args }}
           # PR builds are amd64 only: their own cache scope, so they never
           # replace the multi-arch cache that master and tag builds use.
           cache-from: |
@@ -124,6 +162,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ steps.kubectl.outputs.args }}
           cache-from: |
             type=gha,scope=${{ matrix.image }}-${{ github.event_name }}
             type=gha,scope=${{ matrix.image }}-pull_request

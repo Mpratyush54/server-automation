@@ -1,0 +1,103 @@
+name: kubectl image
+
+# Publishes the kubectl binary the API image ships (platform/api/Dockerfile,
+# target kubectl-dist) as ghcr.io/mpratyush54/platform-kubectl:<tag>, where
+# <tag> is scripts/kubectl-image-key.sh: the kubectl version plus a hash of
+# the kubectl-source stage. Compiling kubectl took about 3 minutes per
+# architecture on every API image build; with the repository variable
+# API_KUBECTL_PREBUILT=true, docker-build.yml copies it from this image instead,
+# pinned by digest after verifying its signature, and builds from source when
+# no image for the current stage exists. Only builds when the tag is missing.
+on:
+  push:
+    branches: [master]
+    paths:
+      - platform/api/Dockerfile
+      - scripts/kubectl-image-key.sh
+      - .github/workflows/kubectl-image.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: kubectl-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/mpratyush54/platform-kubectl
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign signature
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image tag
+        id: key
+        run: echo "tag=$(bash scripts/kubectl-image-key.sh)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Already published?
+        id: exists
+        env:
+          TAG: ${{ steps.key.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE:$TAG already exists; nothing to build" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Cross-compiled on the runner (the stage runs on $BUILDPLATFORM): no QEMU.
+      - name: Build and push
+        id: build
+        if: steps.exists.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./platform/api
+          file: ./platform/api/Dockerfile
+          target: kubectl-dist
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.key.outputs.tag }}
+          cache-from: type=gha,scope=platform-kubectl
+          cache-to: type=gha,mode=max,scope=platform-kubectl
+
+      - name: Install Cosign
+        if: steps.exists.outputs.exists != 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign (keyless)
+        if: steps.exists.outputs.exists != 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ steps.key.outputs.tag }}
+          COSIGN_YES: "true"
+        run: |
+          set -euo pipefail
+          [ -n "$DIGEST" ] || { echo "::error::build-push-action did not emit a digest"; exit 1; }
+          cosign sign --yes "$IMAGE@$DIGEST"
+          echo "Published and signed \`$IMAGE:$TAG\` (\`$DIGEST\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Make the package public
+        if: steps.exists.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method PUT "/user/packages/container/platform-kubectl/visibility" -f visibility=public \
+            || echo "::warning::set ghcr.io/mpratyush54/platform-kubectl public in its Package settings"

@@ -1,6 +1,15 @@
 # syntax=docker/dockerfile:1
 # Node 22 LTS, pinned in every FROM (literal tags so Dependabot can bump them).
 
+# kubectl comes from one of two stages (see "kubectl" below):
+#   KUBECTL_SOURCE=source    build it from source here (default)
+#   KUBECTL_SOURCE=prebuilt  copy it from KUBECTL_IMAGE, the kubectl-dist target
+#                            of this file published by kubectl-image.yml, pinned
+#                            by digest (docker-build.yml passes both when the
+#                            repository variable API_KUBECTL_PREBUILT is true)
+ARG KUBECTL_SOURCE=source
+ARG KUBECTL_IMAGE=scratch
+
 # ── build: full dependency tree (incl. devDependencies) + tsc ───────────────
 # Runs on the native builder arch: it only emits JS. npm can crash under QEMU
 # ("Illegal instruction", exit 132), as the portal build did.
@@ -48,7 +57,7 @@ RUN case "${TARGETARCH:-amd64}" in amd64) cpu=x64 ;; *) cpu="${TARGETARCH}" ;; e
 # sum.golang.org. When a kubectl release already carries fixed versions, the
 # GO_X_* pins are no-ops (go get never downgrades below kubectl's own needs).
 # Cross-compiled on the build platform: no emulation for arm64.
-FROM --platform=$BUILDPLATFORM golang:1.26.12 AS kubectl
+FROM --platform=$BUILDPLATFORM golang:1.26.12 AS kubectl-source
 ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.37.3
 ARG GO_X_NET_VERSION=v0.64.0
@@ -98,6 +107,17 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     done; \
     GOOS=linux GOARCH="${TARGETARCH:-amd64}" go build -trimpath -ldflags "$ld" -o /out/kubectl .; \
     if [ "${TARGETARCH:-amd64}" = "$(go env GOHOSTARCH)" ]; then /out/kubectl version --client; fi
+
+# kubectl-dist: only the binary, published as ghcr.io/<owner>/platform-kubectl
+# by kubectl-image.yml (tag: scripts/kubectl-image-key.sh, which hashes the
+# kubectl-source stage above, so any change to it needs a new image).
+FROM scratch AS kubectl-dist
+COPY --from=kubectl-source /out/kubectl /out/kubectl
+
+FROM ${KUBECTL_IMAGE} AS kubectl-prebuilt
+
+# The stage the runtime copies kubectl from; BuildKit skips the other one.
+FROM kubectl-${KUBECTL_SOURCE} AS kubectl
 
 # ── runtime: non-root, compiled output + prod deps only ─────────────────────
 FROM node:22.24.0-alpine3.24 AS runtime
