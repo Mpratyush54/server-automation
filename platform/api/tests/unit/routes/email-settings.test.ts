@@ -128,6 +128,20 @@ describe('saving', () => {
     expect(audit.mock.calls[1][0]).toMatchObject({ action: 'settings.email.updated', metadata: expect.objectContaining({ passwordChanged: false }) });
   });
 
+  it('an upgraded install whose only row is not marked default shows it and saves over it', async () => {
+    repoFor('SmtpConfig').rows.push({
+      id: 'legacy', name: 'Email', provider: 'custom', host: 'smtp.legacy.test', port: 587, tlsMode: 'starttls',
+      username: 'AKIASESUSER', password: 'legacy-secret', fromEmail: 'noreply@example.test', isDefault: false,
+    });
+    const get = await request(app()).get('/api/settings/email').set(as('admin'));
+    expect(get.body).toMatchObject({ configured: true, source: 'database', config: { host: 'smtp.legacy.test', hasPassword: true } });
+    const put = await request(app()).put('/api/settings/email').set(as('admin', true))
+      .send({ ...BODY, region: undefined, host: 'smtp.legacy.test', password: '', fromName: 'Ops' });
+    expect(put.status).toBe(200);
+    expect(repoFor('SmtpConfig').rows).toHaveLength(1);
+    expect(repoFor('SmtpConfig').rows[0]).toMatchObject({ id: 'legacy', isDefault: true, password: 'legacy-secret', fromName: 'Ops' });
+  });
+
   it('invalid input is a 400 with a plain message', async () => {
     const r = await request(app()).put('/api/settings/email').set(as('admin', true)).send({ ...BODY, fromEmail: 'nope' });
     expect(r.status).toBe(400);

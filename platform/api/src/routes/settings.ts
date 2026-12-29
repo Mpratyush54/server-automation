@@ -3,7 +3,6 @@ import { requireProjectAccess } from '../lib/project-access';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
-import { SmtpConfig } from '../entities/SmtpConfig';
 import { StorageProvider } from '../entities/StorageProvider';
 import { Project } from '../entities/Project';
 import { User, UserRole } from '../entities/User';
@@ -94,7 +93,7 @@ router.post('/projects/:projectId/databases/backup', expressAuthenticate, expres
 
         // SMTP notification
         try {
-          const smtpCfg = await bkpDs.getRepository(SmtpConfig).findOne({ where: { isDefault: true } });
+          const smtpCfg = await (await import('../lib/email-config')).loadDefaultRow();
           if (smtpCfg) {
             const { sendMail, buildBackupEmail } = await import('../lib/smtp-service');
             const devopsUsers = await bkpDs.getRepository(User).find({ where: { role: UserRole.DEVOPS } });

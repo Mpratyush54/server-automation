@@ -16,7 +16,7 @@ jest.mock('../../../src/config/database', () => ({
 
 import {
   EMAIL_PRESETS, envEmailConfig, envMode, envVarsSet, parseEmailSettingsInput, portalUrl, publicEmailConfig,
-  resolveEmailConfig, seedEmailFromEnv, sesSmtpHost, sesRegionOf,
+  loadDefaultRow, resolveEmailConfig, seedEmailFromEnv, sesSmtpHost, sesRegionOf,
 } from '../../../src/lib/email-config';
 import { SmtpConfig } from '../../../src/entities/SmtpConfig';
 import { smtpSecretTransformer, isEncryptedSmtpSecret } from '../../../src/lib/smtp-secrets';
@@ -133,6 +133,32 @@ describe('environment precedence', () => {
     expect(portalUrl({ PORTAL_URL: 'https://cairn.example.test/' })).toBe('https://cairn.example.test');
     expect(portalUrl({ DOMAIN: 'example.test' })).toBe('https://example.test');
     expect(portalUrl({})).toBeNull();
+  });
+});
+
+describe('loadDefaultRow (rows saved by older releases)', () => {
+  const row = (id: string, isDefault: boolean) => ({ id, isDefault, provider: 'custom', host: `${id}.example.test`, port: 587, fromEmail: 'a@example.test' });
+
+  it('prefers the row marked default', async () => {
+    mockRepo('SmtpConfig').rows.push(row('other', false), row('marked', true));
+    expect((await loadDefaultRow())!.id).toBe('marked');
+  });
+
+  it('falls back to the single row when none is marked default', async () => {
+    mockRepo('SmtpConfig').rows.push(row('only', false));
+    expect((await loadDefaultRow())!.id).toBe('only');
+    expect((await resolveEmailConfig({}))!.host).toBe('only.example.test');
+  });
+
+  it('does not guess between several unmarked rows', async () => {
+    mockRepo('SmtpConfig').rows.push(row('a', false), row('b', false));
+    expect(await loadDefaultRow()).toBeNull();
+  });
+
+  it('seed mode does not add a second row next to an unmarked one', async () => {
+    mockRepo('SmtpConfig').rows.push(row('only', false));
+    expect(await seedEmailFromEnv({ SMTP_HOST: 'smtp.env.test', SMTP_FROM_EMAIL: 'env@example.test', SMTP_CONFIG_MODE: 'seed' })).toBe(false);
+    expect(mockRepo('SmtpConfig').rows).toHaveLength(1);
   });
 });
 

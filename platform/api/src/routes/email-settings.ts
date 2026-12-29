@@ -12,7 +12,7 @@ import {
 } from '../middleware/auth';
 import {
   EMAIL_PRESETS, EmailConfigError, envEmailConfig, envMode, envVarsSet, fromRow, parseEmailSettingsInput,
-  portalUrl, publicEmailConfig, resolveEmailConfig,
+  loadDefaultRow, portalUrl, publicEmailConfig, resolveEmailConfig,
 } from '../lib/email-config';
 import { emailDnsRows } from '../lib/email-dns';
 import { testEmail } from '../lib/email-templates';
@@ -38,7 +38,7 @@ async function statusFor(row: SmtpConfig | null) {
 /** GET /api/settings/email: active settings (no password), where they come from, status, presets, DNS records. */
 router.get('/settings/email', expressAuthenticate, adminOnly, async (_req: Request, res: Response) => {
   try {
-    const row = await (await getDb()).getRepository(SmtpConfig).findOne({ where: { isDefault: true } });
+    const row = await loadDefaultRow();
     const cfg = await resolveEmailConfig();
     return res.json({
       configured: !!cfg,
@@ -70,7 +70,7 @@ router.put('/settings/email', expressAuthenticate, adminOnly, requireHumanJwt, r
   }
   try {
     const repo = (await getDb()).getRepository(SmtpConfig);
-    const existing = await repo.findOne({ where: { isDefault: true } });
+    const existing = await loadDefaultRow();
     const passwordChanged = input.password !== undefined;
     const row = repo.create({
       ...(existing || {}),
@@ -114,7 +114,7 @@ router.delete('/settings/email', expressAuthenticate, adminOnly, requireHumanJwt
   const authReq = req as AuthenticatedRequest;
   try {
     const repo = (await getDb()).getRepository(SmtpConfig);
-    const existing = await repo.findOne({ where: { isDefault: true } });
+    const existing = await loadDefaultRow();
     if (!existing) return res.json({ removed: false });
     await repo.delete({ id: existing.id });
     await logAudit({ userId: authReq.user?.id, action: 'settings.email.removed', targetType: 'SmtpConfig', targetId: existing.id, ip: req.ip });
