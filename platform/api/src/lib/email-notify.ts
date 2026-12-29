@@ -31,6 +31,21 @@ async function projectMemberIds(projectId: string): Promise<string[]> {
   return members.map((m) => m.userId);
 }
 
+/**
+ * People a project-wide deploy e-mail can reach: the project's members plus active admins and
+ * global DevOps users, who see every project without a membership row (lib/project-access.ts).
+ * On a single-admin install the admin is usually not a member of any project, so without this
+ * "Any deploy fails in my projects" and "Deploys finish in my projects" reached nobody. Each
+ * person still has to opt in.
+ */
+async function deployAudienceIds(projectId: string): Promise<string[]> {
+  const { User, UserRole } = await import('../entities/User');
+  const globalUsers = await (await db()).getRepository(User).find({
+    where: { role: In([UserRole.ADMIN, UserRole.DEVOPS]), isActive: true },
+  });
+  return [...new Set([...(await projectMemberIds(projectId)), ...globalUsers.map((u) => u.id)])];
+}
+
 /** Members of a project who opted in to `type`, as e-mail addresses. */
 export async function optedInMemberEmails(projectId: string, type: NotificationType): Promise<string[]> {
   if (!projectId) return [];
@@ -63,9 +78,10 @@ export interface DeployResultPayload {
 
 /**
  * Recipients of a deploy result:
- *  - failed: the person who started it (deployFailedMine) plus members who opted in to
- *    deployFailedProjects;
- *  - finished: members who opted in to deploySucceeded.
+ *  - failed: the person who started it (deployFailedMine, on by default, whether or not they are
+ *    a member) plus members, admins and global DevOps users who opted in to deployFailedProjects;
+ *  - finished: members, admins and global DevOps users who opted in to deploySucceeded.
+ * Deactivated users never get mail (emailsFor).
  */
 export async function deployRecipients(p: DeployResultPayload): Promise<{ to: string[]; deployedBy: string | null }> {
   let projectId = p.projectId || '';
@@ -87,8 +103,8 @@ export async function deployRecipients(p: DeployResultPayload): Promise<{ to: st
     if ((await usersOptedIn([deployerId], 'deployFailedMine')).length) ids.push(deployerId);
   }
   if (projectId) {
-    const members = await projectMemberIds(projectId);
-    ids.push(...(await usersOptedIn(members, p.success ? 'deploySucceeded' : 'deployFailedProjects')));
+    const audience = await deployAudienceIds(projectId);
+    ids.push(...(await usersOptedIn(audience, p.success ? 'deploySucceeded' : 'deployFailedProjects')));
   }
   const unique = [...new Set(ids)];
   return { to: await emailsFor(unique), deployedBy };

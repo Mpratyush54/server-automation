@@ -79,8 +79,8 @@ Keep `SMTP_PASS` in a Kubernetes Secret, not in a plain ConfigMap.
 | Email | Who gets it |
 |---|---|
 | Sign-in link | A new person, when the admin creating the account ticks **Email them a sign-in link**. It has the sign-in address and username, never the password |
-| Deploy failed | The person who started the deploy, and project members who turned on **Any deploy fails in my projects** |
-| Deploy finished | Project members who turned on **Deploys finish in my projects** |
+| Deploy failed | The person who started the deploy, and people who turned on **Any deploy fails in my projects**: project members, admins and DevOps users |
+| Deploy finished | People who turned on **Deploys finish in my projects**: project members, admins and DevOps users |
 | Alerts | The addresses on an `email` alert channel. A channel with **project members** also emails members who keep **Alerts** on |
 | Test email | The admin who chose **Send test email** |
 
@@ -93,7 +93,7 @@ Each person chooses under **Profile > Email me when**:
 | Deploys finish in my projects | Off |
 | Alerts | On |
 
-Addresses typed on an alert channel always get its emails; the choices apply to project members only.
+Admins and DevOps users can open every project, so for deploy emails every project counts as theirs. Deactivated accounts get no email. Addresses typed on an alert channel always get its emails; the alert choice applies to project members only.
 
 Every email has a plain-text part and a simple HTML part.
 

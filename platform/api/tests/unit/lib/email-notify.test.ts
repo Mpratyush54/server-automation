@@ -111,6 +111,41 @@ describe('failed deploy e-mail', () => {
     expect((await deployRecipients({ success: true, deploymentId: 'd1', projectId: PROJECT })).to).toEqual(['optin@example.test']);
   });
 
+  it('single-admin install: the admin who deployed gets the failure without being a member', async () => {
+    mockRepo('User').rows.push({ id: 'u-admin', email: 'admin@example.test', name: 'Ada', role: 'admin', isActive: true });
+    mockRepo('Deployment').rows.push({ id: 'd-admin', projectId: PROJECT, deployedById: 'u-admin' });
+    const r = await deployRecipients({ success: false, deploymentId: 'd-admin', projectId: PROJECT });
+    expect(r.to).toEqual(['admin@example.test']);
+    // Finished deploys stay opt-in.
+    expect((await deployRecipients({ success: true, deploymentId: 'd-admin', projectId: PROJECT })).to).toEqual([]);
+  });
+
+  it('admins and global DevOps who opted in are reached for every project; deactivated ones never', async () => {
+    seed();
+    mockRepo('User').rows.push(
+      { id: 'u-admin', email: 'admin@example.test', role: 'admin', isActive: true },
+      { id: 'u-devops', email: 'devops@example.test', role: 'devops', isActive: true },
+      { id: 'u-admin-off', email: 'old-admin@example.test', role: 'admin', isActive: false },
+      { id: 'u-dev', email: 'dev@example.test', role: 'developer', isActive: true },
+    );
+    mockRepo('UserNotificationPrefs').rows.push(
+      { id: 'pa', userId: 'u-admin', prefs: { deployFailedProjects: true, deploySucceeded: true } },
+      { id: 'pd', userId: 'u-devops', prefs: { deployFailedProjects: true } },
+      { id: 'po', userId: 'u-admin-off', prefs: { deployFailedProjects: true, deploySucceeded: true } },
+      { id: 'pv', userId: 'u-dev', prefs: { deployFailedProjects: true, deploySucceeded: true } },
+    );
+    const failed = await deployRecipients({ success: false, deploymentId: 'd1', projectId: PROJECT });
+    expect(failed.to.sort()).toEqual(['admin@example.test', 'deployer@example.test', 'devops@example.test', 'optin@example.test']);
+    const finished = await deployRecipients({ success: true, deploymentId: 'd1', projectId: PROJECT });
+    expect(finished.to.sort()).toEqual(['admin@example.test', 'optin@example.test']);
+  });
+
+  it('a deactivated deployer gets nothing', async () => {
+    seed();
+    mockRepo('User').rows.find((u: any) => u.id === 'u-deployer').isActive = false;
+    expect((await deployRecipients({ success: false, deploymentId: 'd1', projectId: PROJECT })).to).toEqual(['optin@example.test']);
+  });
+
   it('the outbox handler sends one message with a text part', async () => {
     seed();
     const r = await notifyDeployResult({ success: false, deploymentId: 'd1', projectId: PROJECT, projectName: 'shop', environment: 'production', error: 'image pull failed' });
