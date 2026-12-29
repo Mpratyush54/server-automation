@@ -120,6 +120,11 @@ jobs:
     env:
       HELM_VERSION: v3.22.1
       TAG: ${{ github.ref_name }}
+      # Third-party image cache (scripts/bundle-image-cache.sh). Entries are
+      # signed keylessly by this workflow and verified before use.
+      BUNDLE_IMAGE_CACHE: ghcr.io/mpratyush54/platform-bundle-image-cache
+      COSIGN_IDENTITY_REGEXP: ^https://github\.com/Mpratyush54/server-automation/\.github/workflows/release-platformctl\.yml@
+      COSIGN_OIDC_ISSUER: https://token.actions.githubusercontent.com
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,13 +166,56 @@ jobs:
         with:
           platforms: arm64
 
+      # The ~60 third-party images only change with images.txt: reuse their
+      # compressed tarball from GHCR (signed by this workflow) and pull from
+      # the public registries, whose rate limits failed release runs, only on
+      # a miss. See scripts/bundle-image-cache.sh.
+      - name: Install oras
+        run: |
+          set -euo pipefail
+          go install oras.land/oras/cmd/oras@v1.2.3
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Restore third-party images from the cache
+        id: imgcache
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | oras login ghcr.io -u "$ACTOR" --password-stdin
+          bash scripts/bundle-image-cache.sh restore "$ARCH" "$RUNNER_TEMP/image-cache"
+
       - name: Build bundle
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The Cairn images of this tag come from docker-build.yml and
           # synthetics-runner-image.yml, which run at the same time.
           PLATFORM_IMAGES_WAIT: "3600"
-        run: bash scripts/build-bundle.sh "$TAG" "${{ matrix.arch }}"
+          CACHE_HIT: ${{ steps.imgcache.outputs.hit }}
+        run: |
+          set -euo pipefail
+          if [ "$CACHE_HIT" = true ]; then
+            export IMAGES_PREBUILT_DIR="$RUNNER_TEMP/image-cache"
+          else
+            export IMAGES_EXPORT_DIR="$RUNNER_TEMP/image-cache"
+          fi
+          bash scripts/build-bundle.sh "$TAG" "${{ matrix.arch }}"
+
+      # Best effort: a failed save only means the next run pulls again.
+      - name: Save third-party images to the cache
+        if: steps.imgcache.outputs.hit != 'true'
+        continue-on-error: true
+        env:
+          ARCH: ${{ matrix.arch }}
+          COSIGN_YES: "true"
+        run: |
+          bash scripts/bundle-image-cache.sh save "$ARCH" "$RUNNER_TEMP/image-cache"
+          rm -rf "$RUNNER_TEMP/image-cache"
 
       - name: Upload workflow artifact
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -196,9 +244,18 @@ jobs:
           # The bundle exceeds GitHub's 2 GiB asset limit: publish its parts
           # (platformctl reassembles them) and the checksum of the whole file.
           ls -l "$f".part*
-          for i in 1 2 3; do
-            if gh release upload "$TAG" "$f".part* "$f.sha256" --clobber; then exit 0; fi
-            echo "upload failed (attempt $i/3); retrying in 15s"
-            sleep 15
-          done
-          exit 1
+          # One upload per file, all at once: a single upload of ~5 GiB took
+          # 7-8 minutes. Each file retries on its own.
+          upload() {
+            for i in 1 2 3; do
+              if gh release upload "$TAG" "$1" --clobber; then return 0; fi
+              echo "upload of ${1##*/} failed (attempt $i/3); retrying in 15s"
+              sleep 15
+            done
+            return 1
+          }
+          pids=()
+          for part in "$f".part* "$f.sha256"; do upload "$part" & pids+=($!); done
+          rc=0
+          for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
+          exit "$rc"
