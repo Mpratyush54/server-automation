@@ -24,7 +24,10 @@ var (
 	diagDeadline             = 45 * time.Second
 	diagComponents           = func() []diagnostics.Component {
 		var out []diagnostics.Component
-		for _, c := range components.HealthStatus() {
+		for _, c := range components.HealthStatus(cfg) {
+			if !c.Installed {
+				continue // optional component this install does not include
+			}
 			status := diagnostics.ComponentHealthy
 			if !c.Healthy {
 				status = diagnostics.ComponentDown

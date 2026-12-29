@@ -63,6 +63,16 @@ export function incidentPhase(inc: PublicIncident): 'upcoming' | 'active' | 'res
   return inc.phase || (inc.status === 'resolved' ? 'resolved' : 'active');
 }
 
+/** Uptime percentage for a component, or a dash when there is no data. */
+export function uptimeText(v: number | null | undefined): string {
+  return v === null || v === undefined ? '—' : `${v}%`;
+}
+
+/** Average response time in whole milliseconds, or a dash when there is no data. */
+export function latencyText(ms: number | null | undefined): string {
+  return ms === null || ms === undefined ? '—' : `${Math.round(ms)} ms`;
+}
+
 export function dayTitle(d: PublicDay): string {
   if (d.uptime === null) return `${d.date}: no data`;
   return `${d.date}: ${d.uptime}% (${d.status})`;
@@ -93,6 +103,8 @@ export class PublicStatusComponent implements OnInit, OnDestroy {
 
   readonly statusLabel = statusLabel;
   readonly dayTitle = dayTitle;
+  readonly uptimeText = uptimeText;
+  readonly latencyText = latencyText;
 
   ngOnInit(): void {
     this.slug = this.route.snapshot.paramMap.get('slug') || '';
