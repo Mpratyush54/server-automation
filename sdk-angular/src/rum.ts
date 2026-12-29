@@ -331,6 +331,8 @@ const defaultLoader: FaroLoader = () => import('./rum-faro');
 let starting: Promise<RumHandle | null> | null = null;
 let active: RumHandle | null = null;
 let pendingView: string | null = null;
+/** Heatmaps started while Faro is off (see startHeatmapsWithoutFaro); stopped by stopRum. */
+let heatmapsWithoutFaro: Promise<{ stopHeatmaps(): void } | null> | null = null;
 
 async function loadTelemetry(options: PlatformRumOptions, win: any): Promise<PlatformTelemetryConfig | null> {
   if (options.telemetry !== undefined) return options.telemetry;
@@ -343,6 +345,31 @@ async function loadTelemetry(options: PlatformRumOptions, win: any): Promise<Pla
   } catch {
     return null;
   }
+}
+
+/**
+ * Heatmaps need only the Platform API (Postgres), not the observability profile, so they
+ * also run when Faro is off. Uses the API's heatmap endpoint and the SDK's browser token
+ * when the telemetry block has none.
+ */
+function startHeatmapsWithoutFaro(
+  options: PlatformRumOptions,
+  telemetry: PlatformTelemetryConfig | null,
+  defaults: { apiBase?: string; token?: string },
+  env: RumEnvironment,
+): void {
+  const base = (defaults.apiBase || '').replace(/\/+$/, '');
+  const config: PlatformTelemetryConfig = {
+    ...(telemetry || {}),
+    heatmapsEndpoint: telemetry?.heatmapsEndpoint || (base ? `${base}/api/sdk/heatmap/events` : null),
+  };
+  const plan = { browserToken: telemetry?.browserToken || defaults.token || '', options } as unknown as RumPlan;
+  heatmapsWithoutFaro = import('./rum-heatmap')
+    .then(async (h) => {
+      await h.startHeatmaps(plan, config, env, null);
+      return h;
+    })
+    .catch(() => null);
 }
 
 /**
@@ -363,7 +390,10 @@ export function initRum(
       const telemetry = await loadTelemetry(options, env.win);
       if (options.replay) void import('./rum-replay').then((m) => m.startReplay(options.replay, telemetry, { ...defaults, appVersion: options.appVersion, respectDoNotTrack: options.respectDoNotTrack })).catch(() => null);
       const decision = planRum(options, telemetry, defaults, env);
-      if ('skip' in decision) return null;
+      if ('skip' in decision) {
+        if (decision.skip === 'telemetry-disabled' && options.heatmaps) startHeatmapsWithoutFaro(options, telemetry, defaults, env);
+        return null;
+      }
       const mod = await (deps.load ?? defaultLoader)();
       const initialView = pendingView ?? normalizeRouteName(env.win.location?.pathname || '/');
       active = mod.startFaro(decision.plan, initialView);
@@ -406,6 +436,10 @@ export function stopRum(): void {
     active = null;
     starting = null;
     pendingView = null;
+    if (heatmapsWithoutFaro) {
+      void heatmapsWithoutFaro.then((h) => h?.stopHeatmaps()).catch(() => null);
+      heatmapsWithoutFaro = null;
+    }
   }
 }
 
@@ -452,12 +486,28 @@ export function getReplayId(): string | undefined {
 }
 
 /**
- * Record the user's session-replay consent: `setConsent({ replay: true })` starts a
- * pending recording, `false` stops it at once. Stored on this device and sent to the
- * platform. Loads the small replay controller lazily (never rrweb by itself).
+ * Record the visitor's consent, for session replay and/or heatmaps, e.g. from your
+ * cookie banner: `setConsent({ replay: true, heatmaps: true })`.
+ *
+ * - `replay: true` starts a pending recording, `false` stops it at once. Stored on this
+ *   device and sent to the platform. Loads the small replay controller lazily (never rrweb
+ *   by itself).
+ * - `heatmaps: true` starts click/scroll capture on this page when `rum.heatmaps` is set
+ *   and it was waiting for consent; `false` stops it and drops events not yet sent. Stored
+ *   on this device; wins over the `heatmaps.consent` callback.
+ *
+ * Only the parts you pass are changed. Safe to call before RUM has started.
  */
-export function setConsent(consent: { replay?: boolean }): Promise<void> {
-  return import('./rum-replay').then((m) => m.setConsent(consent)).catch(() => undefined);
+export function setConsent(consent: { replay?: boolean; heatmaps?: boolean }): Promise<void> {
+  const tasks: Array<Promise<unknown>> = [];
+  if (consent && typeof consent.replay === 'boolean') {
+    tasks.push(import('./rum-replay').then((m) => m.setConsent({ replay: consent.replay })).catch(() => undefined));
+  }
+  if (consent && typeof consent.heatmaps === 'boolean') {
+    const allowed = consent.heatmaps;
+    tasks.push(import('./rum-heatmap').then((m) => m.setHeatmapConsent(allowed)).catch(() => undefined));
+  }
+  return Promise.all(tasks).then(() => undefined);
 }
 
 /** Stop session replay (logout, tests). Already uploaded chunks stay on the server. */

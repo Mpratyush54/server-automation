@@ -1,6 +1,7 @@
 import { githubAuthorizationFor } from './github-app';
 import { gitlabApiToken } from './gitlab-app';
 import { redisKey, stateBackend, withRedis } from './redis';
+import { configuredGitlabUrl, integrationValue } from './integration-settings';
 
 /**
  * GitHub API headers for `owner/repo`: a GitHub App installation token when the App is
@@ -20,7 +21,7 @@ async function githubHeaders(owner: string, repo: string): Promise<Record<string
 /** GitLab API headers: the kept connect token (#35) or GITLAB_TOKEN, else anonymous. */
 async function gitlabHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'User-Agent': 'platform-api' };
-  const token = await gitlabApiToken().catch(() => process.env.GITLAB_TOKEN || '');
+  const token = await gitlabApiToken().catch(() => integrationValue('gitlabToken'));
   if (token) headers['PRIVATE-TOKEN'] = token;
   return headers;
 }
@@ -100,7 +101,7 @@ export function parseGitRemote(repositoryUrl: string | null | undefined): {
   try {
     const input = repositoryUrl.trim().replace(/^git@([^:]+):/, 'https://$1/');
     const url = new URL(input);
-    const gitlab = new URL(process.env.GITLAB_URL || 'https://gitlab.com');
+    const gitlab = new URL(configuredGitlabUrl());
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
     const parts = url.pathname.replace(/\.git$/i, '').split('/').filter(Boolean);
     if (parts.length < 2 || parts.some(p => !/^[a-zA-Z0-9_.-]+$/.test(p))) return null;

@@ -16,6 +16,9 @@ import { UserRole } from '../entities/User';
 import { argoAppName } from '../lib/k8s';
 import { fetchRepoBranches, fetchBranchCommits, fetchRepoReleases } from '../lib/git-remote';
 import { assignedNamespace, assignedEnvHost } from '../lib/project-namespace';
+import { hostsForProjectDomain, retargetManagedIngresses } from '../lib/environment-domain';
+import { checkHosts } from '../lib/dns-check';
+import { normalizeHost } from '../lib/host-conflicts';
 import {
   listAccessibleProjectIds,
   ensureProjectOwner,
@@ -30,6 +33,7 @@ import { requestTelemetryOriginsSync } from '../lib/telemetry-origins';
 import { argoRepoUrl, requestRepoCredentialSync } from '../lib/argocd-repo-creds';
 import { RepositoryInUseError, isRepositoryConflict, repositoryKey, setProjectRepository } from '../lib/repository-binding';
 import { IsNull, Not } from 'typeorm';
+import { deployerIds, listedDeployments } from '../lib/project-list';
 
 /** Unique violation of the active-name index (a concurrent create or rename won the name). */
 function isProjectNameConflict(err: any): boolean {
@@ -67,7 +71,19 @@ router.get('/projects', expressAuthenticate, async (req: Request, res: Response)
             where: { id: In(ids), deletedAt: IsNull() },
             relations: ['environments', 'deployments'],
           });
-    return res.json(projects.map((p) => (p.isActive === false ? { ...p, deleting: true } : p)));
+    // Display names of the people who started the listed deployments (no emails).
+    const namesById = new Map<string, string>();
+    const userIds = deployerIds(projects);
+    if (userIds.length) {
+      try {
+        const users = await ds.getRepository(User).find({ where: { id: In(userIds) }, select: { id: true, name: true } });
+        for (const u of users || []) if (u?.id && u.name) namesById.set(u.id, u.name);
+      } catch { /* names are optional */ }
+    }
+    return res.json(projects.map((p) => {
+      const listed = { ...p, deployments: listedDeployments(p.deployments, namesById) };
+      return p.isActive === false ? { ...listed, deleting: true } : listed;
+    }));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }
@@ -234,7 +250,27 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
       if (taken) return res.status(409).json({ error: 'Project name already exists', code: 'project_name_taken' });
     }
     const allowedFields = ['name', 'stack', 'description', 'domain', 'clickupListId'];
+    if (typeof body.domain === 'string') {
+      const trimmed = body.domain.trim();
+      if (trimmed && !normalizeHost(trimmed)) return res.status(400).json({ error: 'Enter a domain such as example.com.', code: 'invalid_domain' });
+      body.domain = trimmed ? normalizeHost(trimmed) : null;
+    }
     const domainChanged = body.domain !== undefined && body.domain !== project.domain;
+    // DNS pre-check: every environment host the new domain produces must already resolve to the
+    // cluster's ingress, or certificates stay pending. The caller confirms with confirmDns: true.
+    if (domainChanged && body.domain && body.confirmDns !== true) {
+      const planned = hostsForProjectDomain(project.environments || [], body.domain);
+      if (planned.length) {
+        const dns = await checkHosts(planned.map((p) => ({ host: p.host, label: p.environmentName })));
+        if (dns.checked && !dns.ok) {
+          return res.status(409).json({
+            error: 'DNS for the new domain does not point to this server yet. Add the records below, or save anyway.',
+            code: 'dns_not_ready',
+            dns,
+          });
+        }
+      }
+    }
     for (const field of allowedFields) {
       if (body[field] !== undefined) {
         (project as any)[field] = body[field];
@@ -247,10 +283,18 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
       const envRepo = ds.getRepository(Environment);
       const envs = await envRepo.find({ where: { projectId: updated.id } });
       for (const env of envs) {
-        // Re-assert server namespace + host (never accept client namespace)
+        // Re-assert server namespace + host (never accept client namespace). An environment with
+        // a custom domain keeps it (lib/environment-domain.ts).
         env.namespace = env.namespace || assignedNamespace(updated.name, env.name, updated.id);
+        if (env.customDomain) continue;
+        const previousHost = env.domain;
         env.domain = `${env.namespace}.${updated.domain}`;
         await envRepo.save(env);
+        // Cairn-managed Ingresses follow now instead of on the next deploy.
+        if (env.name !== EnvironmentName.PREVIEW && previousHost && previousHost !== env.domain) {
+          retargetManagedIngresses(env.namespace, previousHost, env.domain)
+            .catch((err) => console.warn(`[projects] Ingress host not moved for ${env.namespace}: ${err?.message || err}`));
+        }
       }
     }
 
@@ -259,6 +303,7 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
       action: 'project.updated',
       targetType: 'Project',
       targetId: updated.id,
+      ...(domainChanged ? { metadata: { domain: updated.domain, dnsConfirmed: body.confirmDns === true } } : {}),
       ip: req.ip,
     });
 
@@ -443,7 +488,9 @@ router.get('/projects/:projectId/argocd-status', expressAuthenticate, async (req
     });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
-    const envHint = String(req.query.env || 'development');
+    // No ?env=: production, else the first environment (a project rarely has one named development).
+    const names = (project.environments || []).map(e => String(e.name));
+    const envHint = String(req.query.env || (names.includes('production') ? 'production' : names[0] || ''));
     const env = project.environments?.find(e => String(e.name) === envHint);
     if (!env) return res.status(404).json({ error: 'Environment not found' });
     const appName = env.namespace || argoAppName(project.name, envHint, project.id);

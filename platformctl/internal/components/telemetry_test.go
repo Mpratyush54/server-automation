@@ -303,6 +303,15 @@ func TestObservabilityFlagFollowsFullTelemetry(t *testing.T) {
 	}
 }
 
+// Usage bandwidth needs Prometheus: the API learns it from PLATFORM_MONITORING.
+func TestMonitoringFlagFollowsInstallMonitoring(t *testing.T) {
+	std := &config.Config{Profile: config.ProfileStandard, InstallMonitoring: true}
+	off := &config.Config{Profile: config.ProfileStandard}
+	if monitoringFlag(std) != "enabled" || monitoringFlag(off) != "" {
+		t.Fatalf("monitoring=%q off=%q", monitoringFlag(std), monitoringFlag(off))
+	}
+}
+
 // Regression (found on a VM): a failed IAM Job left the installer waiting for
 // the whole timeout because only the Complete condition was awaited.
 func TestTelemetryJobWaitStopsOnFailureAndPrintsLog(t *testing.T) {

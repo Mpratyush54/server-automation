@@ -82,7 +82,8 @@ describe('Project detail sections (#185)', () => {
     const deps = [{ id: 'd1', version: 'v1', branch: 'main', commitSha: 'abc', status: 'deployed', imageTag: 'x' }];
     for (const [role, rollback, restart] of [['developer', false, false], ['tech_lead', true, false], ['devops', true, true]] as const) {
       TestBed.resetTestingModule();
-      const fixture = await render(role, (c) => { c.section = 'deployments'; c.deployments = deps; });
+      // The history table reads allDeployments (it can include skipped pushes).
+      const fixture = await render(role, (c) => { c.section = 'deployments'; c.allDeployments = deps; c.deployments = deps; });
       const labels = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).map((b) => b.textContent!.trim());
       expect(labels.includes('Rollback')).withContext(role).toBe(rollback);
       expect(labels.includes('Restart')).withContext(role).toBe(restart);

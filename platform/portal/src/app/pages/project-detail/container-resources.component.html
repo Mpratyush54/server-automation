@@ -9,21 +9,23 @@
       <fieldset class="cr-grid" [disabled]="!canEdit || loading || saving">
         <div class="cr-field">
           <label [for]="environmentId + '-cpu-request'">CPU request</label>
-          <input type="text" [id]="environmentId + '-cpu-request'" name="cpuRequest" [(ngModel)]="values.requests.cpu" placeholder="100m" autocomplete="off" required>
+          <input type="text" [id]="environmentId + '-cpu-request'" name="cpuRequest" (ngModelChange)="scheduleCheck()" [(ngModel)]="values.requests.cpu" placeholder="100m" autocomplete="off" required>
         </div>
         <div class="cr-field">
           <label [for]="environmentId + '-cpu-limit'">CPU limit</label>
-          <input type="text" [id]="environmentId + '-cpu-limit'" name="cpuLimit" [(ngModel)]="values.limits.cpu" placeholder="1" autocomplete="off" required>
+          <input type="text" [id]="environmentId + '-cpu-limit'" name="cpuLimit" (ngModelChange)="scheduleCheck()" [(ngModel)]="values.limits.cpu" placeholder="1" autocomplete="off" required>
         </div>
         <div class="cr-field">
           <label [for]="environmentId + '-memory-request'">Memory request</label>
-          <input type="text" [id]="environmentId + '-memory-request'" name="memoryRequest" [(ngModel)]="values.requests.memory" placeholder="128Mi" autocomplete="off" required>
+          <input type="text" [id]="environmentId + '-memory-request'" name="memoryRequest" (ngModelChange)="scheduleCheck()" [(ngModel)]="values.requests.memory" placeholder="128Mi" autocomplete="off" required>
         </div>
         <div class="cr-field">
           <label [for]="environmentId + '-memory-limit'">Memory limit</label>
-          <input type="text" [id]="environmentId + '-memory-limit'" name="memoryLimit" [(ngModel)]="values.limits.memory" placeholder="512Mi" autocomplete="off" required>
+          <input type="text" [id]="environmentId + '-memory-limit'" name="memoryLimit" (ngModelChange)="scheduleCheck()" [(ngModel)]="values.limits.memory" placeholder="512Mi" autocomplete="off" required>
         </div>
       </fieldset>
+      @if (quotaWarning) { <p class="error cr-fit" role="status">{{ quotaWarning }}</p> }
+      @if (fitWarning) { <p class="warn cr-fit" role="status">{{ fitWarning }} Pods may wait in Pending until something else stops.</p> }
       <span class="form-hint">CPU in cores (0.5) or millicores (500m). Memory in Mi or Gi. {{ custom ? 'Custom values.' : 'Built-in values.' }}</span>
       @if (quota) {
         <p class="hint">Environment quota: {{ quota.hard['requests.cpu'] || '–' }} CPU and {{ quota.hard['requests.memory'] || '–' }} memory requested, {{ quota.hard['limits.cpu'] || '–' }} CPU and {{ quota.hard['limits.memory'] || '–' }} memory in limits.</p>

@@ -19,7 +19,12 @@ jest.mock('../../../src/config/database', () => ({
 }));
 const mockAudit = jest.fn(async (..._a: any[]) => undefined);
 jest.mock('../../../src/middleware/auth', () => ({
-  expressAuthenticate: (req: any, _res: any, next: any) => { req.user = { id: 'u1', role: 'devops' }; next(); },
+  expressAuthenticate: (req: any, _res: any, next: any) => {
+    req.user = { id: 'u1', role: 'devops' };
+    if (req.headers['x-test-agent']) req.agentToken = { kind: 'agent_token', name: 'github-actions' };
+    else req.humanJwt = true;
+    next();
+  },
   expressRequireRole: () => (_req: any, _res: any, next: any) => next(),
   logAudit: (...a: any[]) => mockAudit(...a),
 }));
@@ -35,6 +40,8 @@ jest.mock('../../../src/lib/operations', () => ({
   createOperation: (...a: any[]) => mockCreateOperation(...a), newOperationId: () => 'op-1', runOperation: jest.fn(async () => undefined),
 }));
 jest.mock('../../../src/lib/deploy-op', () => ({ DEPLOY_OPERATION: 'deployment.deploy' }));
+const mockDeployFit = jest.fn(async (..._a: any[]) => null as any);
+jest.mock('../../../src/lib/capacity-fit', () => ({ deployFitCheck: (...a: any[]) => mockDeployFit(...a) }));
 const mockFindConflicts = jest.fn(async (..._a: any[]) => [] as any[]);
 jest.mock('../../../src/lib/host-conflicts', () => {
   const actual = jest.requireActual('../../../src/lib/host-conflicts');
@@ -89,6 +96,18 @@ describe('POST /deploy', () => {
     expect(mockDeploymentRepo.create.mock.calls[0][0].metadata.gitPath).toBe('k8s-preview');
   });
 
+  it('a person\'s deploy is not labelled CI even when the body claims it', async () => {
+    const res = await request(app).post('/deploy').send({ ...body, source: 'ci' });
+    expect(res.status).toBe(201);
+    expect(mockDeploymentRepo.create.mock.calls[0][0].metadata.trigger).toBeUndefined();
+  });
+
+  it('an agent token deploy is labelled CI', async () => {
+    const res = await request(app).post('/deploy').set('x-test-agent', '1').send(body);
+    expect(res.status).toBe(201);
+    expect(mockDeploymentRepo.create.mock.calls[0][0].metadata).toMatchObject({ trigger: 'ci', triggeredVia: 'github-actions' });
+  });
+
   it('refuses folders outside the repository', async () => {
     const res = await request(app).post('/deploy').send({ ...body, gitPath: '../secrets' });
     expect(res.status).toBe(400);
@@ -124,6 +143,14 @@ describe('POST /projects/:projectId/deploy/validate', () => {
     env.deployFolder = 'k8s-preview';
     const res = await request(app).post('/projects/shop/deploy/validate').send({ environmentId: 'env-dev' });
     expect(res.body).toEqual(expect.objectContaining({ ok: true, deployFolder: 'k8s-preview', savedDeployFolder: 'k8s-preview', folderError: null, conflicts: [] }));
+  });
+
+  it('returns a capacity warning without blocking the deploy', async () => {
+    env.deployFolder = 'k8s-preview';
+    mockDeployFit.mockResolvedValueOnce({ fits: false, message: "Won't fit: needs 1 CPU more, 0.5 CPU free." });
+    const res = await request(app).post('/projects/shop/deploy/validate').send({ environmentId: 'env-dev' });
+    expect(res.body.ok).toBe(true);
+    expect(res.body.capacity).toEqual(expect.objectContaining({ fits: false, message: expect.stringContaining("Won't fit") }));
   });
 });
 

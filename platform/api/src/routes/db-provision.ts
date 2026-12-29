@@ -19,6 +19,10 @@ router.post('/projects/:projectId/databases/provision', expressAuthenticate, exp
     const ds = await getDb();
     const project = await ds.getRepository(Project).findOne({ where: { id: req.params.projectId } });
     if (!project) return res.status(404).json({ error: 'Project not found' });
+    // Credentials are saved under the environment's id; a name the project lacks is refused.
+    // Loaded lazily: project-db-ensure opens a pg pool when imported.
+    const { requireProjectEnvironment } = await import('../lib/project-db-ensure');
+    await requireProjectEnvironment(project.id, String(environment));
 
     // Step-logged provisioning under lock:project:<id>:db-provision:<env> (issue #23).
     const { provisionProjectPostgres } = await import('../lib/db-provision-op');
@@ -51,6 +55,7 @@ router.post('/projects/:projectId/databases/provision', expressAuthenticate, exp
     });
   } catch (err: any) {
     if (err instanceof LockBusyError) return res.status(409).json(lockBusyBody(err));
+    if (err?.code === 'unknown_environment') return res.status(400).json({ error: err.message, code: 'unknown_environment' });
     return res.status(400).json({ error: err.message });
   }
 });

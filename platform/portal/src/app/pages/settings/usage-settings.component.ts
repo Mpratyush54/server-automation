@@ -93,6 +93,7 @@ import { ToastService, errorText } from '../../shared/feedback/feedback.service'
   } @else {
     <div class="st-body">
       <p class="st-note">Fleet total {{ fleet.currency }} {{ fleet.cost.total | number:'1.2-2' }} · {{ fleet.from }} to {{ fleet.to }}</p>
+      @if (fleet.bandwidthAvailable === false) { <p class="st-note">Bandwidth needs the monitoring stack.</p> }
     </div>
     <div class="table-scroll">
       <table>
@@ -113,7 +114,7 @@ import { ToastService, errorText } from '../../shared/feedback/feedback.service'
               <td>{{ p.metrics.cpuCoreHours | number:'1.1-1' }}</td>
               <td>{{ p.metrics.memoryGbHours | number:'1.1-1' }}</td>
               <td>{{ (p.metrics.pvcStorageGb + p.metrics.objectStorageGb) | number:'1.2-2' }}</td>
-              <td>{{ p.metrics.ingressBandwidthGb | number:'1.2-2' }}</td>
+              <td>@if (fleet.bandwidthAvailable === false) { <span title="Bandwidth needs the monitoring stack">—</span> } @else { {{ p.metrics.ingressBandwidthGb | number:'1.2-2' }} }</td>
               <td>{{ fleet.currency }} {{ p.cost.total | number:'1.2-2' }}</td>
             </tr>
           }
@@ -158,7 +159,7 @@ export class UsageSettingsComponent implements OnInit {
       this.prices = { ...prices };
       this.fleet = fleet;
     } catch (err: any) {
-      this.loadError = errorText(err) || 'Could not load usage settings';
+      this.loadError = errorText(err, 'Could not load usage settings');
     }
   }
 
@@ -169,7 +170,7 @@ export class UsageSettingsComponent implements OnInit {
       this.fleet = await firstValueFrom(this.api.getFleetUsage());
       this.toast.ok('Usage prices saved');
     } catch (err: any) {
-      this.toast.error(errorText(err) || 'Could not save prices');
+      this.toast.apiError(err, 'Could not save prices');
     } finally {
       this.busy = false;
     }
@@ -185,7 +186,7 @@ export class UsageSettingsComponent implements OnInit {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      this.toast.error(errorText(err) || 'Export failed');
+      this.toast.apiError(err, 'Export failed');
     }
   }
 }

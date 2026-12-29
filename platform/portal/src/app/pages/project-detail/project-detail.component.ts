@@ -1,3 +1,4 @@
+import { coverageView, CoverageView } from './backup-coverage';
 import { BuildsPanelComponent } from './builds-panel.component';
 import { RunCommandComponent } from './run-command.component';
 import { DatabaseInsightsPanelComponent } from './database-insights-panel.component';
@@ -10,6 +11,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AutoscalingComponent } from './autoscaling.component';
 import { ContainerResourcesComponent } from './container-resources.component';
 import { EnvironmentRuntimeComponent } from './environment-runtime.component';
+import { EnvironmentDomainComponent } from './environment-domain.component';
+import { DnsCheckTableComponent, DnsCheckReport } from '../../shared/dns-check-table.component';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { ArgocdPanelComponent } from './argocd-panel.component';
@@ -26,14 +29,17 @@ import {
 import { ObsProjectComponent } from '../observability/obs-project.component';
 import { MONITORING_VIEWS, MonitoringView, VIEW_OBS_TABS, isMonitoringView } from '../observability/monitoring-views';
 import { ErrorsComponent } from '../errors/errors.component';
+import { BugReportsComponent } from '../errors/bug-reports.component';
 import { ReplaysComponent } from '../replays/replays.component';
 import { HeatmapsComponent } from '../heatmaps/heatmaps.component';
 import { SyntheticsComponent } from '../synthetics/synthetics.component';
 import { StatusPageEditorComponent } from '../status-page/status-page-editor.component';
 import { ProjectAgentsComponent } from './project-agents.component';
-import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel } from './deploy-checks';
+import { deployCheckErrors, deployFolderError, deploymentFailure, deploymentSourceLabel, historyRows } from './deploy-checks';
+import { fitWarning } from '../../shared/capacity/capacity-view';
 import { ProjectUsageComponent } from './project-usage.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { ARGO_OFFLINE, defaultArgoEnvironment, worstArgoStatus } from './argo-status';
 
 /** Query params that belong to a monitoring view; cleared when leaving it. */
 const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'service'] as const;
@@ -41,18 +47,24 @@ const MONITORING_PARAMS = ['view', 'issue', 'check', 'trace', 'logTrace', 'servi
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
-    ObsProjectComponent, ErrorsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
+  imports: [AutoscalingComponent, ContainerResourcesComponent, EnvironmentRuntimeComponent, EnvironmentDomainComponent, DnsCheckTableComponent, BuildsPanelComponent, DatabaseInsightsPanelComponent, ReleasesPanelComponent, CommonModule, FormsModule, RouterModule, OperationProgressComponent, EnvironmentTabComponent, TopologyGraphComponent, ArgocdPanelComponent, ProjectOverviewComponent, ProjectSettingsSectionComponent,
+    ObsProjectComponent, ErrorsComponent, BugReportsComponent, ReplaysComponent, HeatmapsComponent, SyntheticsComponent, StatusPageEditorComponent, ProjectAgentsComponent, ProjectUsageComponent, DeleteProjectDialogComponent, RunCommandComponent],
   templateUrl: './project-detail.component.html',
   styleUrls: ['./project-section-shared.css', './project-detail.component.css']
 })
 export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit {
   project: any;
+  /** Deploy history without the pushes that started nothing (overview, current deployment). */
   deployments: any[] = [];
+  /** Every history row, including skipped pushes, for "Show skipped pushes". */
+  allDeployments: any[] = [];
+  /** History toggle: show pushes that started no build or deploy (off by default). */
+  showSkipped = false;
   files: any[] = [];
   logs: any[] = [];
   metrics: any[] = [];
-  aggregatedMetrics: any = { cpuAvg: 0, memoryAvg: 0, errorRate: 0 };
+  /** GET /metrics/aggregated: null values have no data (shown as "—" / "No data"). */
+  aggregatedMetrics: any = { cpuAvg: null, memoryAvg: null, errorRate: null, samples: 0 };
   storageAnalytics: any = { totalBytes: 0, count: 0, providerBreakdown: {} };
   dbConnections: any[] = [];
 
@@ -85,9 +97,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   generatedKeyPlaintext = '';
   generatedKeyKind: 'server' | 'browser' = 'server';
 
-  // GitOps / ArgoCD Pods
-  pods: any[] = [];
-  k8sConnected = false;
+  // Argo CD: status per environment name, and the worst of them for the overview.
+  argoStatuses: Record<string, any> = {};
   argoStatus: any = null;
 
   // API Metrics
@@ -95,12 +106,17 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   // Databases
   newDb = { dbType: 'postgres', poolSize: 10 };
+  /** Environment name for "New database"; production or the first environment. */
+  provisionEnv = '';
   testingDbId = '';
   provisioningDb = false;
   provisionedCreds: any = null;
 
   // Backups
   dbBackups: any[] = [];
+  /** Cairn's nightly backup and point-in-time recovery for this project's databases. */
+  coverage: CoverageView | null = null;
+  coverageError = '';
   backupDbName = '';
   backupInProgress = false;
 
@@ -108,6 +124,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: '' };
   /** Problems the deploy pre-check found (deploy folder, host owned by another environment). */
   deployCheckErrors: string[] = [];
+  /** "Won't fit: needs X, Y free" for the deploy's rollout (a warning; the deploy still starts). */
+  deployFitWarning = '';
   deployInProgress = false;
   /** Operation id of the last deploy started here (GET /api/operations/:id progress). */
   deployOperationId: string | null = null;
@@ -222,6 +240,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         this.deployDto.environmentId = this.project.environments[0].id;
         this.onDeployEnvChange(false);
       }
+      const envNames = (this.project?.environments || []).map((e: any) => e.name);
+      if (!envNames.includes(this.provisionEnv)) this.provisionEnv = defaultArgoEnvironment(this.project?.environments);
       this.projectSettings = {
         repositoryUrl: this.project?.repositoryUrl || '',
         gitRevision: this.project?.gitRevision || '',
@@ -236,7 +256,6 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     await this.loadMetrics();
     await this.loadDbConnections();
     await this.loadTokens();
-    await this.loadK8sPods();
     await this.loadArgoStatus();
     await this.loadMembers();
     this.loaded = true;
@@ -268,7 +287,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       this.newMember = { email: '', role: 'developer' };
       await this.loadMembers();
     } catch (err: any) {
-      this.memberError = err.error?.error || err.message || 'Failed to grant access';
+      this.memberError = errorText(err, 'Failed to grant access');
     } finally {
       this.memberBusy = false;
     }
@@ -312,10 +331,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
     if (s === 'monitoring') await this.loadMonitoringData();
     if (s === 'data') await this.loadBackups();
-    if (s === 'deployments') {
-      await this.loadK8sPods();
-      await this.loadArgoStatus();
-    }
+    if (s === 'deployments') await this.loadArgoStatus();
   }
 
   hasInFlightDeploy(): boolean {
@@ -324,7 +340,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     );
   }
 
-  async saveProjectSettings() {
+  /** DNS pre-check of a project domain change that is not ready yet (409 dns_not_ready). */
+  domainDnsReport: DnsCheckReport | null = null;
+  domainDnsMessage = '';
+
+  async saveProjectSettings(confirmDns = false) {
     if (!this.project) return;
     this.savingSettings = true;
     try {
@@ -332,7 +352,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         repositoryUrl: this.projectSettings.repositoryUrl || null,
         gitRevision: this.projectSettings.gitRevision || null,
         domain: this.projectSettings.domain || null,
+        ...(confirmDns ? { confirmDns: true } : {}),
       }));
+      this.domainDnsReport = null;
       this.projectSettings = {
         repositoryUrl: this.project?.repositoryUrl || '',
         gitRevision: this.project?.gitRevision || '',
@@ -341,7 +363,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       await this.loadGitInfo();
       this.toast.ok('Project settings saved');
     } catch (err: any) {
-      this.toast.error('Project settings were not saved: ' + errorText(err));
+      if (err?.error?.code === 'dns_not_ready' && err.error.dns) {
+        this.domainDnsReport = err.error.dns;
+        this.domainDnsMessage = errorText(err, 'DNS for the new domain does not point to this server yet.');
+      } else {
+        this.toast.error('Project settings were not saved: ' + errorText(err));
+      }
     } finally {
       this.savingSettings = false;
     }
@@ -399,7 +426,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         this.gitReleases = [];
       }
     } catch (err: any) {
-      this.gitError = err.error?.error || err.message || 'Failed to load branches from Git';
+      this.gitError = errorText(err, 'Failed to load branches from Git');
       if (!this.deployDto.branch) this.deployDto.branch = this.project?.gitRevision || this.project?.defaultBranch || 'HEAD';
     } finally {
       this.gitLoading = false;
@@ -460,8 +487,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   async loadDeployments() {
     if (!this.project) return;
     try {
-      this.deployments = await firstValueFrom(this.api.getProjectDeployments(this.project.id));
-    } catch { this.deployments = []; }
+      this.allDeployments = (await firstValueFrom(this.api.getProjectDeployments(this.project.id, { includeSkipped: true }))) || [];
+    } catch { this.allDeployments = []; }
+    this.deployments = historyRows(this.allDeployments, false, deploymentNeverRan);
   }
 
   async loadFiles() {
@@ -491,6 +519,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
       this.metrics = await firstValueFrom(this.api.getMetrics(this.project.id));
       this.aggregatedMetrics = await firstValueFrom(this.api.getAggregatedMetrics(this.project.id));
     } catch { this.metrics = []; }
+  }
+
+  /** Name of a project environment by id, for the Databases table. */
+  environmentName(id: string | null | undefined): string {
+    if (!id) return '—';
+    return (this.project?.environments || []).find((e: any) => e.id === id)?.name || '—';
   }
 
   async loadDbConnections() {
@@ -589,6 +623,29 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
   }
 
+  downloadingFileId = '';
+
+  /** Fetches the file with the sign-in header and saves it under its own name. */
+  async downloadFile(file: any) {
+    if (!file?.id || !file.cdnUrl || this.downloadingFileId) return;
+    this.downloadingFileId = file.id;
+    try {
+      const blob = await firstValueFrom(this.api.downloadFile(file.id));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.originalName || 'download';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: any) {
+      this.toast.error('File was not downloaded: ' + errorText(err));
+    } finally {
+      this.downloadingFileId = '';
+    }
+  }
+
   async loadTokens() {
     if (!this.project) return;
     try {
@@ -632,36 +689,19 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     this.generatedKeyPlaintext = '';
   }
 
-  // GitOps / ArgoCD Pods Methods
-  async loadK8sPods() {
-    if (!this.project) return;
-    try {
-      const res = await firstValueFrom(this.api.getPods());
-      this.k8sConnected = res.k8sConnected;
-      const allPods = res.k8sConnected ? res.pods || [] : [];
-      const projNameLower = this.project.name.toLowerCase();
-      this.pods = allPods.filter((pod: any) => 
-        pod.name.toLowerCase().includes(projNameLower) || 
-        pod.namespace.toLowerCase().includes(projNameLower) ||
-        (pod.namespace === 'preview' && pod.name.toLowerCase().includes(projNameLower))
-      );
-    } catch {
-      this.pods = [];
-      this.k8sConnected = false;
-    }
-  }
-
+  /** Argo CD status of every environment; the overview shows the worst one. */
   async loadArgoStatus() {
     if (!this.project) return;
-    try {
-      this.argoStatus = await firstValueFrom(this.api.getArgoCDStatus(this.project.id));
-    } catch {
-      this.argoStatus = {
-        connected: false,
-        syncStatus: 'Offline',
-        healthStatus: 'Unknown'
-      };
-    }
+    const envs: any[] = this.project.environments || [];
+    const results = await Promise.all(envs.map(async (env: any) => {
+      try {
+        return [env.name, await firstValueFrom(this.api.getArgoCDStatus(this.project.id, env.name))] as const;
+      } catch {
+        return [env.name, { ...ARGO_OFFLINE }] as const;
+      }
+    }));
+    this.argoStatuses = Object.fromEntries(results);
+    this.argoStatus = worstArgoStatus(this.argoStatuses) ?? { ...ARGO_OFFLINE };
   }
 
   async loadApiMetrics() {
@@ -696,52 +736,48 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   loadingLogs = false;
   private logPollInterval?: any;
 
-  async openPodLogs(pod: any) {
+  private selectedPodEnvironmentId = '';
+
+  /** Opened from the topology graph; reads logs through the project-scoped API. */
+  async openPodLogs(pod: { name: string; namespace: string; environmentId: string }) {
     this.selectedPodName = pod.name;
     this.selectedPodNamespace = pod.namespace;
+    this.selectedPodEnvironmentId = pod.environmentId;
     this.showLogsModal = true;
-    this.podLogsText = 'Connecting to pod container logs...';
-    await this.fetchPodLogs();
-
-    if (this.logPollInterval) clearInterval(this.logPollInterval);
-    this.logPollInterval = setInterval(() => this.fetchPodLogs(), 3000);
+    this.podLogsText = 'Loading logs…';
+    this.stopLogPolling();
+    if (await this.fetchPodLogs()) {
+      this.logPollInterval = setInterval(() => this.fetchPodLogs(), 3000);
+    }
   }
 
-  async fetchPodLogs() {
+  /** Returns false (and stops polling) when the logs could not be read. */
+  async fetchPodLogs(): Promise<boolean> {
+    if (!this.project) return false;
     this.loadingLogs = true;
     try {
-      const res = await firstValueFrom(this.api.getPodLogs(this.selectedPodNamespace, this.selectedPodName));
-      this.podLogsText = res.logs || 'No log output returned from container.';
+      const res = await firstValueFrom(this.api.getContainerLogs(this.project.id, this.selectedPodEnvironmentId, this.selectedPodName));
+      this.podLogsText = res.logs || 'This container has not written any logs yet.';
+      return true;
     } catch (err: any) {
-      this.podLogsText = `Error fetching logs: ${err.message}`;
+      this.stopLogPolling();
+      this.podLogsText = errorText(err, 'Logs could not be loaded. Try again.');
+      return false;
     } finally {
       this.loadingLogs = false;
     }
   }
 
-  closeLogsModal() {
-    this.showLogsModal = false;
+  private stopLogPolling() {
     if (this.logPollInterval) {
       clearInterval(this.logPollInterval);
       this.logPollInterval = undefined;
     }
   }
 
-  async restartPod(pod: any) {
-    const ok = await this.dialog.confirm({
-      title: `Restart pod ${pod.name}?`,
-      message: `The pod is deleted in namespace ${pod.namespace} and its controller starts a new one. Requests to it fail until the new pod is ready.`,
-      confirmLabel: 'Restart pod',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await firstValueFrom(this.api.deletePod(pod.namespace, pod.name));
-      this.toast.ok('Pod restarted. Its controller is starting a new one.');
-      await this.loadK8sPods();
-    } catch (err: any) {
-      this.toast.error('Pod was not restarted: ' + errorText(err));
-    }
+  closeLogsModal() {
+    this.showLogsModal = false;
+    this.stopLogPolling();
   }
 
   // Databases Methods
@@ -772,11 +808,25 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   async loadBackups() {
     if (!this.project) return;
-    try {
-      this.dbBackups = await firstValueFrom(this.api.getDbBackups(this.project.id, ''));
-    } catch {
-      this.dbBackups = [];
-    }
+    const id = this.project.id;
+    await Promise.all([
+      (async () => {
+        try {
+          this.dbBackups = await firstValueFrom(this.api.getDbBackups(id, ''));
+        } catch {
+          this.dbBackups = [];
+        }
+      })(),
+      (async () => {
+        try {
+          this.coverage = coverageView(await firstValueFrom(this.api.getProjectBackupCoverage(id)));
+          this.coverageError = '';
+        } catch {
+          this.coverage = null;
+          this.coverageError = 'Nightly backup status is unavailable right now.';
+        }
+      })(),
+    ]);
   }
 
   async triggerBackup() {
@@ -840,7 +890,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     this.testingDbId = id;
     try {
       const res = await firstValueFrom(this.api.testDbConnection(id));
-      this.toast.ok(`Connection works: ${res.status}, ${res.latencyMs} ms`);
+      const seen = res.lastHeartbeat ? `, reported ${new Date(res.lastHeartbeat).toLocaleString()}` : '';
+      if (res.status === 'connected') this.toast.ok(`The SDK reports this connection as connected${seen}.`);
+      else this.toast.error(`The SDK reports this connection as ${res.status || 'unknown'}${seen}.`);
       await this.loadDbConnections();
     } catch (err: any) {
       this.toast.error('Connection test failed: ' + errorText(err));
@@ -888,6 +940,12 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     return deploymentNeverRan(dep) ? { label: 'Skipped', tone: 'neutral' } : deploymentStatus(dep?.status);
   }
 
+  /** History table rows: skipped pushes only with the toggle on. */
+  get historyDeployments(): any[] { return historyRows(this.allDeployments, this.showSkipped, deploymentNeverRan); }
+
+  /** How many history rows are pushes that started nothing. */
+  get skippedCount(): number { return this.allDeployments.filter((d) => deploymentNeverRan(d)).length; }
+
   /** A record that never ran has no image to roll back to or restart. */
   depNeverRan(dep: any): boolean {
     return deploymentNeverRan(dep);
@@ -904,6 +962,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     const env = this.project?.environments?.find((e: any) => e.id === this.deployDto.environmentId);
     this.deployDto.gitPath = env?.deployFolder || '';
     this.deployCheckErrors = [];
+    this.deployFitWarning = '';
     if (check) void this.checkDeploy();
   }
 
@@ -917,9 +976,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         environmentId: this.deployDto.environmentId, gitPath: this.deployDto.gitPath.trim() || undefined,
       }));
       this.deployCheckErrors = deployCheckErrors(result);
+      this.deployFitWarning = fitWarning(result) || '';
       return this.deployCheckErrors.length === 0;
     } catch {
       this.deployCheckErrors = [];
+      this.deployFitWarning = '';
       return true; // POST /deploy checks again
     }
   }
@@ -1000,10 +1061,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     }
     this.scrollActiveTabIntoView();
     if (section === 'overview' || section === 'deployments') this.loadDeployments();
-    if (section === 'deployments') {
-      this.loadK8sPods();
-      this.loadArgoStatus();
-    }
+    if (section === 'deployments') this.loadArgoStatus();
     if (section === 'monitoring') this.loadMonitoringData();
     if (section === 'data') this.loadBackups();
     if (section === 'settings') this.loadMembers();

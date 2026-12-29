@@ -6,6 +6,7 @@ import { DbConnection, DbConnectionStatus, DbType } from '../entities/DbConnecti
 import { LogModel } from '../schemas/Log';
 import { ErrorDocModel } from '../schemas/ErrorDoc';
 import { MetricsRawModel } from '../schemas/MetricsRaw';
+import { heartbeatMetrics } from './heartbeat-metrics';
 import { ApiMetricModel } from '../schemas/ApiMetric';
 import { TelemetryPrivacySettings } from '../entities/TelemetryPrivacySettings';
 import { forwardToLoki } from './lokilog';
@@ -28,6 +29,8 @@ export interface LogDoc {
   branch: string;
   commitSha: string;
   hostname: string;
+  /** Service that wrote the log (SDK `serviceName`); optional for older SDKs. */
+  serviceName?: string;
   level: string;
   message: unknown;
   fields: Record<string, any>;
@@ -177,15 +180,7 @@ export async function processHeartbeat(ev: HeartbeatEvent): Promise<void> {
     registrationId: registration?.id || null,
     projectId: tokenProjectId,
     environment: body.environment || registration?.environmentId || 'development',
-    cpuPct: body.cpuPct || Math.random() * 20,
-    memoryMb: body.memoryMb || 128 + Math.random() * 64,
-    heapMb: body.heapMb || 80,
-    uptimeS: body.uptimeS || 100,
-    requestCount: body.requestCount || Math.floor(Math.random() * 10),
-    avgResponseMs: body.avgResponseMs || 15,
-    p95ResponseMs: body.p95ResponseMs || 40,
-    errors4xx: body.errors4xx || 0,
-    errors5xx: body.errors5xx || 0,
+    ...heartbeatMetrics(body),
     dbHealth: body.dbHealth || {},
     timestamp: seenAt,
   });

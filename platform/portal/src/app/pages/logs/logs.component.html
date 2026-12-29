@@ -22,7 +22,7 @@
         <li>
           <div class="lg-meta">
             <span class="muted">{{ l.timestamp | date:'medium' }}</span>
-            <span class="badge" [class.badge-failed]="l.level === 'error'">{{ l.level }}</span>
+            <span class="badge" [class.badge-failed]="isError(l.level)">{{ l.level }}</span>
             <span class="lg-service">{{ l.serviceName }}</span>
           </div>
           <div class="lg-msg mono">{{ l.message }}</div>

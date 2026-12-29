@@ -14,6 +14,8 @@ import { argoAppName } from '../lib/k8s';
  * Per-environment deploy settings and the deploy form's pre-submit check:
  *  - PUT  /projects/:projectId/environments/:environmentId/deploy-folder  { deployFolder }
  *  - POST /projects/:projectId/deploy/validate  { environmentId, gitPath? }
+ *    also returns `capacity`: whether the rollout (replicas plus surge) fits the cluster's free
+ *    CPU/memory. A warning only: it never makes `ok` false.
  * POST /deploy repeats both checks server-side (routes/deployments.ts, lib/deploy-op.ts).
  */
 const router = Router();
@@ -78,6 +80,7 @@ router.post('/projects/:projectId/deploy/validate', expressAuthenticate, async (
     const requested = folderError ? null : normalizeDeployFolder(req.body?.gitPath);
     const host = environmentHost(env, project);
     const conflicts = await findHostConflicts({ projectId: req.params.projectId, environmentId: env.id, hosts: [host] });
+    const capacity = await import('../lib/capacity-fit').then((m) => m.deployFitCheck(env)).catch(() => null);
     return res.json({
       ok: !folderError && conflicts.length === 0,
       deployFolder: requested || env.deployFolder || null,
@@ -85,6 +88,7 @@ router.post('/projects/:projectId/deploy/validate', expressAuthenticate, async (
       folderError,
       host,
       conflicts: conflicts.map((c) => ({ ...c, message: hostConflictMessage(c, req.params.projectId) })),
+      capacity,
     });
   } catch {
     return res.status(400).json({ error: 'Could not validate the deploy' });

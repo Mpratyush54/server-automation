@@ -1,15 +1,21 @@
 import { parseGitRemote } from './git-remote';
+import { integrationValue } from './integration-settings';
 
-function remoteHeaders(provider: string, smart = false): Record<string, string> {
+/** Tokens from Settings > Integrations, else GITHUB_TOKEN / GITLAB_TOKEN. */
+async function remoteHeaders(provider: string, smart = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'User-Agent': 'platform-api' };
   if (provider === 'github') {
     if (!smart) headers.Accept = 'application/vnd.github+json';
-    if (process.env.GITHUB_TOKEN) headers.Authorization = smart
-      ? `Basic ${Buffer.from(`x-access-token:${process.env.GITHUB_TOKEN}`).toString('base64')}`
-      : `Bearer ${process.env.GITHUB_TOKEN}`;
-  } else if (process.env.GITLAB_TOKEN) {
-    if (smart) headers.Authorization = `Basic ${Buffer.from(`oauth2:${process.env.GITLAB_TOKEN}`).toString('base64')}`;
-    else headers['PRIVATE-TOKEN'] = process.env.GITLAB_TOKEN;
+    const token = await integrationValue('githubToken');
+    if (token) headers.Authorization = smart
+      ? `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`
+      : `Bearer ${token}`;
+  } else {
+    const token = await integrationValue('gitlabToken');
+    if (token) {
+      if (smart) headers.Authorization = `Basic ${Buffer.from(`oauth2:${token}`).toString('base64')}`;
+      else headers['PRIVATE-TOKEN'] = token;
+    }
   }
   return headers;
 }
@@ -23,7 +29,7 @@ export async function resolveDefaultBranch(repoUrl: string): Promise<string> {
       ? `${remote.apiBase}/repos/${remote.owner}/${remote.repo}`
       : `${remote.apiBase}/projects/${encodeURIComponent(`${remote.owner}/${remote.repo}`)}`;
     const response = await fetch(endpoint, {
-      headers: remoteHeaders(remote.provider), redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: await remoteHeaders(remote.provider), redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     if (response.ok) {
       const data: any = await response.json();
@@ -33,7 +39,7 @@ export async function resolveDefaultBranch(repoUrl: string): Promise<string> {
   try {
     const origin = remote.provider === 'github' ? 'https://github.com' : new URL(remote.apiBase).origin;
     const response = await fetch(`${origin}/${remote.owner}/${remote.repo}.git/info/refs?service=git-upload-pack`, {
-      headers: remoteHeaders(remote.provider, true), redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: await remoteHeaders(remote.provider, true), redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     if (response.ok) {
       // v0 advertisement: <oid> HEAD\0... symref=HEAD:refs/heads/<branch> ...
@@ -53,7 +59,7 @@ export async function repositoryHasBranch(repoUrl: string, branch: string): Prom
     : `${remote.apiBase}/projects/${encodeURIComponent(`${remote.owner}/${remote.repo}`)}/repository/branches/${encodeURIComponent(branch)}`;
   try {
     const response = await fetch(endpoint, {
-      headers: remoteHeaders(remote.provider), redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: await remoteHeaders(remote.provider), redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     if (response.ok) return true;
     if (response.status === 404) return false;

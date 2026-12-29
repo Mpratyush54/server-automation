@@ -6,7 +6,7 @@
  * chart) every few seconds. For each project with a logs override this writes two
  * `retention_stream` rules under `overrides.fake`, one per label that carries the project id:
  *   - `platform_project_id` - OTLP / pod logs shipped by Alloy
- *   - `project_id`          - SDK queue logs forwarded by the API (lib/lokilog)
+ *   - `project_id`          - SDK logs forwarded by the API before v2.0.9 (lib/lokilog now uses `platform_project_id`)
  * Streams without a rule keep the global `retention_period` (TELEMETRY_RETENTION_DAYS).
  * Loki's compactor applies the periods (retention_enabled: true).
  *

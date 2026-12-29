@@ -38,6 +38,14 @@ describe('Environment autoscaling', () => {
     expect(api.putEnvironmentAutoscaling).toHaveBeenCalledWith('project', 'env', { enabled: true, minReplicas: 1, maxReplicas: 3, targetRps: 20 });
     expect(toast.ok).toHaveBeenCalled();
   });
+  it('shows saved settings and "Not deployed yet" for a never-deployed environment', async () => {
+    api.getEnvironmentAutoscaling.and.returnValue(of({ namespace: 'shop-staging', deployed: false, settings: { enabled: false, minReplicas: 2, maxReplicas: 5 }, capabilities: { rps: false, scaleToZero: false }, workloads: [] }));
+    const f = await render();
+    const el: HTMLElement = f.nativeElement;
+    expect(el.querySelector('[data-testid="autoscaling-not-deployed"]')!.textContent).toContain('Not deployed yet');
+    expect(el.querySelector('.error')).toBeNull();
+    expect(f.componentInstance.settings.maxReplicas).toBe(5);
+  });
   it('makes controls read-only for viewers', async () => {
     const f = await render(false);
     expect(f.nativeElement.querySelector('input[type="checkbox"]').disabled).toBeTrue();
@@ -65,5 +73,16 @@ describe('Environment autoscaling', () => {
     expect(f.componentInstance.settings.maxReplicas).toBe(10);
     expect(f.componentInstance.saving).toBeFalse();
     expect(toast.error).toHaveBeenCalled();
+  });
+
+  it('warns when the maximum replicas will not fit on the server', async () => {
+    api.validateEnvironmentAutoscaling = jasmine.createSpy().and.returnValue(of({ ok: true, quotaError: null,
+      capacity: { fits: false, message: "Won't fit: needs 3.5 CPU more, 920m CPU free." } }));
+    const f = await render();
+    f.componentInstance.settings.maxReplicas = 6;
+    await f.componentInstance.check();
+    f.detectChanges();
+    expect(api.validateEnvironmentAutoscaling).toHaveBeenCalledWith('project', 'env', { enabled: true, minReplicas: 1, maxReplicas: 6, targetCpuPercent: 70 });
+    expect(f.nativeElement.textContent).toContain("At 6 replicas: Won't fit: needs 3.5 CPU more, 920m CPU free.");
   });
 });

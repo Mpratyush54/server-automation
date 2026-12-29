@@ -153,14 +153,117 @@ export interface BackupOverview {
   storage: BackupStorage;
   postgres: PostgresRecovery | null;
   lastFullBackupAt: string | null;
+  /** Whether the nightly job is set up; null when platformctl published no settings (older installs). */
+  nightlyScheduled: boolean | null;
+  /** Recent backup runs, newest first. Empty for ConfigMaps written before history existed. */
+  history: BackupHistoryEntry[];
+}
+
+function lastSuccessAt(backup: BackupStatus | null | undefined): string | null {
+  return backup && backup.lastSuccessTimestamp > 0 ? new Date(backup.lastSuccessTimestamp * 1000).toISOString() : null;
 }
 
 /** The GET /settings/backups body. The backup item repeats localOnly for list consumers. */
-export function backupOverview(items: BackupItem[], storage: BackupStorage, postgres: PostgresRecovery | null): BackupOverview {
+export function backupOverview(items: BackupItem[], storage: BackupStorage, postgres: PostgresRecovery | null,
+  settings: BackupSettings | null = null, history: BackupHistoryEntry[] = []): BackupOverview {
   const backup = items.find(i => i.operation === 'backup')?.status;
-  const lastFullBackupAt = backup && backup.lastSuccessTimestamp > 0 ? new Date(backup.lastSuccessTimestamp * 1000).toISOString() : null;
   return {
     items: items.map(i => (i.operation === 'backup' ? { ...i, localOnly: storage.localOnly } : i)),
-    storage, postgres, lastFullBackupAt,
+    storage, postgres, lastFullBackupAt: lastSuccessAt(backup),
+    nightlyScheduled: settings ? settings.scheduleAt !== '' : null,
+    history,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Backup settings and run history published by platformctl (no secrets).
+
+const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+export interface BackupSettings {
+  recipient: string;
+  retention: { daily: number; weekly: number; monthly: number };
+  components: string[];
+  target: string;
+  /** Nightly time in UTC; '' when the nightly job is off. */
+  scheduleAt: string;
+}
+
+/** Parse platform/platform-backup-settings (written by platformctl; no secrets). */
+export function parseBackupSettings(raw: string | undefined | null): BackupSettings | null {
+  if (!raw) return null;
+  try {
+    const s = JSON.parse(raw);
+    const n = (v: any) => (Number.isInteger(v) && v >= 0 && v < 10000 ? v : 0);
+    const recipient = typeof s.recipient === 'string' && /^age1[0-9a-z]{50,70}$/.test(s.recipient) ? s.recipient : '';
+    if (!recipient) return null;
+    return {
+      recipient,
+      retention: { daily: n(s.retention?.daily), weekly: n(s.retention?.weekly), monthly: n(s.retention?.monthly) },
+      components: Array.isArray(s.components) ? s.components.filter((c: any) => typeof c === 'string' && /^[a-z0-9]{1,20}$/.test(c)) : [],
+      target: typeof s.target === 'string' && /^(external|s3|file:\/\/[A-Za-z0-9._/-]{1,200})$/.test(s.target) ? s.target : '',
+      scheduleAt: typeof s.scheduleAt === 'string' && TIME_RE.test(s.scheduleAt) ? s.scheduleAt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const BACKUP_HISTORY_LIMIT = 30;
+
+export interface BackupHistoryEntry {
+  id: string;
+  success: boolean;
+  finishedAt: string;
+  durationSeconds: number;
+  bytes: number;
+}
+
+/**
+ * history.json from the status ConfigMap (platformctl keeps the last 30 runs, oldest first).
+ * Returns valid entries only, whitelisted fields only, newest first. Missing or malformed
+ * history (an older ConfigMap) gives an empty list rather than an error.
+ */
+export function parseBackupHistory(raw: string | undefined | null): BackupHistoryEntry[] {
+  if (!raw) return [];
+  let v: unknown;
+  try { v = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(v)) return [];
+  const num = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  const out: BackupHistoryEntry[] = [];
+  for (const e of v.slice(-BACKUP_HISTORY_LIMIT)) {
+    if (!e || typeof e !== 'object') continue;
+    const x = e as Record<string, unknown>;
+    const finishedAt = isoTime(x.finishedAt);
+    if (typeof x.id !== 'string' || !x.id || x.id.length > 100 || typeof x.success !== 'boolean' || !finishedAt || !num(x.durationSeconds) || !num(x.bytes)) continue;
+    out.push({ id: x.id, success: x.success, finishedAt, durationSeconds: x.durationSeconds as number, bytes: x.bytes as number });
+  }
+  return out.sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt));
+}
+
+// ---------------------------------------------------------------------------
+// What a project member may see about backups: no bucket, endpoint, key or size.
+
+export interface ProjectBackupCoverage {
+  /** True when the nightly job is set up, false when it is off, null when unknown (older installs). */
+  nightlyScheduled: boolean | null;
+  lastRunAt: string | null;
+  lastRunSucceeded: boolean | null;
+  lastSuccessAt: string | null;
+  /** Backups are copied off this server. */
+  offsite: boolean;
+  /** PostgreSQL point-in-time recovery window, only while change-log archiving works. */
+  pointInTime: { from: string; to: string | null } | null;
+}
+
+export function projectBackupCoverage(backup: BackupStatus | null, settings: BackupSettings | null, storage: BackupStorage, postgres: PostgresRecovery | null): ProjectBackupCoverage {
+  const from = postgres?.archiving === 'ok' ? postgres.recoveryWindow.from : null;
+  return {
+    nightlyScheduled: settings ? settings.scheduleAt !== '' : null,
+    lastRunAt: backup ? isoTime(backup.finishedAt) : null,
+    lastRunSucceeded: backup ? backup.success : null,
+    lastSuccessAt: lastSuccessAt(backup),
+    offsite: !storage.localOnly,
+    pointInTime: from ? { from, to: postgres!.recoveryWindow.to } : null,
   };
 }

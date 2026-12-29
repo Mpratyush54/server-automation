@@ -78,4 +78,12 @@ describe('LogsComponent', () => {
 
     expect(apiService.searchLogs).toHaveBeenCalledWith({});
   });
+
+  it('marks ERROR logs as errors in any case', () => {
+    const comp = TestBed.createComponent(LogsComponent).componentInstance;
+    expect(comp.isError('ERROR')).toBeTrue();
+    expect(comp.isError('error')).toBeTrue();
+    expect(comp.isError('INFO')).toBeFalse();
+    expect(comp.isError(undefined)).toBeFalse();
+  });
 });

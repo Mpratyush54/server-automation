@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
-import { EnvironmentTabComponent, parseDotEnv } from './environment-tab.component';
+import { EnvOverride, EnvironmentTabComponent, cairnEnvView, overrideView, parseDotEnv, uncheckedSources } from './environment-tab.component';
 import { ApiService } from '../../../services/api.service';
 import { StepUpService } from '../../../services/step-up.service';
 
@@ -39,8 +39,9 @@ describe('EnvironmentTabComponent (#29)', () => {
   beforeEach(async () => {
     api = jasmine.createSpyObj('ApiService', [
       'getEnvironmentVars', 'setEnvironmentVar', 'deleteEnvironmentVar', 'revealSecret', 'bulkImportSecrets',
-      'getSecretVersions', 'rollbackSecret', 'exportSecrets',
+      'getSecretVersions', 'rollbackSecret', 'exportSecrets', 'getEnvironmentVariableStatus',
     ]);
+    api.getEnvironmentVariableStatus.and.returnValue(of({ overrides: [] }));
     stepUp = jasmine.createSpyObj('StepUpService', ['run']);
     stepUp.run.and.callFake((action: () => Promise<any>) => action());
     await TestBed.configureTestingModule({
@@ -136,6 +137,104 @@ describe('EnvironmentTabComponent (#29)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('nope');
+  });
+});
+
+const W = { kind: 'Deployment', name: 'api' };
+const emailOverride: EnvOverride = {
+  key: 'API_URL', cairnType: 'plain', overridden: true,
+  findings: [{ workload: W, container: 'app', via: 'env', from: 'value', certain: true, valueInUse: 'https://other.test', same: false }],
+  summary: 'Deployment api sets it in env.', fix: 'Remove API_URL from the env of Deployment api.',
+};
+
+describe('overrideView', () => {
+  it('shows the value in use for a plain variable', () => {
+    expect(overrideView(emailOverride)).toEqual(jasmine.objectContaining({ state: 'overridden', badge: 'Overridden', inUse: 'The container uses: https://other.test', fix: emailOverride.fix }));
+  });
+
+  it('says a secret differs without a value, or that it cannot compare', () => {
+    const differs = overrideView({ ...emailOverride, cairnType: 'secret', findings: [{ workload: W, container: 'app', via: 'env', from: 'value', certain: true, same: false }] })!;
+    expect(differs.inUse).toBe("The container's value is different from Cairn's.");
+    const unknown = overrideView({ ...emailOverride, cairnType: 'secret', findings: [{ workload: W, container: 'app', via: 'env', from: 'secret', ref: 'mail', certain: true, same: null }] })!;
+    expect(unknown.inUse).toContain("can't compare");
+  });
+
+  it('marks the same value softly and gives no badge for unchecked Secrets only', () => {
+    expect(overrideView({ ...emailOverride, overridden: false, findings: [{ ...emailOverride.findings[0], same: true }] })!.state).toBe('same');
+    const possible: EnvOverride = { ...emailOverride, overridden: false, findings: [{ workload: W, container: 'app', via: 'envFrom', from: 'secret', ref: 'app-secrets', certain: false, same: null }] };
+    expect(overrideView(possible)).toBeNull();
+    expect(overrideView(undefined)).toBeNull();
+    expect(uncheckedSources([possible, possible])).toEqual(['Secret app-secrets (Deployment api)']);
+  });
+});
+
+describe('cairnEnvView', () => {
+  it('lists restarts with a kubectl command, rolling generated workloads, skipped names and an unused Secret', () => {
+    const view = cairnEnvView({
+      exists: true, checksum: 'c', updatedAt: null, keys: ['A'], skipped: ['bad.name'],
+      workloads: [
+        { kind: 'Deployment', name: 'api', generated: false, restartNeeded: true },
+        { kind: 'StatefulSet', name: 'db', generated: false, restartNeeded: false },
+        { kind: 'Deployment', name: 'source-x', generated: true, restartNeeded: true },
+      ],
+    }, 'shop-production')!;
+    expect(view.restart).toEqual([{ label: 'Deployment api', command: 'kubectl rollout restart deployment/api -n shop-production' }]);
+    expect(view.rolling).toEqual(['Deployment source-x']);
+    expect(view.skipped).toEqual(['bad.name']);
+    expect(view.unused).toBeFalse();
+    expect(cairnEnvView({ exists: true, checksum: '', updatedAt: null, keys: [], skipped: [], workloads: [] }, 'ns')!.unused).toBeTrue();
+    expect(cairnEnvView(undefined, 'ns')).toBeNull();
+  });
+});
+
+describe('EnvironmentTabComponent overrides', () => {
+  let api: jasmine.SpyObj<ApiService>;
+  beforeEach(async () => {
+    api = jasmine.createSpyObj('ApiService', ['getEnvironmentVars', 'getEnvironmentVariableStatus']);
+    api.getEnvironmentVars.and.returnValue(of({ variables: rows(), capabilities: allCaps, conflicts: 0 }));
+    await TestBed.configureTestingModule({
+      imports: [EnvironmentTabComponent],
+      providers: [{ provide: ApiService, useValue: api }, { provide: StepUpService, useValue: jasmine.createSpyObj('StepUpService', ['run']) }],
+    }).compileComponents();
+  });
+
+  it('checks only a picked environment and shows the badge, value in use and fix', async () => {
+    api.getEnvironmentVariableStatus.and.returnValue(of({ namespace: 'shop-staging', overrides: [emailOverride],
+      cairnEnv: { exists: true, checksum: 'c', updatedAt: null, keys: [], skipped: [], workloads: [{ kind: 'Deployment', name: 'api', generated: false, restartNeeded: true }] } }));
+    const fixture = TestBed.createComponent(EnvironmentTabComponent);
+    fixture.componentRef.setInput('projectId', PROJ);
+    fixture.componentRef.setInput('environments', [ENV]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(api.getEnvironmentVariableStatus).not.toHaveBeenCalled();
+    const c = fixture.componentInstance;
+    c.selectedEnv = ENV.id;
+    await c.load();
+    await c.loadOverrides();
+    fixture.detectChanges();
+    expect(api.getEnvironmentVariableStatus).toHaveBeenCalledWith(PROJ, ENV.id);
+    const text = fixture.nativeElement.textContent || '';
+    expect(text).toContain('Overridden');
+    expect(text).toContain('The container uses: https://other.test');
+    expect(text).toContain('Fix: Remove API_URL from the env of Deployment api.');
+    expect(text).toContain('1 variable is also set in the running container');
+    expect(text).toContain('Restart needed to apply the latest variables: Deployment api');
+    expect(text).toContain('kubectl rollout restart deployment/api -n shop-staging');
+  });
+
+  it('says so when the check fails, without hiding the variables', async () => {
+    api.getEnvironmentVariableStatus.and.returnValue(throwError(() => ({ status: 503 })));
+    const fixture = TestBed.createComponent(EnvironmentTabComponent);
+    fixture.componentRef.setInput('projectId', PROJ);
+    fixture.componentRef.setInput('environments', [ENV]);
+    const c = fixture.componentInstance;
+    c.selectedEnv = ENV.id;
+    await c.load();
+    await c.loadOverrides();
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent || '';
+    expect(text).toContain("Couldn't check what the running app uses");
+    expect(text).toContain('API_URL');
   });
 });
 

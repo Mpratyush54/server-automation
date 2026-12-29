@@ -115,6 +115,10 @@
           <input id="us-password" [(ngModel)]="currentUser.password" type="password" autocomplete="new-password" [placeholder]="isEditMode ? 'Leave blank to keep current' : 'At least 8 characters'">
         </div>
         <label class="us-check"><input type="checkbox" [(ngModel)]="currentUser.isActive" id="userActive"> Can sign in</label>
+        @if (!isEditMode) {
+          <label class="us-check"><input type="checkbox" [(ngModel)]="currentUser.sendInvite" id="userSendInvite" [disabled]="!currentUser.isActive"> Email them a sign-in link</label>
+          <span class="form-hint">The email has the sign-in address and username. Share the password another way.</span>
+        }
         <details class="us-adv">
           <summary>Advanced</summary>
           <p class="form-hint">Link a Git account so this person can sign in with GitHub or GitLab.</p>

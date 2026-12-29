@@ -151,7 +151,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [ "platform/api", "sdk-node" ]
+        # The browser SDKs build and run their node:test suites (consent, replay, heatmaps).
+        package: [ "platform/api", "sdk-node", "sdk-react", "sdk-angular" ]
     defaults:
       run:
         working-directory: ${{ matrix.package }}

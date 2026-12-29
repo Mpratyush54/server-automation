@@ -55,7 +55,11 @@ interface QuotaBar {
         </div>
         <div>
           <h3 class="stat-label">Bandwidth</h3>
-          <div class="stat">{{ report.totals.ingressBandwidthGb | number:'1.2-2' }} <span class="hint">GB</span></div>
+          @if (report.bandwidthAvailable === false) {
+            <p class="hint" data-testid="bandwidth-unavailable">Bandwidth needs the monitoring stack</p>
+          } @else {
+            <div class="stat">{{ report.totals.ingressBandwidthGb | number:'1.2-2' }} <span class="hint">GB</span></div>
+          }
         </div>
         <div>
           <h3 class="stat-label">Build time</h3>
@@ -193,7 +197,7 @@ export class ProjectUsageComponent implements OnChanges {
         bandwidthGb: q.bandwidthGb,
       };
     } catch (err: any) {
-      this.error = errorText(err) || 'Could not load usage';
+      this.error = errorText(err, 'Could not load usage');
     }
   }
 
@@ -204,7 +208,7 @@ export class ProjectUsageComponent implements OnChanges {
       this.toast.ok('Quotas saved');
       await this.load();
     } catch (err: any) {
-      this.toast.error(errorText(err) || 'Could not save quotas');
+      this.toast.apiError(err, 'Could not save quotas');
     } finally {
       this.busy = false;
     }
@@ -220,7 +224,7 @@ export class ProjectUsageComponent implements OnChanges {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      this.toast.error(errorText(err) || 'Export failed');
+      this.toast.apiError(err, 'Export failed');
     }
   }
 }

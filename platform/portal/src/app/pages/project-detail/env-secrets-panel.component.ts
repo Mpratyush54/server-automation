@@ -1,13 +1,18 @@
 import { Component, Input, OnChanges, SimpleChanges, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { catchError, forkJoin, map, of } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import { errorText } from '../../shared/feedback/feedback.service';
 
 /**
  * Settings panel for the Secrets Cairn writes into every environment:
  *  - the project's registry pull credential (cairn-registry, plus optional extra names for
  *    manifests that set their own imagePullSecrets), entered once and written right away;
- *  - the environment-bound SDK token in cairn-sdk, which can be rotated here.
+ *  - the environment-bound SDK token in cairn-sdk, which can be rotated here;
+ *  - Secrets users made themselves before Cairn managed these (found from the workloads only):
+ *    pull secrets can be adopted as extra names after a dry run, SDK secrets get the manifest
+ *    lines to change; removing old Secrets is `platformctl secrets migrate --apply` on the server.
  * The stored registry token is never shown again after saving.
  */
 @Component({
@@ -101,6 +106,85 @@ import { ApiService } from '../../services/api.service';
         @if (rotateError) { <p class="error" role="alert">{{ rotateError }}</p> }
       </div>
     </section>
+
+    <section id="secret-migration" class="card card-flush" aria-labelledby="set-migration-title">
+      <div class="card-header"><h2 id="set-migration-title">Secrets you made yourself</h2></div>
+      <div class="panel-body">
+        <p class="hint">
+          Before Cairn wrote <span class="mono">cairn-registry</span> and <span class="mono">cairn-sdk</span>, apps needed pull and SDK secrets of their own.
+          Cairn looks at your workloads to find the ones it can replace. It never reads their values.
+          <a href="https://cairnpaas.dev/docs/guides/migrate-to-managed-secrets" target="_blank" rel="noopener">Learn more</a>
+        </p>
+        <button type="button" class="btn btn-sm" (click)="checkMigration()" [disabled]="migrationBusy || !environments.length">
+          {{ migrationBusy === 'check' ? 'Checking…' : 'Check environments' }}
+        </button>
+        @if (migrationChecked && !migrationFound) {
+          <p class="hint" role="status" data-testid="migration-none">No workload uses a secret that Cairn manages for you now.</p>
+        }
+        @for (r of migration; track r.environmentId) {
+          @if (r.error) {
+            <p class="warn" role="status">{{ r.environment }}: {{ r.error }}</p>
+          } @else if (r.items?.length || r.unverified?.length) {
+            <div class="stack" [attr.data-testid]="'migration-' + r.environment">
+              <h3>{{ r.environment }}</h3>
+              @for (item of r.items; track item.kind + item.secret) {
+                @if (item.kind === 'registry') {
+                  <div>
+                    <p>
+                      <span class="mono">{{ item.secret }}</span> pulls images from <span class="mono">{{ item.hosts.join(', ') }}</span>
+                      <span class="secondary">· used by {{ item.workloads.join(', ') }}</span>
+                    </p>
+                    @if (item.status === 'adopt') {
+                      <p class="hint">Cairn can write it for you under the same name, so your manifests stay as they are.</p>
+                      @if (canManage) {
+                        @if (adoptPlan?.secret === item.secret) {
+                          <p class="hint" role="status">{{ adoptPlan?.text }}</p>
+                          <div class="inline-form">
+                            <button type="button" class="btn btn-sm btn-primary" (click)="confirmAdopt()" [disabled]="migrationBusy">
+                              {{ migrationBusy === 'adopt' ? 'Adopting…' : 'Confirm' }}
+                            </button>
+                            <button type="button" class="btn btn-sm" (click)="adoptPlan = null" [disabled]="migrationBusy">Cancel</button>
+                          </div>
+                        } @else {
+                          <button type="button" class="btn btn-sm" (click)="planAdopt(item.secret)" [disabled]="migrationBusy">Let Cairn manage {{ item.secret }}</button>
+                        }
+                      }
+                    } @else if (item.status === 'listed') {
+                      <p class="hint">Cairn already writes this name. If your own copy is still in place, replace it on the server with
+                        <span class="mono">platformctl secrets migrate --apply</span>.</p>
+                    } @else {
+                      <p class="hint">Save the registry credential above first; Cairn then writes this name for you.</p>
+                    }
+                  </div>
+                } @else {
+                  <div>
+                    <p>
+                      <span class="mono">{{ item.secret }}</span> holds <span class="mono">{{ item.keys.join(', ') }}</span>
+                      <span class="secondary">· used by {{ item.workloads.join(', ') }}</span>
+                    </p>
+                    <p class="hint">Use <span class="mono">cairn-sdk</span> instead. Change these lines in your manifests and deploy:</p>
+                    <ul class="hint">
+                      @for (line of item.manifest; track line) { <li class="mono">{{ line }}</li> }
+                    </ul>
+                    <p class="hint">Once nothing uses <span class="mono">{{ item.secret }}</span>, remove it and revoke its token on the server with
+                      <span class="mono">platformctl secrets migrate --apply</span>.</p>
+                  </div>
+                }
+              }
+              @if (r.unverified?.length) {
+                <p class="hint">
+                  Loaded whole, so Cairn cannot tell whether they hold an SDK token:
+                  @for (u of r.unverified; track u.secret; let last = $last) { <span class="mono">{{ u.secret }}</span>{{ last ? '.' : ', ' }} }
+                  Check them on the server with <span class="mono">{{ r.command }}</span>.
+                </p>
+              }
+            </div>
+          }
+        }
+        @if (migrationMessage) { <p class="hint" role="status">{{ migrationMessage }}</p> }
+        @if (migrationError) { <p class="error" role="alert">{{ migrationError }}</p> }
+      </div>
+    </section>
   `,
 })
 export class EnvSecretsPanelComponent implements OnChanges {
@@ -119,6 +203,18 @@ export class EnvSecretsPanelComponent implements OnChanges {
   error = '';
   rotateMessage = '';
   rotateError = '';
+  /** Hand-made Secrets per environment (GET .../secret-migration), after "Check environments". */
+  migration: any[] = [];
+  migrationChecked = false;
+  migrationBusy: '' | 'check' | 'adopt' = '';
+  /** The adoption waiting for confirmation, with the dry run's description. */
+  adoptPlan: { secret: string; text: string } | null = null;
+  migrationMessage = '';
+  migrationError = '';
+
+  get migrationFound(): boolean {
+    return this.migration.some((r) => r.error || r.items?.length || r.unverified?.length);
+  }
 
   /** GitHub Container Registry (the default host). */
   get isGhcr(): boolean {
@@ -162,7 +258,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
 
   private fail(err: any): void {
     this.busy = '';
-    this.error = err?.error?.error || 'Something went wrong. Try again.';
+    this.error = errorText(err, 'Something went wrong. Try again.');
   }
 
   saveRegistry(): void {
@@ -206,6 +302,59 @@ export class EnvSecretsPanelComponent implements OnChanges {
     });
   }
 
+  /** Ask every environment which hand-made Secrets its workloads use (read-only). */
+  checkMigration(): void {
+    this.migrationBusy = 'check';
+    this.migrationMessage = '';
+    this.migrationError = '';
+    this.adoptPlan = null;
+    const calls = this.environments.map((env) => this.api.getSecretMigration(this.project.id, env.id).pipe(
+      map((r: any) => ({ ...r, environmentId: env.id, environment: env.name })),
+      catchError((e: any) => of({ environmentId: env.id, environment: env.name, error: errorText(e, 'Could not check this environment.') })),
+    ));
+    forkJoin(calls).subscribe({
+      next: (results) => { this.migration = results; this.migrationChecked = true; this.migrationBusy = ''; },
+      error: () => { this.migrationBusy = ''; this.migrationError = 'Could not check the environments. Try again.'; },
+    });
+  }
+
+  /** Dry run first: show what adopting the name changes before anything is written. */
+  planAdopt(secret: string): void {
+    this.migrationBusy = 'adopt';
+    this.migrationMessage = '';
+    this.migrationError = '';
+    this.api.adoptRegistryAliases(this.project.id, [secret], true).subscribe({
+      next: (r: any) => {
+        this.migrationBusy = '';
+        const names = (r?.extraSecretNames || []).join(', ');
+        this.adoptPlan = {
+          secret,
+          text: `Cairn adds ${secret} to "Also create as" (${names}) and writes it in every environment from the saved credential. Where your own ${secret} still exists, Cairn leaves it until you replace it on the server.`,
+        };
+      },
+      error: (e: any) => { this.migrationBusy = ''; this.migrationError = errorText(e, 'Could not prepare the change. Try again.'); },
+    });
+  }
+
+  confirmAdopt(): void {
+    const plan = this.adoptPlan;
+    if (!plan) return;
+    this.migrationBusy = 'adopt';
+    this.api.adoptRegistryAliases(this.project.id, [plan.secret], false).subscribe({
+      next: (r: any) => {
+        this.migrationBusy = '';
+        this.adoptPlan = null;
+        this.registry = { ...(this.registry || {}), extraSecretNames: r?.extraSecretNames || [] };
+        this.form.extraNames = (r?.extraSecretNames || []).join(', ');
+        this.migrationMessage = r?.next || `Cairn now writes ${plan.secret} in every environment.`;
+        for (const res of this.migration) {
+          for (const item of res.items || []) if (item.kind === 'registry' && item.secret === plan.secret) item.status = 'listed';
+        }
+      },
+      error: (e: any) => { this.migrationBusy = ''; this.migrationError = errorText(e, 'Could not adopt the name. Try again.'); },
+    });
+  }
+
   rotate(env: any): void {
     this.busy = `rotate:${env.id}`;
     this.rotateMessage = '';
@@ -217,7 +366,7 @@ export class EnvSecretsPanelComponent implements OnChanges {
       },
       error: (e: any) => {
         this.busy = '';
-        this.rotateError = e?.error?.error || 'Could not rotate the token. Try again.';
+        this.rotateError = errorText(e, 'Could not rotate the token. Try again.');
       },
     });
   }

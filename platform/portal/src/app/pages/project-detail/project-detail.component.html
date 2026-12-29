@@ -166,6 +166,9 @@
           @for (problem of deployCheckErrors; track $index) {
             <p class="error" role="alert" data-testid="deploy-check-error">{{ problem }}</p>
           }
+          @if (deployFitWarning) {
+            <p class="warn" role="status" data-testid="deploy-fit-warning">{{ deployFitWarning }} The deploy can start, but new pods may wait in Pending.</p>
+          }
           @if (deployOperationId) {
             <app-operation-progress [operationId]="deployOperationId" title="Deploy"
               (finished)="loadDeployments()"></app-operation-progress>
@@ -182,7 +185,15 @@
       <section class="card card-flush" aria-labelledby="history-title">
         <div class="card-header">
           <h2 id="history-title">History</h2>
-          <button type="button" class="btn btn-sm btn-ghost" (click)="loadDeployments()">Refresh</button>
+          <div class="history-tools">
+            @if (skippedCount) {
+              <label class="history-toggle">
+                <input type="checkbox" name="showSkipped" [(ngModel)]="showSkipped">
+                Show skipped pushes ({{ skippedCount }})
+              </label>
+            }
+            <button type="button" class="btn btn-sm btn-ghost" (click)="loadDeployments()">Refresh</button>
+          </div>
         </div>
         <div class="table-scroll">
           <table>
@@ -196,7 +207,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (dep of deployments; track dep.id ?? $index) {
+              @for (dep of historyDeployments; track dep.id ?? $index) {
                 <tr>
                   <td>
                     {{ dep.version }}
@@ -204,6 +215,9 @@
                       <span class="cell-sub">No build ran for this push</span>
                     } @else if (depSource(dep)) {
                       <span class="cell-sub">{{ depSource(dep) }}</span>
+                      @if (dep.imageTag) {
+                        <span class="cell-sub">Image <span class="mono">{{ dep.imageTag }}</span></span>
+                      }
                     } @else {
                       <span class="cell-sub">Image <span class="mono">{{ dep.imageTag }}</span></span>
                     }
@@ -242,7 +256,7 @@
                   </td>
                 </tr>
               }
-              @if (deployments.length === 0) {
+              @if (historyDeployments.length === 0) {
                 <tr class="empty-row"><td colspan="5">Nothing deployed yet. Each deployment appears here so you can roll back to it later.</td></tr>
               }
             </tbody>
@@ -290,7 +304,7 @@
     @if (project) { <div id="releases"><app-releases-panel [projectId]="project.id" /></div> }
 
     <div id="gitops" class="stack">
-      <app-argocd-panel [project]="project" [status]="argoStatus" (reload)="loadArgoStatus()" />
+      <app-argocd-panel [project]="project" [statuses]="argoStatuses" (reload)="loadArgoStatus()" />
       <!-- Live resource topology (#31): lazy chunk, loaded when scrolled into view -->
       @if (project?.id) {
         @defer (on viewport) {
@@ -320,7 +334,7 @@
               </div>
               <dl class="facts">
                 <dt>Address</dt>
-                <dd>@if (env.domain) { <a class="mono" href="https://{{ env.domain }}" target="_blank" rel="noopener">{{ env.domain }}</a> } @else { <span class="muted">None. Set a domain in Configuration.</span> }</dd>
+                <dd>@if (env.domain) { <a class="mono" href="https://{{ env.domain }}" target="_blank" rel="noopener">{{ env.domain }}</a>@if (env.customDomain) { <span class="muted text-sm"> custom domain</span> } } @else { <span class="muted">None. Set a domain in Configuration.</span> }</dd>
                 <dt title="The isolated space this environment runs in on the server">Namespace</dt>
                 <dd class="mono">{{ env.namespace }}</dd>
               </dl>
@@ -329,6 +343,9 @@
               }
               <app-autoscaling [projectId]="project.id" [environmentId]="env.id" [preview]="env.name === 'preview'" [canEdit]="role === 'admin' || role === 'devops'" />
               <app-container-resources [projectId]="project.id" [environmentId]="env.id" [canEdit]="role === 'admin' || role === 'devops'" />
+              @if (env.name !== 'preview') {
+                <app-environment-domain [projectId]="project.id" [env]="env" [projectDomain]="project.domain" [canEdit]="role === 'admin' || role === 'devops'" />
+              }
               <app-environment-runtime [projectId]="project.id" [environmentId]="env.id" />
             </li>
           }
@@ -368,7 +385,7 @@
           </div>
           <div class="cfg-field">
             <input id="settings-domain" [(ngModel)]="projectSettings.domain" placeholder="example.com" autocomplete="off">
-            <span class="form-hint">No domain yet? Use <span class="mono">&lt;server-ip&gt;.sslip.io</span>, which works without DNS.</span>
+            <span class="form-hint">No domain yet? Use <span class="mono">&lt;server-ip&gt;.sslip.io</span>, which works without DNS. A change is checked against DNS before it is saved. Environments with a custom domain keep it.</span>
             @if ((project?.environments || []).length && project?.domain) {
               <ul class="cfg-hosts" aria-label="Environment addresses">
                 @for (e of project.environments; track e.id || e.name) {
@@ -391,6 +408,16 @@
           </div>
         </div>
       </div>
+      @if (domainDnsReport) {
+        <div class="panel-body" data-testid="domain-dns-check">
+          <div class="notice notice-warn" role="alert">{{ domainDnsMessage }}</div>
+          <app-dns-check-table [report]="domainDnsReport" />
+          <div class="actions">
+            <button type="button" class="btn btn-sm" (click)="saveProjectSettings()" [disabled]="savingSettings">Check again</button>
+            <button type="button" class="btn btn-sm btn-ghost" (click)="saveProjectSettings(true)" [disabled]="savingSettings">Save anyway</button>
+          </div>
+        </div>
+      }
       <div class="cfg-footer">
         @if (role === 'developer') { <span class="muted">Only owners and DevOps can change these.</span> }
         <button type="button" class="btn btn-primary" (click)="saveProjectSettings()" [disabled]="savingSettings || role === 'developer'">
@@ -434,16 +461,15 @@
               <div class="panel-body">
                 <div class="form-group">
                   <label for="provision-env">Environment</label>
-                  <select id="provision-env" [(ngModel)]="newDb.dbType">
-                    <option value="production">Production</option>
-                    <option value="staging">Staging</option>
-                    <option value="preview">Preview / feature</option>
+                  <select id="provision-env" [(ngModel)]="provisionEnv" [disabled]="!(project.environments || []).length">
+                    @for (env of project.environments || []; track env.id) { <option [value]="env.name">{{ env.name }}</option> }
                   </select>
+                  @if (!(project.environments || []).length) { <span class="form-hint">This project has no environments yet. Add one first.</span> }
                   <span class="form-hint">Creates a private PostgreSQL database for this environment and gives the password to your app as a secret. <a href="https://cairnpaas.dev/docs/guides/databases" target="_blank" rel="noopener">Learn more</a></span>
                 </div>
               </div>
               <div class="panel-footer">
-                <button type="button" class="btn" (click)="provisionDb(newDb.dbType)" [disabled]="provisioningDb">
+                <button type="button" class="btn" (click)="provisionDb(provisionEnv)" [disabled]="provisioningDb || !provisionEnv">
                   {{ provisioningDb ? 'Creating…' : 'Create database' }}
                 </button>
               </div>
@@ -460,6 +486,8 @@
               <thead>
                 <tr>
                   <th>Type</th>
+                  <th>Database</th>
+                  <th>Environment</th>
                   <th>Status</th>
                   <th>Max connections</th>
                   <th>In use / idle</th>
@@ -470,13 +498,18 @@
                 @for (db of dbConnections; track db.id ?? $index) {
                   <tr>
                     <td><span class="badge">{{ dbTypeLabel(db.dbType) }}</span></td>
+                    <td>
+                      <span class="mono">{{ db.name || db.databaseName || '—' }}</span>
+                      @if (db.host) { <span class="cell-sub mono">{{ db.host }}{{ db.port ? ':' + db.port : '' }}</span> }
+                    </td>
+                    <td>{{ environmentName(db.environmentId) }}</td>
                     <td><span class="status" [class.status-ok]="db.status === 'connected'" [class.status-down]="db.status !== 'connected'">{{ db.status | titlecase }}</span></td>
                     <td>{{ db.poolSize }}</td>
                     <td class="mono">{{ db.activeCount || 0 }} / {{ db.idleCount || 0 }}</td>
                     <td>
                       <div class="actions row-actions">
                         <button type="button" class="btn btn-sm" (click)="testDbConnection(db.id)" [disabled]="testingDbId === db.id">
-                          {{ testingDbId === db.id ? 'Testing…' : 'Test' }}
+                          {{ testingDbId === db.id ? 'Checking…' : 'Check' }}
                         </button>
                         @if (role === 'devops') {
                           <button type="button" class="btn btn-sm btn-danger" (click)="deleteDbConnection(db.id)">Remove</button>
@@ -486,7 +519,7 @@
                   </tr>
                 }
                 @if (dbConnections.length === 0) {
-                  <tr class="empty-row"><td colspan="5">No databases yet. A database keeps your app's data between deployments.@if (role === 'devops') { Create one above for an environment.} @else { Ask a DevOps member to create one.}</td></tr>
+                  <tr class="empty-row"><td colspan="7">No databases yet. A database keeps your app's data between deployments.@if (role === 'devops') { Create one above for an environment.} @else { Ask a DevOps member to create one.}</td></tr>
                 }
               </tbody>
             </table>
@@ -494,16 +527,63 @@
         </section>
       </div>
 
-      @if (role === 'devops') {
-        <section class="card card-flush" aria-labelledby="backups-title">
-          <div class="card-header">
-            <h2 id="backups-title">Backups</h2>
+      <section class="card card-flush" aria-labelledby="backups-title">
+        <div class="card-header">
+          <h2 id="backups-title">Backups</h2>
+          <button type="button" class="btn btn-sm btn-ghost" (click)="loadBackups()">Refresh</button>
+        </div>
+        <div class="backup-coverage" data-testid="backup-coverage">
+          @if (coverage; as cov) {
+            @if (cov.off) {
+              <p>Nightly backups are not set up. An admin can turn them on with <code>sudo platformctl backup schedule</code>.</p>
+            } @else {
+              @if (cov.included) {
+                <p>This project's databases are included in Cairn's nightly backup.</p>
+              }
+              @if (cov.lastRunAt) {
+                <p>
+                  Last backup: {{ cov.lastRunAt | date:'medium' }}
+                  (<span [class.text-ok]="!cov.lastRunFailed" [class.text-down]="cov.lastRunFailed">{{ cov.lastRunFailed ? 'failed' : 'passed' }}</span>).
+                </p>
+              } @else {
+                <p>No nightly backup has run yet.</p>
+              }
+              @if (cov.lastRunFailed) {
+                <p class="text-down" role="alert">
+                  The last backup failed.
+                  @if (cov.lastSuccessAt) { The last good one is from {{ cov.lastSuccessAt | date:'medium' }}. } @else { No backup has passed yet. }
+                  Ask an admin to check the backup job.
+                </p>
+              }
+              @if (cov.stale) {
+                <p class="text-down" role="alert">{{ cov.stale }} Ask an admin to check the nightly backup job.</p>
+              }
+              @if (cov.localOnly) {
+                <p class="text-warn">Backups are stored only on this server. If the server is lost, the backups are lost too.</p>
+              }
+            }
+            @if (cov.pointInTime; as pitr) {
+              <p>
+                You can restore the database to any moment from {{ pitr.from | date:'medium' }}
+                to {{ pitr.to ? (pitr.to | date:'medium') : 'now' }}.
+              </p>
+            }
+            <p class="muted">
+              An admin restores from these backups on the server with <code>sudo platformctl backup restore</code>.
+              <a href="/docs/operations/backups">How backups work</a>
+            </p>
+          } @else if (coverageError) {
+            <p class="muted">{{ coverageError }}</p>
+          }
+        </div>
+        @if (role === 'devops') {
+          <div class="card-header backup-manual-header">
+            <h3 id="manual-backups-title">Manual backups</h3>
             <div class="actions">
               <input class="backup-input" [(ngModel)]="backupDbName" placeholder="Database name" aria-label="Database name to back up">
               <button type="button" class="btn btn-sm" (click)="triggerBackup()" [disabled]="backupInProgress">
                 {{ backupInProgress ? 'Backing up…' : 'Back up now' }}
               </button>
-              <button type="button" class="btn btn-sm btn-ghost" (click)="loadBackups()">Refresh</button>
             </div>
           </div>
           <div class="table-scroll">
@@ -533,13 +613,13 @@
                   </tr>
                 }
                 @if (dbBackups.length === 0) {
-                  <tr class="empty-row"><td colspan="8">No backups yet. A backup lets you undo a bad change to a database: type its name above and choose Back up now. <a href="https://cairnpaas.dev/docs/operations/backups" target="_blank" rel="noopener">Learn more</a></td></tr>
+                  <tr class="empty-row"><td colspan="8">No manual backups yet. Take one before a risky change: type the database name above and choose Back up now.</td></tr>
                 }
               </tbody>
             </table>
           </div>
-        </section>
-      }
+        }
+      </section>
     </div>
 
     <div id="storage" class="stack">
@@ -579,7 +659,11 @@
                   <td class="secondary">{{ file.createdAt | date:'short' }}</td>
                   <td>
                     <div class="actions">
-                      <a [href]="file.cdnUrl" target="_blank" rel="noopener" class="btn btn-sm">Download</a>
+                      <button type="button" class="btn btn-sm" (click)="downloadFile(file)" [disabled]="!file.cdnUrl || downloadingFileId === file.id"
+                        [attr.title]="file.cdnUrl ? null : 'The upload was not finished, so there is nothing to download yet.'">
+                        {{ downloadingFileId === file.id ? 'Downloading…' : 'Download' }}
+                      </button>
+                      @if (!file.cdnUrl) { <span class="cell-sub">Upload not finished</span> }
                       <button type="button" class="btn btn-sm btn-danger" (click)="deleteFile(file.id)">Delete</button>
                     </div>
                   </td>
@@ -623,6 +707,9 @@
       @case ('errors') {
         @defer (on immediate) {
           <app-errors [projectId]="project.id" [embedded]="true" [issueId]="monitoringIssue" />
+        }
+        @defer (on immediate) {
+          <app-bug-reports [projectId]="project.id" />
         }
       }
       @case ('logs') {
@@ -774,18 +861,23 @@
           <div class="grid-3">
             <section class="card">
               <h2 class="stat-label">CPU average</h2>
-              <div class="stat">{{ aggregatedMetrics.cpuAvg | number:'1.1-1' }}%</div>
-              <p class="hint">Last 100 heartbeats</p>
+              <div class="stat">@if (aggregatedMetrics.cpuAvg != null) { {{ aggregatedMetrics.cpuAvg | number:'1.1-1' }}% } @else { — }</div>
+              <p class="hint">@if (aggregatedMetrics.samples) { Last {{ aggregatedMetrics.samples }} heartbeats. Percent of one core. } @else { No heartbeats yet }</p>
             </section>
             <section class="card">
               <h2 class="stat-label">Memory average</h2>
-              <div class="stat">{{ aggregatedMetrics.memoryAvg | number:'1.1-1' }} MB</div>
+              <div class="stat">@if (aggregatedMetrics.memoryAvg != null) { {{ aggregatedMetrics.memoryAvg | number:'1.1-1' }} MB } @else { — }</div>
               <p class="hint">Resident memory</p>
             </section>
             <section class="card">
               <h2 class="stat-label">Error rate (5xx)</h2>
-              <div class="stat" [class.text-down]="aggregatedMetrics.errorRate > 0">{{ aggregatedMetrics.errorRate | number:'1.2-2' }}%</div>
-              <p class="hint">Share of responses with a 5xx status</p>
+              @if (aggregatedMetrics.errorRate != null) {
+                <div class="stat" [class.text-down]="aggregatedMetrics.errorRate > 0">{{ aggregatedMetrics.errorRate | number:'1.2-2' }}%</div>
+                <p class="hint">Share of responses with a 5xx status</p>
+              } @else {
+                <div class="stat">No data</div>
+                <p class="hint">Needs request counts from the SDK metrics middleware</p>
+              }
             </section>
           </div>
           <section class="card card-flush" aria-labelledby="heartbeats-title">
@@ -799,11 +891,11 @@
                   @for (m of metrics; track $index) {
                     <tr>
                       <td>{{ m.timestamp | date:'mediumTime' }}</td>
-                      <td>{{ m.cpuPct | number:'1.1-1' }}%</td>
-                      <td>{{ m.memoryMb | number:'1.0-0' }} MB</td>
-                      <td>{{ m.uptimeS }}s</td>
-                      <td>{{ m.avgResponseMs }} ms <span class="muted">p95 {{ m.p95ResponseMs }} ms</span></td>
-                      <td>4xx {{ m.errors4xx }} · 5xx {{ m.errors5xx }}</td>
+                      <td>@if (m.cpuPct != null) { {{ m.cpuPct | number:'1.1-1' }}% } @else { — }</td>
+                      <td>@if (m.memoryMb != null) { {{ m.memoryMb | number:'1.0-0' }} MB } @else { — }</td>
+                      <td>@if (m.uptimeS != null) { {{ m.uptimeS }}s } @else { — }</td>
+                      <td>@if (m.avgResponseMs != null) { {{ m.avgResponseMs }} ms <span class="muted">p95 {{ m.p95ResponseMs ?? '—' }} ms</span> } @else { — }</td>
+                      <td>@if (m.errors4xx != null || m.errors5xx != null) { 4xx {{ m.errors4xx ?? '—' }} · 5xx {{ m.errors5xx ?? '—' }} } @else { — }</td>
                     </tr>
                   }
                   @if (metrics.length === 0) {

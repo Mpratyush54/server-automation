@@ -79,15 +79,28 @@ describe('buildPageItems role filtering', () => {
     expect(routes(items)).not.toContain('/users');
     expect(routes(items)).not.toContain('/infrastructure');
     const settings = items.filter((i) => i.route === '/settings' && i.queryParams);
-    expect(settings.map((i) => i.queryParams!['tab'])).toEqual(['integrations']);
+    expect(settings.map((i) => i.queryParams!['tab'])).toEqual(['integrations', 'capacity']);
     expect(routes(items)).toEqual(jasmine.arrayContaining(['/dashboard', '/projects', '/observability', '/alerting', '/profile', '/settings']));
   });
 
-  it('shows everything to devops/admin', () => {
-    const items = buildPageItems({ isDevOps: true, canManageUsers: true });
+  it('shows everything to admins', () => {
+    const items = buildPageItems({ isDevOps: true, canManageUsers: true, isAdmin: true });
     expect(routes(items)).toEqual(jasmine.arrayContaining(['/users', '/infrastructure']));
     const tabs = items.filter((i) => i.route === '/settings' && i.queryParams).map((i) => i.queryParams!['tab']);
-    expect(tabs).toEqual(['login', 'integrations', 'smtp', 'storage', 'rotate', 'security']);
+    expect(tabs).toEqual(['login', 'integrations', 'capacity', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns', 'license', 'upgrade']);
+  });
+
+  it('hides Settings: Email from devops users who are not admins', () => {
+    const items = buildPageItems({ isDevOps: true, canManageUsers: true, isAdmin: false });
+    const tabs = items.filter((i) => i.route === '/settings' && i.queryParams).map((i) => i.queryParams!['tab']);
+    expect(tabs).toEqual(['login', 'integrations', 'capacity', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns']);
+  });
+
+  it('finds Settings tabs by their own words', () => {
+    const items = buildPageItems({ isDevOps: true, canManageUsers: true, isAdmin: true });
+    expect(rankItems('dns records', items)[0].queryParams).toEqual({ tab: 'dns' });
+    expect(rankItems('recovery backups', items)[0].queryParams).toEqual({ tab: 'backups' });
+    expect(rankItems('upgrade', items)[0].queryParams).toEqual({ tab: 'upgrade' });
   });
 
   it('finds Observability by the word monitoring', () => {

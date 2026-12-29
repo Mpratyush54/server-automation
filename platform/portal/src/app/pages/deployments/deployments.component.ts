@@ -31,7 +31,10 @@ export class DeploymentsComponent implements OnInit {
   async ngOnInit() {
     try {
       const projects = await firstValueFrom(this.api.getProjects()) as any[];
-      this.deployments = projects.flatMap((p: any) => (p.deployments || []).map((d: any) => ({ ...d, projectName: p.name })));
+      // Pushes that started nothing stay out of this list (see a project's history to show them).
+      this.deployments = projects.flatMap((p: any) => (p.deployments || [])
+        .filter((d: any) => !deploymentNeverRan(d))
+        .map((d: any) => ({ ...d, projectName: p.name })));
     } catch { this.deployments = []; }
   }
 

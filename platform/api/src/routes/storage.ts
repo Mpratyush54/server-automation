@@ -14,6 +14,15 @@ import { UPLOADS_DIR, containedUploadPath } from '../lib/upload-store';
 
 export { UPLOADS_DIR, containedUploadPath };
 const PRESIGN_TTL_SECONDS = 900;
+/** Longest signed download link (S3 SigV4 allows at most 7 days). */
+const PRESIGN_MAX_TTL_SECONDS = 7 * 24 * 3600;
+
+/** `?expiresIn=` seconds for a signed download link: 60 s to 7 days, default 15 minutes. */
+export function presignTtl(raw: unknown): number {
+  const n = Number(raw);
+  if (raw === undefined || raw === '' || !Number.isFinite(n)) return PRESIGN_TTL_SECONDS;
+  return Math.min(PRESIGN_MAX_TTL_SECONDS, Math.max(60, Math.floor(n)));
+}
 const MAX_UPLOAD_BYTES = Number(process.env.STORAGE_MAX_UPLOAD_BYTES) || 100 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Types that are safe to render inline from the API origin. Everything else is served as a download. */
@@ -271,9 +280,12 @@ router.get('/storage/file/:id', sdkOrUserAuthenticate, async (req: Request, res:
 
     const key = objectKey(file);
     const store = await fileUploadStore(file);
-    if (key && req.query.presigned === '1') {
-      const presignedUrl = store.presign('GET', key, PRESIGN_TTL_SECONDS);
-      if (presignedUrl) return res.json({ url: presignedUrl, expiresIn: PRESIGN_TTL_SECONDS });
+    if (req.query.presigned === '1') {
+      const expiresIn = presignTtl(req.query.expiresIn);
+      const presignedUrl = key ? store.presign('GET', key, expiresIn) : null;
+      if (presignedUrl) return res.json({ url: presignedUrl, expiresIn });
+      // Asked for a link, not the bytes: say so instead of streaming the file.
+      return res.status(501).json({ error: 'This file store cannot make signed links.', code: 'presign_unsupported' });
     }
     let body: NodeJS.ReadableStream | null = key ? await store.get(key) : null;
     if (!body) {

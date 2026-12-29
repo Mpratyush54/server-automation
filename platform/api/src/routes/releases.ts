@@ -5,7 +5,7 @@ import { connectMongo } from '../config/mongoose';
 import { Deployment } from '../entities/Deployment';
 import { Environment } from '../entities/Environment';
 import { ApiMetricModel } from '../schemas/ApiMetric';
-import { ErrorDocModel } from '../schemas/ErrorDoc';
+import { countNewErrorIssues } from '../lib/error-tracking';
 import { AuthenticatedRequest, expressAuthenticate } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
 import { summarizeReleaseWindow, releaseDelta } from '../lib/release-comparison';
@@ -38,7 +38,7 @@ router.get('/projects/:projectId/releases/:id/comparison', expressAuthenticate, 
       const timestamp = { $gte: new Date(start), $lt: new Date(end) };
       const samples = await ApiMetricModel.find({ ...base, timestamp }).select('durationMs statusCode timestamp').limit(50001).lean();
       if (samples.length > 50000) throw new Error('Window exceeds 50000 samples; choose fewer minutes');
-      const issues = await ErrorDocModel.countDocuments({ ...base, firstSeen: timestamp });
+      const issues = await countNewErrorIssues(ds, base.projectId, base.environment, timestamp.$gte, timestamp.$lt);
       return summarizeReleaseWindow(samples, (end-start)/1000, issues);
     }
     const before = await window(at-width, at);

@@ -289,11 +289,11 @@ export class BackupSetupComponent implements OnInit, OnDestroy {
     } catch (err: any) {
       if (err?.status === 403 && err.error?.code === 'host_operations_disabled') {
         // Turned off on the server since this page loaded: show the commands instead.
-        this.toast.error(err.error.error || 'Portal actions on the server are off.');
+        this.toast.apiError(err, 'Portal actions on the server are off.');
         await this.load();
         return null;
       }
-      this.toast.error(err?.status === 409 ? (err.error?.error || 'Another server task is running. Wait for it to finish.') : `${reason} did not start: ${errorText(err)}`);
+      this.toast.error(err?.status === 409 ? (errorText(err, 'Another server task is running. Wait for it to finish.')) : `${reason} did not start: ${errorText(err)}`);
       return null;
     } finally {
       this.busy = false;

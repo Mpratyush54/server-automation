@@ -3,17 +3,14 @@ import { requireProjectAccess } from '../lib/project-access';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { Router, Request, Response } from 'express';
 import { getDb } from '../config/database';
-import { SmtpConfig } from '../entities/SmtpConfig';
-import { publicSmtpConfig } from '../lib/smtp-secrets';
-import { parseSmtpConfigInput, SmtpInputError } from '../lib/smtp-input';
 import { StorageProvider } from '../entities/StorageProvider';
 import { Project } from '../entities/Project';
 import { User, UserRole } from '../entities/User';
 import { IntegrationSettings } from '../entities/IntegrationSettings';
 import { expressAuthenticate, expressRequireRole, requireRecentMfa, logAudit, AuthenticatedRequest } from '../middleware/auth';
 import {
-  applyIntegrationsToEnv,
   getOrCreateIntegrationSettings,
+  invalidateIntegrationsCache,
   maskSecret,
   publicAuthProviders,
   resolveIntegrations,
@@ -32,48 +29,8 @@ function apiPublicBase(req: Request): string {
 
 const router = Router();
 
-router.get('/settings/smtp', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  try {
-    const ds = await getDb();
-    const configs = await ds.getRepository(SmtpConfig).find();
-    return res.json(configs.map(publicSmtpConfig));
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
-
-router.post('/settings/smtp', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  let input;
-  try {
-    input = parseSmtpConfigInput(req.body);
-  } catch (err: any) {
-    return res.status(400).json({ error: err instanceof SmtpInputError ? err.message : 'invalid SMTP configuration' });
-  }
-  try {
-    const ds = await getDb();
-    const repo = ds.getRepository(SmtpConfig);
-    if (input.isDefault) await repo.update({ isDefault: true }, { isDefault: false });
-    const saved = await repo.save(repo.create(input as Partial<SmtpConfig>));
-    return res.status(201).json(publicSmtpConfig(saved));
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
-
-router.post('/settings/smtp/:id/test', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  try {
-    const ds = await getDb();
-    const config = await ds.getRepository(SmtpConfig).findOne({ where: { id: req.params.id } });
-    if (!config) return res.status(404).json({ error: 'SMTP config not found' });
-    const { testSmtpConnection } = await import('../lib/smtp-service');
-    const result = await testSmtpConnection(config as any, req.body.testTo || config.fromEmail);
-    return res.json(result);
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
-
-router.delete('/settings/smtp/:id', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (req: Request, res: Response) => {
-  try {
-    const ds = await getDb();
-    await ds.getRepository(SmtpConfig).delete(req.params.id);
-    return res.json({ success: true });
-  } catch (err: any) { return res.status(400).json({ error: err.message }); }
-});
+// The SMTP server is managed by routes/email-settings.ts (admin, MFA step-up, audited).
+// The old /settings/smtp endpoints were removed: they let DevOps bypass those checks.
 
 router.use(storageSettingsRouter);
 
@@ -136,7 +93,7 @@ router.post('/projects/:projectId/databases/backup', expressAuthenticate, expres
 
         // SMTP notification
         try {
-          const smtpCfg = await bkpDs.getRepository(SmtpConfig).findOne({ where: { isDefault: true } });
+          const smtpCfg = await (await import('../lib/email-config')).loadDefaultRow();
           if (smtpCfg) {
             const { sendMail, buildBackupEmail } = await import('../lib/smtp-service');
             const devopsUsers = await bkpDs.getRepository(User).find({ where: { role: UserRole.DEVOPS } });
@@ -288,26 +245,41 @@ router.put('/settings/integrations', expressAuthenticate, expressRequireRole([Us
     const ds = await getDb();
     const row = await getOrCreateIntegrationSettings();
     const b = req.body || {};
+    // Text settings: '' or null clears. Secrets: null clears ("Remove" in the portal); '' or a
+    // missing field keeps the saved value (the portal's "leave empty to keep it").
+    const text = (v: unknown) => (v == null ? null : String(v).trim() || null);
+    const cleared: string[] = [];
+    const secret = (key: 'githubClientSecret' | 'githubToken' | 'gitlabClientSecret' | 'gitlabToken' | 'clickupToken') => {
+      const v = b[key];
+      if (v === null) {
+        if (row[key]) cleared.push(key);
+        row[key] = null;
+      } else if (v !== undefined && String(v).trim()) {
+        row[key] = String(v).trim();
+      }
+    };
     if (b.githubLoginEnabled !== undefined) row.githubLoginEnabled = Boolean(b.githubLoginEnabled);
-    if (b.githubClientId !== undefined) row.githubClientId = String(b.githubClientId || '').trim() || null;
-    if (b.githubClientSecret) row.githubClientSecret = String(b.githubClientSecret);
-    if (b.githubToken) row.githubToken = String(b.githubToken);
-    if (b.githubOrg !== undefined) row.githubOrg = String(b.githubOrg || '').trim() || null;
+    if (b.githubClientId !== undefined) row.githubClientId = text(b.githubClientId);
+    secret('githubClientSecret');
+    secret('githubToken');
+    if (b.githubOrg !== undefined) row.githubOrg = text(b.githubOrg);
     if (b.gitlabLoginEnabled !== undefined) row.gitlabLoginEnabled = Boolean(b.gitlabLoginEnabled);
-    if (b.gitlabUrl !== undefined) row.gitlabUrl = String(b.gitlabUrl || '').replace(/\/$/, '') || 'https://gitlab.com';
-    if (b.gitlabClientId !== undefined) row.gitlabClientId = String(b.gitlabClientId || '').trim() || null;
-    if (b.gitlabClientSecret) row.gitlabClientSecret = String(b.gitlabClientSecret);
-    if (b.gitlabToken) row.gitlabToken = String(b.gitlabToken);
-    if (b.gitlabGroup !== undefined) row.gitlabGroup = String(b.gitlabGroup || '').trim() || null;
-    if (b.clickupToken) row.clickupToken = String(b.clickupToken);
-    if (b.clickupListId !== undefined) row.clickupListId = String(b.clickupListId || '').trim() || null;
+    if (b.gitlabUrl !== undefined) row.gitlabUrl = String(b.gitlabUrl || '').trim().replace(/\/+$/, '') || 'https://gitlab.com';
+    if (b.gitlabClientId !== undefined) row.gitlabClientId = text(b.gitlabClientId);
+    secret('gitlabClientSecret');
+    secret('gitlabToken');
+    if (b.gitlabGroup !== undefined) row.gitlabGroup = text(b.gitlabGroup);
+    secret('clickupToken');
+    if (b.clickupListId !== undefined) row.clickupListId = text(b.clickupListId);
     await ds.getRepository(IntegrationSettings).save(row);
-    applyIntegrationsToEnv(await resolveIntegrations());
+    // Readers resolve from the database at use time; other replicas follow within the cache TTL.
+    invalidateIntegrationsCache();
     await logAudit({
       userId: (req as AuthenticatedRequest).user?.id,
       action: 'settings.integrations.updated',
       targetType: 'IntegrationSettings',
       targetId: row.id,
+      ...(cleared.length ? { metadata: { removed: cleared } } : {}),
       ip: req.ip,
     });
     const authUser = (req as AuthenticatedRequest).user;

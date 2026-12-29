@@ -24,12 +24,13 @@ import { AppStatusError, environmentVariableStatus, listEnvironmentEvents, listE
 const app = express().use(router);
 const base = '/projects/project/environments/environment';
 const env: any = { id: 'environment', projectId: 'project', namespace: 'project-production', name: 'production' };
-const repo = { findOne: jest.fn() };
+const repo = { findOne: jest.fn(), find: jest.fn() };
 
 beforeEach(() => {
   jest.clearAllMocks();
   (getDb as jest.Mock).mockResolvedValue({ getRepository: () => repo });
   repo.findOne.mockResolvedValue(env);
+  repo.find.mockResolvedValue([]);
   (requireProjectAccess as jest.Mock).mockResolvedValue({ ok: true });
   (listEnvironmentPods as jest.Mock).mockResolvedValue({ pods: [] });
   (listEnvironmentEvents as jest.Mock).mockResolvedValue({ events: [] });
@@ -72,4 +73,19 @@ it('passes event filters and maps errors', async () => {
   expect(res.body.error).not.toContain('ECONNREFUSED');
   repo.findOne.mockResolvedValueOnce(null);
   expect((await request(app).get(`${base}/pods`).set('x-role', 'viewer')).status).toBe(404);
+});
+
+it('checks Cairn variables for overrides without values for viewers and agent tokens', async () => {
+  repo.find.mockImplementation(async ({ where }: any) => (where.isActive
+    ? [{ key: 'API_KEY', environmentId: null, encryptedValue: 'not-decrypted' }]
+    : [{ key: 'EMAIL_PROVIDER', value: 'ses', environmentId: 'environment', isSecret: false }, { key: 'OTHER_ENV', value: 'x', environmentId: 'staging-id', isSecret: false }]));
+  for (const scopes of [undefined, 'projects:read']) {
+    (environmentVariableStatus as jest.Mock).mockClear();
+    const req = request(app).get(`${base}/env-status`).set('x-role', 'viewer');
+    expect((await (scopes ? req.set('x-scopes', scopes) : req)).status).toBe(200);
+    expect(environmentVariableStatus).toHaveBeenCalledWith(env, undefined, {
+      variables: [{ key: 'EMAIL_PROVIDER', type: 'plain' }, { key: 'API_KEY', type: 'secret' }],
+      revealValues: false,
+    });
+  }
 });

@@ -22,9 +22,9 @@ import {
   dayWindow,
   fetchDayVectors,
   metricsFromPromVectors,
+  periodTotals,
   previousUtcDay,
   roundUsage,
-  sumRollupMetrics,
   utcDay,
 } from './usage-metrics';
 import { DEFAULT_USAGE_PRICES, UsagePrices, parsePrices } from './usage-cost';
@@ -173,7 +173,7 @@ export async function collectUsageDay(
 
   const namespaces = targets.map((t) => t.namespace);
   const hosts = targets.map((t) => t.host).filter((h): h is string => !!h);
-  const { end, hours } = dayWindow(day);
+  const { end } = dayWindow(day);
 
   let vectors: Awaited<ReturnType<typeof fetchDayVectors>>;
   try {
@@ -185,10 +185,9 @@ export async function collectUsageDay(
 
   const { byNamespace, byHost } = metricsFromPromVectors({
     cpuByNs: vectors.cpuByNs,
-    memoryBytesByNs: vectors.memoryBytesByNs,
+    memoryByteSecondsByNs: vectors.memoryByteSecondsByNs,
     pvcBytesByNs: vectors.pvcBytesByNs,
     ingressBytesByHost: vectors.ingressBytesByHost,
-    hours,
   });
 
   const objectBytes = await objectStorageBytesByProject(ds);
@@ -234,17 +233,21 @@ export async function monthToDateMetrics(ds: DataSource, projectId: string, thro
     where: { projectId } as any,
   });
   const inRange = rows.filter((r) => String(r.day).slice(0, 10) >= monthStart && String(r.day).slice(0, 10) <= throughDay);
-  return sumRollupMetrics(
+  // Sum each day across environments first, then take the largest day for storage
+  // (the same totals the usage page shows). A max over single environment rows
+  // missed storage spread over several environments.
+  return periodTotals(
     inRange.map((r) => ({
-      cpuCoreHours: Number(r.cpuCoreHours) || 0,
-      memoryGbHours: Number(r.memoryGbHours) || 0,
-      pvcStorageGb: Number(r.pvcStorageGb) || 0,
-      objectStorageGb: Number(r.objectStorageGb) || 0,
-      ingressBandwidthGb: Number(r.ingressBandwidthGb) || 0,
-      buildMinutes: Number(r.buildMinutes) || 0,
+      day: String(r.day).slice(0, 10),
+      metrics: {
+        cpuCoreHours: Number(r.cpuCoreHours) || 0,
+        memoryGbHours: Number(r.memoryGbHours) || 0,
+        pvcStorageGb: Number(r.pvcStorageGb) || 0,
+        objectStorageGb: Number(r.objectStorageGb) || 0,
+        ingressBandwidthGb: Number(r.ingressBandwidthGb) || 0,
+        buildMinutes: Number(r.buildMinutes) || 0,
+      },
     })),
-    // Storage: average of daily snapshots ≈ sum/days is wrong for quota; use max footprint.
-    { storageMode: 'max' },
   );
 }
 

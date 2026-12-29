@@ -24,12 +24,49 @@ rum: {
   heatmaps: {
     samplingRatio: 0.5,                     // share of sessions, on top of RUM sampling (default 1)
     consent: () => cmp.analyticsAllowed(),  // checked before start and before every send
+    requireConsent: true,                   // or: wait for setConsent({ heatmaps: true })
     subjectId: () => currentUser?.id,       // optional: lets the platform apply consent recorded for this person
   },
 }
 ```
 
 Deploy, click around your app, and open **Monitoring > Users**. Counts can take a few seconds to appear.
+
+> [!IMPORTANT]
+> Heatmaps count every sampled-in visit, but the **page picture** behind them comes from [session replay](frontend-rum.md#record-sessions-session-replay), which records only **1 visit in 10** by default (`replay: { sampleRate: 0.1 }`). While you test, set `replay: { sampleRate: 1 }` so the first visits give the heatmap a page picture, then lower it for production.
+
+## Ask for consent first
+
+Heatmaps can wait for your consent banner. They start on the same page as soon as the visitor agrees, without a reload, the same way session replay does:
+
+```ts
+import { setConsent } from '@mpratyush54/sdk-react'; // or sdk-angular
+
+// The visitor accepted analytics in your banner:
+setConsent({ heatmaps: true });
+// One banner for both:
+setConsent({ replay: true, heatmaps: true });
+// The visitor withdrew consent: capture stops at once and events not yet sent are dropped.
+setConsent({ heatmaps: false });
+```
+
+- Heatmaps wait for consent when your `consent` callback says no at page load, or when you set `requireConsent: true`. Without either, they start right away, as before.
+- The decision is kept on the device (`localStorage`), so the next visit starts without asking again. An explicit `setConsent` decision wins over the `consent` callback.
+- `setConsent` can be called before RUM has started; the decision is applied when it starts.
+- Do Not Track and Global Privacy Control still turn heatmaps off, whatever `setConsent` says.
+
+## Nothing shows up?
+
+When **Pages** is empty, the panel says why, from what the SDK reported:
+
+| The panel says | What to do |
+|---|---|
+| Set `heatmaps: true` | No browser SDK has reported heatmaps turned on. Add `heatmaps: true` (or options) to the `rum` option and deploy. |
+| No visitor has given consent yet | Heatmaps are on but waiting for consent. Call `setConsent({ heatmaps: true })` when a visitor accepts, or check your `consent` callback. |
+| **Allow analytics by default** is off | The project's privacy setting makes the platform discard heatmap events from visitors with no recorded consent. Turn it on under the project's **Settings > Privacy**, or record consent per visitor with `subjectId`. |
+| A visitor gave consent a moment ago | Counts are written in batches every few seconds. Wait a minute and reload. |
+
+Also check that RUM itself runs: Do Not Track, RUM sampling (`samplingRatio`) and a missing telemetry block all turn heatmaps off too. See [browser monitoring](frontend-rum.md).
 
 ## Read a heatmap
 
@@ -63,6 +100,7 @@ See [Privacy and data retention](../operations/telemetry-privacy.md).
 - Tokens: the ingest accepts a long-lived, write-only **browser** SDK token (create one under the project's **Settings > SDK tokens**, kind *Browser*), or the short-lived RUM browser token (`telemetry.browserToken`, tied to allowed origins). The SDK uses `telemetry.heatmapsEndpoint` and `telemetry.heatmapsToken`, falling back to `browserToken`. You can also set `endpoint` and `token` in the heatmap options. The project always comes from the token, never from the request body.
 - Batching: events are sent every 5 seconds or every 100 events, with `keepalive` on page hide. Network errors, 429 and 5xx keep the events and back off (honouring `Retry-After`). 400 and 413 drop the batch. 401, 403 or a `consent: false` reply stop capture for that page load.
 - The API also discards batches that carry `DNT: 1` or `Sec-GPC: 1`.
+- Status report: once per browser session and state, the SDK sends `POST /api/sdk/heatmap/status` with `{ "heatmaps": { "enabled": true, "consent": "granted" | "pending" | "denied" } }`, and the replay controller sends `POST /api/sdk/replay/status` with its `sampleRate` and `onErrorSampleRate`. No visitor id, session, page or click data. The platform keeps one row per project (`browser_sdk_status`) and uses it to explain an empty panel. Turn it off with `reportStatus: false` in the heatmap or replay options.
 - Storage: each batch is folded into counts in Postgres, added with `count = count + n`:
 
   | Table | Key | Value |
@@ -86,3 +124,4 @@ Query (project members). Dates are UTC days (`YYYY-MM-DD`); the default is the l
 - `GET /api/projects/:projectId/heatmaps/pages?from=&to=&viewport=` returns `{ pages: [{ page, clicks, views }] }`.
 - `GET /api/projects/:projectId/heatmaps?page=&from=&to=&viewport=all|mobile|tablet|desktop&type=click` returns `{ grid: { cols, rows }, total, maxCell, cells: [[x, y, count]], topTargets }`.
 - `...&type=scroll` returns `{ views, buckets: [{ depth, count }], reach: [{ depth, pct }] }`.
+- `GET /api/projects/:projectId/browser-sdk/status` returns what the browser SDKs last reported and why the panel would be empty: `{ heatmaps: { diagnosis: "sdk-not-reporting" | "privacy-blocked" | "consent-missing" | "waiting-for-data", reportedAt, consentGrantedAt, consentPendingAt }, replay: { sampleRate, onErrorSampleRate, reportedAt } | null, privacy: { analyticsDefault, replayDefault } }`.

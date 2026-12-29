@@ -240,6 +240,37 @@ describe('integrations + notifications + rotate', () => {
     expect(get.body).not.toHaveProperty('infisicalToken');
   });
 
+  it('clears saved settings: empty text clears, null removes a secret, empty secret keeps it', async () => {
+    await request(app).put('/api/settings/integrations').set(authHeader(adminToken)).send({
+      githubLoginEnabled: true, githubClientId: 'gh-client', githubClientSecret: 'gh-secret',
+      githubToken: 'ghp_link', githubOrg: 'acme', clickupToken: 'pk_1', clickupListId: '123',
+    });
+    // The portal sends '' for secret fields left blank: they stay.
+    let put = await request(app).put('/api/settings/integrations').set(authHeader(adminToken))
+      .send({ githubToken: '', githubOrg: '', clickupListId: null });
+    expect(put.status).toBe(200);
+    expect(integrationRow.githubToken).toBe('ghp_link');
+    expect(integrationRow.githubOrg).toBeNull();
+    expect(integrationRow.clickupListId).toBeNull();
+
+    // "Remove" sends null.
+    put = await request(app).put('/api/settings/integrations').set(authHeader(adminToken))
+      .send({ githubToken: null, clickupToken: null, githubClientId: '', githubClientSecret: null });
+    expect(put.status).toBe(200);
+    expect(integrationRow.githubToken).toBeNull();
+    expect(integrationRow.clickupToken).toBeNull();
+    expect(integrationRow.githubClientId).toBeNull();
+    expect(integrationRow.githubClientSecret).toBeNull();
+    expect(put.body.providers.github.enabled).toBe(false);
+
+    // Every reader resolves the cleared values now (nothing was left in process.env).
+    expect(process.env.GITHUB_TOKEN).toBeUndefined();
+    const get = await request(app).get('/api/settings/integrations').set(authHeader(adminToken));
+    expect(get.body.githubToken.set).toBe(false);
+    expect(get.body.githubOrg).toBe('');
+    expect(get.body.resolved.githubToken).toBe(false);
+  });
+
   it('rejects developers from integrations and rotate', async () => {
     const integ = await request(app)
       .put('/api/settings/integrations')

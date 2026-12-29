@@ -45,7 +45,11 @@ export function decryptStoredSecret(payload: string, env: NodeJS.ProcessEnv = pr
  * GET /sdk/config and the portal resolve to); earlier releases wrote them under the name, and
  * those rows are still read and are moved to the id on their next write.
  */
-async function secretEnvironmentKeys(projectId: string, environment: string): Promise<string[]> {
+async function secretEnvironmentKeys(projectId: string, environment: string, strict = false): Promise<string[]> {
+  if (strict) {
+    const env = await requireProjectEnvironment(projectId, environment);
+    return env.id !== environment ? [environment, env.id] : [environment];
+  }
   try {
     const ds = await getDb();
     const env = await ds.getRepository(Environment).findOne({ where: { projectId, name: environment as any } });
@@ -56,16 +60,35 @@ async function secretEnvironmentKeys(projectId: string, environment: string): Pr
   return [environment];
 }
 
+/** The project has no environment of that name (provisioning refuses it: 400 at the route). */
+export class UnknownEnvironmentError extends Error {
+  readonly code = 'unknown_environment';
+  constructor(readonly environment: string) {
+    super(`This project has no environment named "${environment}".`);
+    this.name = 'UnknownEnvironmentError';
+  }
+}
+
+/** The project's Environment row of that name, or UnknownEnvironmentError. */
+export async function requireProjectEnvironment(projectId: string, environment: string): Promise<Environment> {
+  const name = String(environment || '').trim();
+  const ds = await getDb();
+  const env = name ? await ds.getRepository(Environment).findOne({ where: { projectId, name: name as any } }) : null;
+  if (!env) throw new UnknownEnvironmentError(name);
+  return env;
+}
+
 async function upsertSecret(
   projectId: string,
   environment: string,
   key: string,
   value: string,
+  strictEnvironment = false,
 ): Promise<void> {
   const ds = await getDb();
   const repo = ds.getRepository(Secret);
   const encrypted = encryptValue(String(value), secretWriteKey());
-  const keys = await secretEnvironmentKeys(projectId, environment);
+  const keys = await secretEnvironmentKeys(projectId, environment, strictEnvironment);
   const target = keys[keys.length - 1];
   let secret = await repo.findOne({
     where: { projectId, environmentId: target, key, isActive: true },
@@ -437,17 +460,26 @@ export async function ensureProjectDatabases(
   return out;
 }
 
-/** Persist known Postgres creds for SDK resolution (idempotent upsert). */
+/** Project secret that holds a provisioned Postgres password (DbConnection.secretRef points here). */
+export const POSTGRES_PASSWORD_SECRET = 'POSTGRES_PASSWORD';
+
+/**
+ * Persist known Postgres creds for SDK resolution (idempotent upsert). With `strictEnvironment`
+ * (portal provisioning) an unknown environment name throws UnknownEnvironmentError instead of
+ * saving the secrets under that name.
+ */
 export async function persistPostgresCreds(
   projectId: string,
   environment: string,
   creds: DbProvisionResult,
+  opts: { strictEnvironment?: boolean } = {},
 ): Promise<void> {
-  await upsertSecret(projectId, environment, 'POSTGRES_HOST', creds.host);
-  await upsertSecret(projectId, environment, 'POSTGRES_PORT', String(creds.port));
-  await upsertSecret(projectId, environment, 'POSTGRES_USER', creds.username);
-  await upsertSecret(projectId, environment, 'POSTGRES_PASSWORD', creds.password);
-  await upsertSecret(projectId, environment, 'POSTGRES_DB', creds.dbName);
+  const strict = !!opts.strictEnvironment;
+  await upsertSecret(projectId, environment, 'POSTGRES_HOST', creds.host, strict);
+  await upsertSecret(projectId, environment, 'POSTGRES_PORT', String(creds.port), strict);
+  await upsertSecret(projectId, environment, 'POSTGRES_USER', creds.username, strict);
+  await upsertSecret(projectId, environment, POSTGRES_PASSWORD_SECRET, creds.password, strict);
+  await upsertSecret(projectId, environment, 'POSTGRES_DB', creds.dbName, strict);
 }
 
 /**

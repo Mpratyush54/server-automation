@@ -5,6 +5,7 @@ import {
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { DEFAULT_LAYOUT, LayoutResult, layoutGraph } from './topology-layout';
+import { errorText } from '../../../shared/feedback/feedback.service';
 
 export interface TopologyNode {
   id: string;
@@ -59,7 +60,7 @@ export class TopologyGraphComponent implements OnInit, OnChanges, OnDestroy {
   @Input({ required: true }) projectId!: string;
   @Input() environments: Array<{ id: string; name: string }> = [];
   /** Emitted for "View logs" on a pod node; the parent opens its log viewer. */
-  @Output() podLogs = new EventEmitter<{ name: string; namespace: string }>();
+  @Output() podLogs = new EventEmitter<{ name: string; namespace: string; environmentId: string }>();
 
   @ViewChild('viewport') viewport?: ElementRef<HTMLDivElement>;
 
@@ -164,7 +165,7 @@ export class TopologyGraphComponent implements OnInit, OnChanges, OnDestroy {
       this.lastUpdated = new Date();
     } catch (err: any) {
       if (envId !== this.envId || this.destroyed) return;
-      this.error = err?.error?.error || err?.message || 'Failed to load topology';
+      this.error = errorText(err, 'Failed to load topology');
     } finally {
       this.inFlight = false;
       this.loading = false;
@@ -252,7 +253,7 @@ export class TopologyGraphComponent implements OnInit, OnChanges, OnDestroy {
 
   openLogs(n: TopologyNode): void {
     if (n.kind !== 'Pod' || !this.data) return;
-    this.podLogs.emit({ name: n.name, namespace: this.data.namespace });
+    this.podLogs.emit({ name: n.name, namespace: this.data.namespace, environmentId: this.data.environmentId || this.envId });
   }
 
   @HostListener('document:keydown.escape')

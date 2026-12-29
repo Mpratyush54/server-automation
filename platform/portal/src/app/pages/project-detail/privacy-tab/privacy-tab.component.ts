@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../../services/api.service';
-import { DialogService } from '../../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../../shared/feedback/feedback.service';
 
 interface ScrubRule {
   id: string;
@@ -77,7 +77,7 @@ export class PrivacyTabComponent implements OnChanges {
         analytics: this.settings.consentDefaults?.analytics !== false,
       };
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Failed to load privacy settings';
+      this.error = errorText(e, 'Failed to load privacy settings');
     } finally {
       this.loading = false;
     }
@@ -103,7 +103,7 @@ export class PrivacyTabComponent implements OnChanges {
       this.status = 'Scrubbing rules saved';
       this.rules = (this.settings.scrubRules || []).map((r: ScrubRule) => ({ ...r }));
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Save failed';
+      this.error = errorText(e, 'Save failed');
     } finally {
       this.busy = false;
     }
@@ -124,7 +124,7 @@ export class PrivacyTabComponent implements OnChanges {
       this.retention = { ...(this.settings.retentionOverrides || {}) };
       this.status = 'Retention saved';
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Save failed';
+      this.error = errorText(e, 'Save failed');
     } finally {
       this.busy = false;
     }
@@ -138,7 +138,7 @@ export class PrivacyTabComponent implements OnChanges {
       this.settings = await firstValueFrom(this.api.updateProjectPrivacyConsentDefaults(this.projectId, this.consent));
       this.status = 'Consent defaults saved';
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Save failed';
+      this.error = errorText(e, 'Save failed');
     } finally {
       this.busy = false;
     }
@@ -166,7 +166,7 @@ export class PrivacyTabComponent implements OnChanges {
       }));
       this.status = 'GDPR delete completed (see result + audit log)';
     } catch (e: any) {
-      this.error = e?.error?.error || e?.message || 'Delete failed';
+      this.error = errorText(e, 'Delete failed');
     } finally {
       this.busy = false;
     }

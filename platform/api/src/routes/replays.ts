@@ -32,6 +32,7 @@ import {
   sdkTokenAuth,
 } from '../middleware/auth';
 import { requireProjectAccess } from '../lib/project-access';
+import { parseReplayStatus, recordReplayStatus } from '../lib/browser-sdk-status';
 import { createLimiterStore } from '../lib/rate-limit-store';
 import { normalizeSessionId, normalizeSubjectId, resolveConsent, upsertConsent } from '../lib/privacy-consent';
 import { INGEST_TOKEN_PREFIX, originAllowed, verifyIngestToken } from '../lib/telemetry-tokens';
@@ -209,6 +210,20 @@ router.get('/sdk/replay/allowed', replaySdkAuth, async (req: Request, res: Respo
     return res.json({ replayAllowed: d.replayAllowed });
   } catch {
     return res.status(503).json({ error: 'Consent lookup unavailable' });
+  }
+});
+
+/** SDK status ping (once per browser session): the configured sample rates, for the portal. */
+router.post('/sdk/replay/status', ingestLimiter, replaySdkAuth, async (req: Request, res: Response) => {
+  const projectId = (req as ReplayRequest).projectId;
+  if (!projectId) return res.status(401).json({ error: 'SDK token required' });
+  const rates = parseReplayStatus(req.body);
+  if (!rates) return res.status(400).json({ error: 'expected { replay: { sampleRate: 0..1, onErrorSampleRate?: 0..1 } }' });
+  try {
+    await recordReplayStatus(await getDb(), projectId, rates);
+    return res.status(202).json({ ok: true });
+  } catch {
+    return res.status(503).json({ error: 'Status report temporarily unavailable' });
   }
 });
 

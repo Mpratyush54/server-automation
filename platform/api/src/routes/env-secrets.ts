@@ -7,6 +7,10 @@
  *   DELETE /projects/:projectId/registry-credential         remove the row, the Secrets and SA entries
  *   GET    /projects/:projectId/environments/:environmentId/sdk-secret         managed token metadata
  *   POST   /projects/:projectId/environments/:environmentId/sdk-secret/rotate  revoke + mint + write
+ *   GET    /projects/:projectId/environments/:environmentId/secret-migration  hand-made Secrets that
+ *                                                          duplicate Cairn's, found from the workloads
+ *   POST   /projects/:projectId/secret-migration/adopt-aliases  list pull secret names under "Also create as"
+ *                                                          ({ names, dryRun }); lib/secret-migration.ts
  *
  * Reads need project DevOps access; writes also need the DevOps or Tech Lead platform role
  * (the same gate as SDK token creation), so agent tokens cannot change them. No response
@@ -25,6 +29,7 @@ import {
   type AliasOutcome,
   deleteRegistryCredential,
   findManagedSdkToken,
+  parseExtraSecretNames,
   loadRegistryCredential,
   publicRegistryView,
   rotateEnvironmentSdkSecret,
@@ -34,6 +39,8 @@ import {
   validateRegistryInput,
 } from '../lib/env-secrets';
 import { ensureProjectEnvironmentBaselines } from '../lib/environment-baselines';
+import { AppStatusError } from '../lib/app-status';
+import { MIGRATE_DRY_RUN, environmentSecretMigration } from '../lib/secret-migration';
 import { AuthenticatedRequest, expressAuthenticate, expressRequireRole, logAudit } from '../middleware/auth';
 
 const router = Router();
@@ -190,6 +197,69 @@ router.post('/projects/:projectId/environments/:environmentId/sdk-secret/rotate'
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Could not rotate the SDK secret' });
+  }
+});
+
+// ── moving to Cairn-managed secrets ──────────────────────────────────────────
+
+router.get('/projects/:projectId/environments/:environmentId/secret-migration', expressAuthenticate, async (req: Request, res: Response) => {
+  try {
+    if (!(await access(req, res))) return;
+    const env = await loadEnvironment(req, res);
+    if (!env) return;
+    const row = await (await getDb()).getRepository(ProjectRegistryCredential).findOne({ where: { projectId: req.params.projectId } });
+    const result = await environmentSecretMigration(
+      { id: env.id, name: String(env.name), namespace: env.namespace, projectId: req.params.projectId },
+      { registryHost: row?.registryHost ?? null, aliases: storedAliases(row) },
+    );
+    return res.json({ environmentId: env.id, environment: env.name, ...result });
+  } catch (err: any) {
+    if (err instanceof AppStatusError) return res.status(err.status).json({ error: err.message });
+    return res.status(500).json({ error: 'Could not read the workloads of this environment' });
+  }
+});
+
+/**
+ * Adopt hand-made pull secrets as Cairn aliases: add their names to the credential's extra names
+ * and write the aliases now. Where the user's own Secret of that name still exists, the admission
+ * policy keeps the API from replacing it; the response lists those, to finish with
+ * `platformctl secrets migrate --apply` on the server. `dryRun` only reports what would change.
+ */
+router.post('/projects/:projectId/secret-migration/adopt-aliases', expressAuthenticate, writers, async (req: Request, res: Response) => {
+  try {
+    if (!(await access(req, res))) return;
+    const requested = parseExtraSecretNames(req.body?.names);
+    if (requested.ok === false) return res.status(400).json({ error: requested.error });
+    if (!requested.value?.length) return res.status(400).json({ error: 'names must list at least one Secret name' });
+    const stored = await loadRegistryCredential(req.params.projectId);
+    if (!stored) return res.status(409).json({ error: 'Save the registry credential first: the aliases are copies of it.' });
+    const current = stored.extraSecretNames || [];
+    const merged = parseExtraSecretNames([...current, ...requested.value]);
+    if (merged.ok === false) return res.status(400).json({ error: merged.error });
+    const added = requested.value.filter((n) => !current.includes(n));
+    if (req.body?.dryRun === true) {
+      return res.json({ dryRun: true, added, extraSecretNames: merged.value });
+    }
+    const authReq = req as AuthenticatedRequest;
+    const row = await saveRegistryCredential(req.params.projectId, { ...stored, extraSecretNames: merged.value }, authReq.user?.id ?? null);
+    const { environments, aliasIssues } = await syncEverywhere(req.params.projectId);
+    const pending: Array<{ environment: string; secret: string }> = [];
+    for (const [environment, names] of Object.entries(aliasIssues)) {
+      for (const [secret, outcome] of Object.entries(names)) if (outcome === 'conflict') pending.push({ environment, secret });
+    }
+    await logAudit({
+      userId: authReq.user?.id, action: 'secret_migration.aliases_adopted', targetType: 'Project', targetId: req.params.projectId,
+      metadata: { added, extraSecretNames: storedAliases(row), pendingReplacement: pending }, ip: req.ip,
+    });
+    const pendingNames = [...new Set(pending.map((p) => p.secret))];
+    return res.json({
+      dryRun: false, added, extraSecretNames: storedAliases(row), environments, pending,
+      ...(pendingNames.length ? {
+        next: `Your own Secret ${pendingNames.join(', ')} still exists, and Cairn does not replace Secrets it did not create from the portal. On the server run ${MIGRATE_DRY_RUN}, then platformctl secrets migrate --apply.`,
+      } : {}),
+    });
+  } catch {
+    return res.status(500).json({ error: 'Could not adopt the pull secret names' });
   }
 });
 

@@ -9,6 +9,7 @@ import { UserRole } from '../entities/User';
 import { findInstallationForRepo, loadGithubApp } from '../lib/github-app';
 import { gitlabWebhookCredentials } from '../lib/gitlab-app';
 import { githubInstallUrl } from '../lib/git-app-store';
+import { integrationValue } from '../lib/integration-settings';
 
 const router = Router();
 
@@ -85,14 +86,14 @@ router.post('/cicd/register-webhook/:projectId', expressAuthenticate, expressReq
             installationId: inst.installationId,
           });
         }
-        if (!process.env.GITHUB_TOKEN) {
+        if (!(await integrationValue('githubToken'))) {
           return res.status(409).json({
             error: `The GitHub App is not installed on ${remote.owner}/${remote.repo}. Install it on the repository, then retry.`,
             installUrl: app.slug ? githubInstallUrl(app.slug) : null,
           });
         }
       }
-      const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
+      const GITHUB_TOKEN = await integrationValue('githubToken');
       const GITHUB_WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET;
       if (!GITHUB_TOKEN || !GITHUB_WEBHOOK_SECRET) {
         return res.status(500).json({ error: 'GITHUB_TOKEN and GITHUB_WEBHOOK_SECRET must be configured' });

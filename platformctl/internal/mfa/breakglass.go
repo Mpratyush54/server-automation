@@ -30,6 +30,26 @@ func ExecRunner(stdin, name string, args ...string) (string, error) {
 	return out.String(), err
 }
 
+// QuietExecRunner runs a real command and keeps its stderr off the terminal: it is returned in
+// the error instead (trimmed), for background checks whose failures must stay silent.
+func QuietExecRunner(stdin, name string, args ...string) (string, error) {
+	c := exec.Command(name, args...)
+	c.Stdin = strings.NewReader(stdin)
+	var out, errOut bytes.Buffer
+	c.Stdout = &out
+	c.Stderr = &errOut
+	if err := c.Run(); err != nil {
+		if msg := strings.TrimSpace(errOut.String()); msg != "" {
+			if len(msg) > 300 {
+				msg = msg[:300]
+			}
+			return out.String(), fmt.Errorf("%w: %s", err, msg)
+		}
+		return out.String(), err
+	}
+	return out.String(), nil
+}
+
 const (
 	// DatabaseNamespace is where the bundled PostgreSQL runs.
 	DatabaseNamespace = "databases"

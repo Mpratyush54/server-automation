@@ -62,9 +62,17 @@ func TestAutoscalingIngressMetrics(t *testing.T) {
 	if controller["metrics"].(map[string]any)["enabled"] != true {
 		t.Fatal("ingress request metrics must be enabled")
 	}
+	// Bandwidth on the usage page needs the metrics without KEDA too.
 	c.InstallKEDA = false
+	if IngressSecurityValues(c)["controller"].(map[string]any)["metrics"].(map[string]any)["enabled"] != true {
+		t.Fatal("ingress metrics must be enabled whenever monitoring is installed")
+	}
+	c.InstallMonitoring = false
 	if _, ok := IngressSecurityValues(c)["controller"].(map[string]any)["metrics"]; ok {
-		t.Fatal("metrics should remain opt-in")
+		t.Fatal("ingress metrics need the monitoring stack")
+	}
+	if err := InstallIngressMetrics(c); err != nil {
+		t.Fatalf("without monitoring the step is a no-op: %v", err)
 	}
 	monitor := readManifest("autoscaling-monitoring.yaml")
 	for _, fragment := range []string{"kind: PodMonitor", "release: kube-prometheus", "matchNames: [ingress-nginx]", "port: metrics", "honorLabels: true"} {

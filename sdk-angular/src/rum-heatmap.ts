@@ -15,6 +15,16 @@
  * Do-Not-Track / Global Privacy Control always disables capture, the optional `consent`
  * callback gates start and every send, and a `consent: false` reply stops capture.
  *
+ * Consent can also arrive later: `setConsent({ heatmaps: true })` (rum.ts) starts capture
+ * on the current page when it was waiting (the consent callback said no, or
+ * `requireConsent`), and `setConsent({ heatmaps: false })` stops it and drops unsent events.
+ * The decision is kept in localStorage; an explicit `setConsent` decision wins over the
+ * callback.
+ *
+ * Status report: once per session and state, a tiny `POST .../heatmap/status` tells the
+ * platform that heatmaps are configured and whether consent is granted or pending (no ids,
+ * no page, no coordinates), so the portal can explain an empty Heatmaps panel.
+ *
  * NOTE: shared verbatim between sdk-react and sdk-angular.
  */
 import type { PlatformTelemetryConfig, RumHandle, RumPlan } from './rum';
@@ -58,8 +68,19 @@ export interface PlatformHeatmapOptions {
   token?: string;
   /** Session sampling ratio 0..1 (applied on top of RUM sampling). Default 1. */
   samplingRatio?: number;
-  /** Analytics consent gate, checked before starting and before every send. */
+  /**
+   * Analytics consent gate, checked before starting and before every send. When it says no
+   * at start, capture waits for `setConsent({ heatmaps: true })` instead of giving up.
+   */
   consent?: () => boolean | Promise<boolean>;
+  /**
+   * Capture nothing until `setConsent({ heatmaps: true })` was called on this device (or the
+   * `consent` callback allows it). Default false: heatmaps start right away unless a
+   * `consent` callback or an earlier `setConsent({ heatmaps: false })` says otherwise.
+   */
+  requireConsent?: boolean;
+  /** Send the anonymous "configured / consent pending" status ping. Default true. */
+  reportStatus?: boolean;
   /** Pseudonymous subject id used by the API only to look up #47 consent (never stored). */
   subjectId?: string | (() => string | undefined | null);
   /** Flush interval in ms (default 5000). */
@@ -442,29 +463,181 @@ export function createHeatmapCollector(
   return collector;
 }
 
+// ---------------------------------------------------------------- consent and lifecycle
+
+const CONSENT_KEY = 'platform.consent.heatmaps';
+const STATUS_KEY = 'platform.heatmap.status';
+
+/** Consent state reported to the platform (per page load, never tied to a person). */
+export type HeatmapConsentState = 'granted' | 'pending' | 'denied';
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** Decision made on this page with setConsent (also holds when storage is blocked). */
+let pageConsent: boolean | null = null;
+/** The running collector, if any. */
+let current: HeatmapCollector | null = null;
+/** Re-runs the start decision for the current RUM session (set by startHeatmaps). */
+let restart: (() => Promise<HeatmapCollector | null>) | null = null;
+let localRef: StorageLike | null = null;
+let lastReported = '';
+
+function localStore(win: any): StorageLike | null {
+  try {
+    return (win && win.localStorage) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The explicit heatmap consent decision on this device: true / false, or null when never given. */
+export function readHeatmapConsent(local: StorageLike | null | undefined): boolean | null {
+  if (pageConsent !== null) return pageConsent;
+  try {
+    const v = local?.getItem(CONSENT_KEY);
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch {
+    /* storage blocked */
+  }
+  return null;
+}
+
+/** `.../heatmap/events` -> `.../heatmap/status`; null for endpoints of another shape. */
+export function heatmapStatusUrl(endpoint: string): string | null {
+  const m = /^(.*\/heatmap)\/events\/?(\?.*)?$/.exec(endpoint || '');
+  return m ? `${m[1]}/status` : null;
+}
+
+function reportStatus(
+  config: PlatformHeatmapOptions & { endpoint: string; token: string },
+  win: any,
+  session: StorageLike | null | undefined,
+  state: HeatmapConsentState,
+): void {
+  if (config.reportStatus === false || lastReported === state) return;
+  lastReported = state;
+  try {
+    if (session?.getItem(STATUS_KEY) === state) return; // once per session and state
+    session?.setItem(STATUS_KEY, state);
+  } catch {
+    /* storage blocked: once per page */
+  }
+  const url = heatmapStatusUrl(config.endpoint);
+  const fetchImpl = win && typeof win.fetch === 'function' ? win.fetch.bind(win) : null;
+  if (!url || !fetchImpl) return;
+  try {
+    void Promise.resolve(
+      fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.token}` },
+        body: JSON.stringify({ heatmaps: { enabled: true, consent: state } }),
+        credentials: 'omit',
+        mode: 'cors',
+        keepalive: true,
+      }),
+    ).catch(() => undefined);
+  } catch {
+    /* never break the host app */
+  }
+}
+
+/** Stop capture and forget the pending start (RUM stopped). Keeps the consent decision. */
+export function stopHeatmaps(): void {
+  const c = current;
+  current = null;
+  restart = null;
+  c?.stop();
+}
+
 /**
- * Entry point used by rum.ts (`import('./rum-heatmap')`). Waits for the optional consent
- * gate, starts the collector and chains its stop into the RUM handle's stop().
+ * Record the visitor's heatmap consent (`setConsent({ heatmaps })` in rum.ts). `true` starts
+ * capture on this page when heatmaps are configured and were waiting; `false` stops capture
+ * at once and drops events not yet sent. Stored in localStorage for later visits.
+ */
+export function setHeatmapConsent(allowed: boolean, env: { win?: any } = {}): Promise<HeatmapCollector | null> {
+  pageConsent = !!allowed;
+  const local = localRef ?? localStore(env.win ?? (typeof window !== 'undefined' ? window : undefined));
+  try {
+    local?.setItem(CONSENT_KEY, allowed ? '1' : '0');
+  } catch {
+    /* blocked: the decision applies to this page only */
+  }
+  if (!allowed) {
+    const c = current;
+    current = null;
+    c?.stop(); // stop() empties the queue: nothing captured so far leaves the browser
+    return Promise.resolve(null);
+  }
+  if (current && !current.stopped) return Promise.resolve(current);
+  return restart ? restart() : Promise.resolve(null);
+}
+
+/** The running heatmap collector, if any. */
+export function getHeatmaps(): HeatmapCollector | null {
+  return current && !current.stopped ? current : null;
+}
+
+/** Tests only: forget the page's consent decision and all module state. */
+export function resetHeatmapsForTests(): void {
+  stopHeatmaps();
+  pageConsent = null;
+  localRef = null;
+  lastReported = '';
+}
+
+/**
+ * Entry point used by rum.ts (`import('./rum-heatmap')`). Starts the collector when consent
+ * allows it, otherwise waits for `setConsent({ heatmaps: true })`, and chains the stop into
+ * the RUM handle's stop(). Resolves to the collector, or null when not started (yet).
  */
 export async function startHeatmaps(
   plan: RumPlan,
   telemetry: PlatformTelemetryConfig | null | undefined,
-  env: { win?: any; nav?: any; storage?: Pick<Storage, 'getItem' | 'setItem'> | null; random?: () => number },
+  env: { win?: any; nav?: any; storage?: StorageLike | null; local?: StorageLike | null; random?: () => number },
   handle: RumHandle | null,
 ): Promise<HeatmapCollector | null> {
   try {
     const config = resolveHeatmapConfig(plan.options.heatmaps, telemetry, plan);
     if (!config) return null;
-    if (config.consent && !(await Promise.resolve().then(config.consent).catch(() => false))) return null;
-    const collector = createHeatmapCollector(config, { win: env.win, nav: env.nav, storage: env.storage, random: env.random });
-    if (collector && handle) {
+    const win = env.win ?? (typeof window !== 'undefined' ? window : undefined);
+    const nav = env.nav ?? (typeof navigator !== 'undefined' ? navigator : undefined);
+    if (!win || !win.document || isDoNotTrack(nav, win)) return null;
+    stopHeatmaps(); // a new RUM session replaces the previous one
+    const local = env.local !== undefined ? env.local : localStore(win);
+    localRef = local;
+    const callback = config.consent;
+    /** An explicit setConsent decision first, else the app's callback, else requireConsent. */
+    const allowedNow = async (): Promise<boolean> => {
+      const decided = readHeatmapConsent(local);
+      if (decided !== null) return decided;
+      if (callback) return !!(await Promise.resolve().then(callback).catch(() => false));
+      return config.requireConsent !== true;
+    };
+    const attempt = async (): Promise<HeatmapCollector | null> => {
+      if (current && !current.stopped) return current;
+      if (!(await allowedNow())) {
+        reportStatus(config, win, env.storage, readHeatmapConsent(local) === false ? 'denied' : 'pending');
+        return null; // setConsent({ heatmaps: true }) calls attempt() again
+      }
+      if (restart !== attempt) return null; // RUM stopped or restarted meanwhile
+      if (current && !current.stopped) return current;
+      // Every send re-checks the same rule, so a later "no" drops queued events.
+      const collector = createHeatmapCollector({ ...config, consent: allowedNow }, { win, nav, storage: env.storage, random: env.random });
+      if (!collector) return null; // sampled out / no fetch
+      current = collector;
+      reportStatus(config, win, env.storage, 'granted');
+      return collector;
+    };
+    restart = attempt;
+    if (handle) {
       const prev = handle.stop.bind(handle);
       handle.stop = () => {
-        collector.stop();
+        if (restart === attempt) stopHeatmaps();
         prev();
       };
     }
-    return collector;
+    return await attempt();
   } catch {
     return null;
   }

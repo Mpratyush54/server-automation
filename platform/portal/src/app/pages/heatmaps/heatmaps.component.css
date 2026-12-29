@@ -71,6 +71,9 @@
 }
 .hm-counts { font-size: 0.75rem; color: rgb(var(--fg-3)); }
 .hm-empty { margin: 0; padding: 16px 20px; font-size: 0.875rem; color: rgb(var(--fg-3)); }
+.hm-empty p { margin: 0 0 8px; }
+.hm-empty p:last-child { margin-bottom: 0; }
+.hm-empty .hm-note { font-size: 0.8125rem; }
 
 .hm-page { min-width: 0; overflow-wrap: anywhere; }
 .hm-meta { font-size: 0.8125rem; color: rgb(var(--fg-3)); }

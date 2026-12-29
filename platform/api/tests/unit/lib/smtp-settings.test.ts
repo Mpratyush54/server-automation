@@ -1,11 +1,10 @@
 /**
  * SMTP settings: credentials encrypted at rest with transparent reads of legacy plaintext
- * rows, input validation / whitelisting.
+ * rows. Input validation for Settings > Email is in email-config.test.ts.
  */
 import {
   decryptSmtpSecret, encryptLegacySmtpSecrets, encryptSmtpSecret, isEncryptedSmtpSecret, publicSmtpConfig, smtpSecretTransformer,
 } from '../../../src/lib/smtp-secrets';
-import { parseSmtpConfigInput } from '../../../src/lib/smtp-input';
 
 process.env.SECRETS_ENCRYPTION_KEY = 'test-key-for-smtp';
 
@@ -79,38 +78,5 @@ describe('SMTP credentials at rest', () => {
     const out = publicSmtpConfig({ id: 'x', name: 'n', password: 'p@ss', apiKey: null });
     expect(out).toMatchObject({ password: '***', apiKey: null, hasPassword: true, hasApiKey: false });
     expect(JSON.stringify(out)).not.toContain('p@ss');
-  });
-});
-
-describe('SMTP config input', () => {
-  const base = { name: 'Primary', provider: 'custom', host: 'smtp.example.com', port: 587, fromEmail: 'noreply@example.com' };
-
-  it('whitelists fields and applies defaults', () => {
-    const out = parseSmtpConfigInput({ ...base, id: 'x', createdAt: 'y', isDefault: true, password: 'p' });
-    expect(out).toEqual({
-      name: 'Primary', provider: 'custom', host: 'smtp.example.com', port: 587, secure: false, username: null,
-      password: 'p', apiKey: null, fromEmail: 'noreply@example.com', fromName: null, isDefault: true,
-    });
-    expect(parseSmtpConfigInput({ ...base, port: 465 }).secure).toBe(true);
-  });
-
-  it('provider-specific rules', () => {
-    expect(() => parseSmtpConfigInput({ ...base, provider: 'sendgrid' })).toThrow(/apiKey/);
-    expect(parseSmtpConfigInput({ ...base, provider: 'sendgrid', apiKey: 'SG.x' }).host).toBeNull();
-    expect(parseSmtpConfigInput({ ...base, provider: 'ses', host: 'eu-west-1' }).host).toBe('eu-west-1');
-    expect(() => parseSmtpConfigInput({ ...base, provider: 'ses', host: 'evil.example.com/x' })).toThrow(/region/);
-    expect(() => parseSmtpConfigInput({ ...base, provider: 'postmark' })).toThrow(/provider/);
-  });
-
-  it('rejects bad values', () => {
-    expect(() => parseSmtpConfigInput(null)).toThrow();
-    expect(() => parseSmtpConfigInput({ ...base, name: '' })).toThrow(/name/);
-    expect(() => parseSmtpConfigInput({ ...base, port: 0 })).toThrow(/port/);
-    expect(() => parseSmtpConfigInput({ ...base, port: 1.5 })).toThrow(/port/);
-    expect(() => parseSmtpConfigInput({ ...base, host: 'a b' })).toThrow(/host/);
-    expect(() => parseSmtpConfigInput({ ...base, secure: 'true' })).toThrow(/secure/);
-    expect(() => parseSmtpConfigInput({ ...base, fromEmail: 'x@y.com\r\nBcc: z@w.com' })).toThrow(/fromEmail/);
-    expect(() => parseSmtpConfigInput({ ...base, fromName: 'a"b' })).toThrow(/fromName/);
-    expect(() => parseSmtpConfigInput({ ...base, password: 'x'.repeat(2000) })).toThrow(/password/);
   });
 });

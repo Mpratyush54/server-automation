@@ -3,6 +3,9 @@ import { UsageSettingsComponent } from './usage-settings.component';
 import { LicenseSettingsComponent } from './license-settings.component';
 import { BackupSetupComponent } from './backup-setup.component';
 import { UpgradePanelComponent } from './upgrade-panel.component';
+import { CapacitySettingsComponent } from './capacity-settings.component';
+import { DnsRecordsComponent } from './dns-records.component';
+import { EmailSettingsComponent } from './email-settings.component';
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -15,11 +18,12 @@ import { MfaService } from '../../services/mfa.service';
 import { OperationProgressComponent } from '../../shared/operation-progress.component';
 import { GitConnectComponent } from './git-connect.component';
 import { ToastService, DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { backupStaleText, restoreTestAgeDays, RESTORE_TEST_STALE_DAYS } from '../dashboard/dashboard-model';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent],
+  imports: [CommonModule, FormsModule, OperationProgressComponent, GitConnectComponent, StorageSettingsComponent, UsageSettingsComponent, LicenseSettingsComponent, BackupSetupComponent, UpgradePanelComponent, CapacitySettingsComponent, DnsRecordsComponent, EmailSettingsComponent],
   styleUrl: './settings.component.css',
   template: `
 <div class="page-header">
@@ -34,13 +38,17 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
     <button type="button" [class.active]="activeTab === 'login'" [attr.aria-current]="activeTab === 'login' ? 'page' : null" (click)="activeTab = 'login'">Sign-in</button>
   }
   <button type="button" [class.active]="activeTab === 'integrations'" [attr.aria-current]="activeTab === 'integrations' ? 'page' : null" (click)="activeTab = 'integrations'">Git linking</button>
-  @if (isDevOps) {
+  <button type="button" [class.active]="activeTab === 'capacity'" [attr.aria-current]="activeTab === 'capacity' ? 'page' : null" (click)="activeTab = 'capacity'">Capacity</button>
+  @if (isAdmin) {
     <button type="button" [class.active]="activeTab === 'smtp'" [attr.aria-current]="activeTab === 'smtp' ? 'page' : null" (click)="activeTab = 'smtp'">Email</button>
+  }
+  @if (isDevOps) {
     <button type="button" [class.active]="activeTab === 'storage'" [attr.aria-current]="activeTab === 'storage' ? 'page' : null" (click)="activeTab = 'storage'">Storage</button>
     <button type="button" [class.active]="activeTab === 'usage'" [attr.aria-current]="activeTab === 'usage' ? 'page' : null" (click)="activeTab = 'usage'">Usage and costs</button>
     <button type="button" [class.active]="activeTab === 'rotate'" [attr.aria-current]="activeTab === 'rotate' ? 'page' : null" (click)="activeTab = 'rotate'">Rotate passwords</button>
     <button type="button" [class.active]="activeTab === 'security'" [attr.aria-current]="activeTab === 'security' ? 'page' : null" (click)="activeTab = 'security'">Security</button>
     <button type="button" [class.active]="activeTab === 'backups'" [attr.aria-current]="activeTab === 'backups' ? 'page' : null" (click)="activeTab = 'backups'">Backups</button>
+    <button type="button" [class.active]="activeTab === 'dns'" [attr.aria-current]="activeTab === 'dns' ? 'page' : null" (click)="activeTab = 'dns'">DNS records</button>
   }
   @if (isAdmin) {
     <button type="button" [class.active]="activeTab === 'license'" [attr.aria-current]="activeTab === 'license' ? 'page' : null" (click)="activeTab = 'license'">License</button>
@@ -78,6 +86,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           <input id="st-gh-client" [(ngModel)]="loginForm.githubClientId" placeholder="Client ID, e.g. Ov23li…" autocomplete="off" aria-label="Client ID">
           <input id="st-gh-secret" type="password" [(ngModel)]="loginForm.githubClientSecret" [placeholder]="loginHints.githubClientSecret?.hint || 'Client secret'" autocomplete="off" aria-label="Client secret">
           <span class="form-hint">{{ loginHints.githubClientSecret?.set ? 'A secret is saved. Leave it empty to keep it.' : 'Both are needed to turn sign-in on.' }}</span>
+          @if (loginHints.githubClientSecret?.set) {
+            <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('githubClientSecret', 'GitHub client secret')" [disabled]="savingIntegrations">Remove</button>
+          }
         </div>
       </div>
       <div class="st-row">
@@ -119,6 +130,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           <input id="st-gl-client" [(ngModel)]="loginForm.gitlabClientId" placeholder="Application ID" autocomplete="off" aria-label="Application ID">
           <input id="st-gl-secret" type="password" [(ngModel)]="loginForm.gitlabClientSecret" [placeholder]="loginHints.gitlabClientSecret?.hint || 'Application secret'" autocomplete="off" aria-label="Application secret">
           <span class="form-hint">{{ loginHints.gitlabClientSecret?.set ? 'A secret is saved. Leave it empty to keep it.' : 'Both are needed to turn sign-in on.' }}</span>
+          @if (loginHints.gitlabClientSecret?.set) {
+            <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('gitlabClientSecret', 'GitLab application secret')" [disabled]="savingIntegrations">Remove</button>
+          }
         </div>
       </div>
       <div class="st-row">
@@ -141,125 +155,15 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
   </details>
 }
 
-<!-- Email -->
-@if (activeTab === 'smtp' && isDevOps) {
-  @if (smtpConfigs.length || !showSmtpForm) {
-  <section class="card card-flush st-section" aria-labelledby="st-smtp-list">
-    <div class="card-header">
-      <h2 id="st-smtp-list">Mail servers</h2>
-      @if (smtpConfigs.length && !showSmtpForm) {
-        <button type="button" class="btn btn-sm btn-primary" (click)="showSmtpForm = true">Add mail server</button>
-      }
-    </div>
-    @if (smtpConfigs.length === 0 && !showSmtpForm) {
-      <div class="st-empty">
-        <strong>No mail server yet</strong>
-        <span>Cairn needs one to send invitations, password resets and alerts by email.</span>
-        <button type="button" class="btn btn-primary btn-sm" (click)="showSmtpForm = true">Add mail server</button>
-      </div>
-    } @else if (smtpConfigs.length) {
-      <ul class="st-list">
-        @for (s of smtpConfigs; track s) {
-          <li>
-            <div class="st-item-head">
-              <div class="st-item-main">
-                <span class="st-item-tags">
-                  <span class="st-item-name">{{ s.name }}</span>
-                  @if (s.isDefault) { <span class="badge badge-active">Default</span> }
-                </span>
-                <span class="st-item-meta">{{ s.provider | uppercase }} · <span class="mono">{{ s.fromEmail }}</span></span>
-              </div>
-              <div class="st-item-actions">
-                <button type="button" class="btn btn-sm" (click)="testSmtp(s)">Send test</button>
-                <button type="button" class="btn btn-sm btn-ghost st-danger-text" (click)="deleteSmtp(s.id)">Delete</button>
-              </div>
-            </div>
-            @if (testResults[s.id]) {
-              <p class="st-item-result">
-                @if (testResults[s.id].success) {
-                  <span class="status status-ok">Test email sent</span>
-                } @else {
-                  <span class="status status-down">Test failed</span> <span class="secondary">{{ testResults[s.id].error }}</span>
-                }
-              </p>
-            }
-          </li>
-        }
-      </ul>
-    }
-  </section>
-  }
-
-  @if (showSmtpForm) {
-    <section class="card card-flush st-section" aria-labelledby="st-smtp-add">
-      <div class="card-header"><h2 id="st-smtp-add">Add a mail server</h2></div>
-      <div class="st-rows">
-        <div class="st-row">
-          <div class="st-label">
-            <label for="st-smtp-provider">Service</label>
-            <p>Who delivers the email.</p>
-          </div>
-          <div class="st-field">
-            <select id="st-smtp-provider" [(ngModel)]="newSmtp.provider">
-              <option value="custom">Any SMTP server</option>
-              <option value="ses">AWS SES</option>
-              <option value="sendgrid">SendGrid</option>
-              <option value="mailgun">Mailgun</option>
-            </select>
-            <input id="st-smtp-name" [(ngModel)]="newSmtp.name" placeholder="Name, e.g. Production SES" aria-label="Name">
-          </div>
-        </div>
-        @if (newSmtp.provider === 'custom' || newSmtp.provider === 'ses') {
-          <div class="st-row">
-            <div class="st-label">
-              <label for="st-smtp-host">{{ newSmtp.provider === 'ses' ? 'Region' : 'Server' }}</label>
-              <p>{{ newSmtp.provider === 'ses' ? 'The AWS region your SES account uses.' : 'Host name and port of the mail server.' }}</p>
-            </div>
-            <div class="st-field st-field-inline">
-              <input id="st-smtp-host" [(ngModel)]="newSmtp.host" [placeholder]="newSmtp.provider === 'ses' ? 'us-east-1' : 'smtp.example.com'">
-              @if (newSmtp.provider === 'custom') {
-                <input id="st-smtp-port" class="st-port" type="number" [(ngModel)]="newSmtp.port" placeholder="587" aria-label="Port">
-              }
-            </div>
-          </div>
-        }
-        <div class="st-row">
-          <div class="st-label">
-            <label for="st-smtp-pass">Credentials</label>
-            <p>Stored encrypted.</p>
-          </div>
-          <div class="st-field">
-            @if (newSmtp.provider !== 'sendgrid') {
-              <input id="st-smtp-user" [(ngModel)]="newSmtp.username" placeholder="Username or access key" autocomplete="off" aria-label="Username or access key">
-            }
-            <input id="st-smtp-pass" type="password" [(ngModel)]="newSmtp.password" [placeholder]="newSmtp.provider === 'sendgrid' || newSmtp.provider === 'mailgun' ? 'API key' : 'Password or secret'" autocomplete="new-password">
-          </div>
-        </div>
-        <div class="st-row">
-          <div class="st-label">
-            <label for="st-smtp-from">Sender</label>
-            <p>What people see in the From line.</p>
-          </div>
-          <div class="st-field">
-            <input id="st-smtp-from" [(ngModel)]="newSmtp.fromEmail" placeholder="noreply@yourdomain.com">
-            <input id="st-smtp-fromname" [(ngModel)]="newSmtp.fromName" placeholder="Name (optional), e.g. Cairn" aria-label="Sender name">
-            <label class="st-check st-check-inline"><input type="checkbox" id="smtpDefault" [(ngModel)]="newSmtp.isDefault"> Use this server by default</label>
-          </div>
-        </div>
-      </div>
-      <div class="st-footer">
-        <a class="st-learn" href="https://cairnpaas.dev/docs/operations/alerting" target="_blank" rel="noopener">Learn more</a>
-        <button type="button" class="btn btn-ghost" (click)="showSmtpForm = false">Cancel</button>
-        <button type="button" class="btn btn-primary" (click)="saveSmtp()">Save mail server</button>
-      </div>
-    </section>
-  }
-}
+<!-- Email (admin) -->
+@if (activeTab === 'smtp' && isAdmin) { <app-email-settings /> }
 
 <!-- Storage -->
 @if (activeTab === 'storage' && isDevOps) { <app-storage-settings /> }
 
 @if (activeTab === 'usage' && isDevOps) { <app-usage-settings /> }
+
+@if (activeTab === 'capacity') { <app-capacity-settings /> }
 
 @if (activeTab === 'license' && isAdmin) { <app-license-settings /> }
 @if (activeTab === 'upgrade' && isAdmin) { <app-upgrade-panel /> }
@@ -277,6 +181,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </div>
           <div class="st-field">
             <input id="st-gh-token" type="password" [(ngModel)]="integrations.githubToken" [placeholder]="loginHints.githubToken?.set ? 'Saved. Leave empty to keep it.' : 'ghp_…'" autocomplete="off">
+            @if (loginHints.githubToken?.set) {
+              <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('githubToken', 'GitHub token')" [disabled]="savingIntegrations">Remove</button>
+            }
             <span class="form-hint">Sign-in is set up on the Sign-in tab.</span>
           </div>
         </div>
@@ -320,6 +227,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </div>
           <div class="st-field">
             <input id="st-gl-token" type="password" [(ngModel)]="integrations.gitlabToken" [placeholder]="loginHints.gitlabToken?.set ? 'Saved. Leave empty to keep it.' : 'glpat-…'" autocomplete="off">
+            @if (loginHints.gitlabToken?.set) {
+              <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('gitlabToken', 'GitLab token')" [disabled]="savingIntegrations">Remove</button>
+            }
           </div>
         </div>
         <div class="st-row">
@@ -361,6 +271,9 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </div>
           <div class="st-field">
             <input id="st-cu-token" type="password" [(ngModel)]="integrations.clickupToken" [placeholder]="loginHints.clickupToken?.set ? 'Saved. Leave empty to keep it.' : 'pk_…'" autocomplete="off">
+            @if (loginHints.clickupToken?.set) {
+              <button type="button" class="btn btn-sm st-remove" (click)="removeSecret('clickupToken', 'ClickUp token')" [disabled]="savingIntegrations">Remove</button>
+            }
           </div>
         </div>
       }
@@ -389,6 +302,7 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 @if (activeTab === 'backups' && isDevOps) {
   <app-backup-setup [isAdmin]="isAdmin"></app-backup-setup>
 }
+@if (activeTab === 'dns' && isDevOps) { <app-dns-records /> }
 
 @if (activeTab === 'security' && isDevOps) {
   <section class="card card-flush st-section mfa-policy" aria-labelledby="st-mfa">
@@ -434,6 +348,12 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
       <p class="st-body st-msg st-warn-text" role="alert">
         Backups are stored only on this server. If the server or its disk is lost, the backups are lost too.
         <a href="/docs/operations/backups">Set up off-site backups</a>
+      </p>
+    }
+    @if (backupStale) {
+      <p class="st-body st-msg st-err" role="alert" data-testid="backup-stale">
+        {{ backupStale }} The nightly backup is set up but has not finished a backup since {{ backupOverview.lastFullBackupAt | date:'medium' }}.
+        Check the <code>platform-backup-nightly</code> job in the <code>platform</code> namespace.
       </p>
     }
     @if (backupOverview) {
@@ -508,10 +428,33 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
           </li>
         }
       </ul>
+      @if (restoreTestHint) {
+        <p class="st-body st-msg" data-testid="restore-test-hint">
+          {{ restoreTestHint }} A restore test checks that the newest backup can be restored. Use <strong>Run restore test</strong> above,
+          or on the server run <code>sudo platformctl backup restore-test &lt; identity.txt</code> with your backup key.
+        </p>
+      }
+      @if (backupOverview?.history?.length) {
+        <h3 class="st-backups-head" id="st-backups-history">Recent backups</h3>
+        <ul class="st-backups" aria-labelledby="st-backups-history" data-testid="backup-history">
+          @for (run of backupOverview.history; track run.id + run.finishedAt) {
+            <li>
+              <span class="st-backups-label">{{ run.finishedAt | date:'medium' }}</span>
+              <span class="status" [ngClass]="run.success ? 'status-ok' : 'status-down'">{{ run.success ? 'Passed' : 'Failed' }}</span>
+              <span class="muted">
+                @if (run.bytes > 0) {
+                  {{ formatBytes(run.bytes) }} in
+                }
+                {{ run.durationSeconds | number:'1.0-0' }} s
+              </span>
+            </li>
+          }
+        </ul>
+      }
     } @else if (!backupError) {
       <div class="st-empty">
         <strong>No backup results yet</strong>
-        <span>Cairn backs up its own data every night and tests a restore. Results show here after the first run.</span>
+        <span>Results show here after the first backup. Turn on nightly backups under Backup setup above. A restore test runs only when you start one.</span>
       </div>
     }
   </section>
@@ -575,15 +518,11 @@ import { ToastService, DialogService, errorText } from '../../shared/feedback/fe
 })
 export class SettingsComponent implements OnInit {
   activeTab = 'login';
-  /** Email tab: show the add-mail-server form. */
-  showSmtpForm = false;
   backupStatus: any[] = [];
   /** Where backups go and the PostgreSQL recovery window (#186). */
   backupOverview: any = null;
   backupError = '';
-  smtpConfigs: any[] = [];
   storageProviders: any[] = [];
-  testResults: Record<string, any> = {};
   storageTestResults: Record<string, any> = {};
   apiBase = '/api';
   isDevOps = false;
@@ -604,7 +543,6 @@ export class SettingsComponent implements OnInit {
     gitlabClientSecret: '',
   };
 
-  newSmtp: any = { name: '', provider: 'custom', host: '', port: 587, secure: false, username: '', password: '', fromEmail: '', fromName: '', isDefault: false };
   newStorage: any = { name: '', providerType: 'minio', endpointUrl: '', bucketName: '', isDefault: false, credentials: { accessKeyId: '', secretAccessKey: '', region: '', clientId: '', clientSecret: '', refreshToken: '' } };
   integrations: any = { githubToken: '', githubOrg: '', gitlabToken: '', gitlabUrl: 'https://gitlab.com', gitlabGroup: '', clickupToken: '', clickupListId: '' };
 
@@ -656,7 +594,7 @@ export class SettingsComponent implements OnInit {
       this.mfaPolicySource = p.source;
       this.mfaPolicyMessage = 'Policy saved. It applies at each user\'s next sign-in.';
     } catch (err: any) {
-      this.mfaPolicyMessage = err?.error?.error || err?.message || 'Failed to save policy';
+      this.mfaPolicyMessage = errorText(err, 'Failed to save policy');
     } finally {
       this.savingMfaPolicy = false;
     }
@@ -680,13 +618,13 @@ export class SettingsComponent implements OnInit {
     // Deep link from global search: /settings?tab=<activeTab>, only tabs this role can see.
     this.route?.queryParamMap.subscribe((q) => {
       const tab = q.get('tab');
-      if (tab && (tab === 'integrations' || (this.isDevOps && ['login', 'smtp', 'storage', 'usage', 'rotate', 'security', 'backups'].includes(tab)) || (this.isAdmin && (tab === 'license' || tab === 'upgrade')))) {
+      if (tab && (tab === 'integrations' || tab === 'capacity' || (this.isDevOps && ['login', 'storage', 'usage', 'rotate', 'security', 'backups', 'dns'].includes(tab)) || (this.isAdmin && ['smtp', 'license', 'upgrade'].includes(tab)))) {
         this.activeTab = tab;
       }
     });
 
     if (this.isDevOps) {
-      await Promise.all([this.loadSmtp(), this.loadStorage(), this.loadIntegrations(), this.loadBackups()]);
+      await Promise.all([this.loadStorage(), this.loadIntegrations(), this.loadBackups()]);
     }
 
     this.apiBase = (window.location.origin.includes('4200')
@@ -701,6 +639,20 @@ export class SettingsComponent implements OnInit {
     let i = 0; let v = n;
     while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
     return `${i ? v.toFixed(1) : v} ${units[i]}`;
+  }
+
+  /** "No backup in the last N days." when the nightly job is set up but stopped finishing backups. */
+  get backupStale(): string | null {
+    return backupStaleText(this.backupOverview?.nightlyScheduled, this.backupOverview?.lastFullBackupAt);
+  }
+
+  /** A nudge when no restore test has run, or the last one is older than 30 days. Restore tests are never scheduled. */
+  get restoreTestHint(): string {
+    const item = this.backupStatus.find((i: any) => i.operation === 'restore-test');
+    const days = restoreTestAgeDays(item?.status?.finishedAt);
+    if (days === null) return 'No restore test has run yet.';
+    if (days > RESTORE_TEST_STALE_DAYS) return `The last restore test was ${days} days ago.`;
+    return '';
   }
 
   async loadBackups() {
@@ -736,42 +688,8 @@ export class SettingsComponent implements OnInit {
     }
   }
 
-  async loadSmtp() {
-    try { this.smtpConfigs = (await firstValueFrom(this.api.getSmtpConfigs())) ?? []; } catch { this.smtpConfigs = []; }
-  }
-
   async loadStorage() {
     try { this.storageProviders = await firstValueFrom(this.api.getStorageProviders()); } catch { this.storageProviders = []; }
-  }
-
-  async saveSmtp() {
-    try {
-      const payload = { ...this.newSmtp, apiKey: this.newSmtp.password };
-      await firstValueFrom(this.api.createSmtpConfig(payload));
-      this.newSmtp = { name: '', provider: 'custom', host: '', port: 587, secure: false, username: '', password: '', fromEmail: '', fromName: '', isDefault: false };
-      await this.loadSmtp();
-      this.showSmtpForm = false;
-      this.toast.ok('Mail server saved');
-    } catch (err: any) { this.toast.error('Mail server was not saved: ' + errorText(err)); }
-  }
-
-  async testSmtp(s: any) {
-    try {
-      const res = await firstValueFrom(this.api.testSmtpConfig(s.id, s.fromEmail));
-      this.testResults[s.id] = res;
-    } catch (err: any) { this.testResults[s.id] = { success: false, error: err.error?.error || err.message }; }
-  }
-
-  async deleteSmtp(id: string) {
-    const ok = await this.dialog.confirm({
-      title: 'Remove this mail server?',
-      message: 'Cairn stops sending email through it. Add it again to restore it.',
-      confirmLabel: 'Remove mail server',
-      danger: true,
-    });
-    if (!ok) return;
-    await firstValueFrom(this.api.deleteSmtpConfig(id));
-    await this.loadSmtp();
   }
 
   async saveStorage() {
@@ -787,7 +705,7 @@ export class SettingsComponent implements OnInit {
     try {
       const res = await firstValueFrom(this.api.testStorageProvider(s.id));
       this.storageTestResults[s.id] = res;
-    } catch (err: any) { this.storageTestResults[s.id] = { success: false, message: err.error?.error || err.message }; }
+    } catch (err: any) { this.storageTestResults[s.id] = { success: false, message: errorText(err) }; }
   }
 
   async setDefaultStorage(id: string) {
@@ -822,7 +740,7 @@ export class SettingsComponent implements OnInit {
       await this.loadIntegrations();
     } catch (err: any) {
       this.saveOk = false;
-      this.saveMessage = err.error?.error || err.message || 'Save failed';
+      this.saveMessage = errorText(err, 'Save failed');
       this.toast.error('Settings were not saved: ' + this.saveMessage);
     } finally {
       this.savingIntegrations = false;
@@ -839,6 +757,18 @@ export class SettingsComponent implements OnInit {
       gitlabClientId: this.loginForm.gitlabClientId,
       gitlabClientSecret: this.loginForm.gitlabClientSecret,
     }, 'Sign-in settings saved. The buttons appear on the login page once both ID and secret are set.');
+  }
+
+  /** Delete a saved secret or token (the API clears it on null). */
+  async removeSecret(field: 'githubClientSecret' | 'gitlabClientSecret' | 'githubToken' | 'gitlabToken' | 'clickupToken', label: string) {
+    const ok = await this.dialog.confirm({
+      title: `Remove the ${label}?`,
+      message: 'Cairn stops using it right away. If the server has one set in its environment, that one is used instead.',
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (!ok) return;
+    await this.persistIntegrations({ [field]: null }, `${label[0].toUpperCase()}${label.slice(1)} removed.`);
   }
 
   saveGitHubToken() {
@@ -886,7 +816,7 @@ export class SettingsComponent implements OnInit {
     } catch (err: any) {
       this.rotateError = err.status === 409
         ? 'Another secret rotation is already in progress.'
-        : err.error?.error || err.message || 'Rotation failed';
+        : errorText(err, 'Rotation failed');
       this.rotateAnswerLost = !err.status || err.status >= 500;
       // The API may have restarted mid-rotation: show the (resumed) operation.
       void this.loadLatestRotation();

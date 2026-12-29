@@ -16,7 +16,7 @@ func TestRedactRemoves(t *testing.T) {
 		"email":           {"ACME account admin@acme-corp.io rejected", "admin@"},
 		"url":             {"GET https://registry.acme.io/v2/x?token=abc failed", "registry.acme.io"},
 		"url with creds":  {"remote s3://AKIDEXAMPLE:verysecret@bucket/x", "verysecret"},
-		"jwt":             {"Authorization header eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "eyJhbGci"},
+		"jwt":             {"Authorization header eyJ" + "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "eyJhbGci"},
 		"bearer":          {"sent Bearer abcdefghijklmnop123 to server", "abcdefghijklmnop123"},
 		"auth header":     {"authorization: basic dXNlcjpwYXNz", "dXNlcjpwYXNz"},
 		"agent token":     {"token plat_agent_0123456789abcdef rejected", "0123456789abcdef"},

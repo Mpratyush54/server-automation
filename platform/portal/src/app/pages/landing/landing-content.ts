@@ -11,10 +11,10 @@ export const REPO_URL = 'https://github.com/Mpratyush54/server-automation';
  * new stable release (not a release candidate) becomes Latest.
  */
 export const LATEST_RELEASE = {
-  version: 'v2.0.8',
+  version: 'v2.0.9',
   /** ISO date for <time datetime>. */
-  date: '2026-12-05',
-  dateLabel: '5 December 2026',
+  date: '2026-12-29',
+  dateLabel: '29 December 2026',
 };
 
 /** One step of a "how it works" flow, drawn left to right (top to bottom on narrow screens). */
@@ -52,12 +52,12 @@ export const FEATURE_EXTRAS: Readonly<Record<string, FeatureExtra>> = {
   backups: {
     more: 'How backups work',
     flow: {
-      label: 'Your servers, an encrypted archive every night, your own bucket, and a restore test that checks it',
+      label: 'Your servers, an encrypted archive every night, your own bucket, and a restore test you run to check it',
       steps: [
         { name: 'Servers', detail: 'data, settings' },
         { name: 'Encrypted', detail: 'every night' },
         { name: 'Your bucket', detail: 'any S3 store' },
-        { name: 'Restore test', detail: 'checks it' },
+        { name: 'Restore test', detail: 'you run it' },
       ],
     },
   },
@@ -79,7 +79,7 @@ export const FEATURE_EXTRAS: Readonly<Record<string, FeatureExtra>> = {
 /** Checkable facts, each with the page that explains it. */
 export const PROOF_FACTS: { text: string; link: string; path: string; icon: 'power' | 'lock' | 'key' | 'shield' }[] = [
   { icon: 'power', text: 'Failover tested by powering a server off while requests keep coming', link: 'The test', path: '/docs/operations/ha' },
-  { icon: 'lock', text: 'Encrypted nightly backups, with a restore test that checks them', link: 'Backups', path: '/docs/operations/backups' },
+  { icon: 'lock', text: 'Encrypted nightly backups, and a restore test you run to check them', link: 'Backups', path: '/docs/operations/backups' },
   { icon: 'key', text: 'Two-factor sign-in, roles per project and an audit log of changes', link: 'Sign-in', path: '/docs/guides/mfa' },
   { icon: 'shield', text: 'A firewall and automatic security updates on every server', link: 'Hardening', path: '/docs/guides/host-hardening' },
 ];

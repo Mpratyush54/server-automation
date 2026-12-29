@@ -3,7 +3,7 @@
  * on the Argo CD path, being marked Deployed while Progressing).
  */
 jest.mock('@kubernetes/client-node', () => ({ KubeConfig: class {}, CoreV1Api: class {}, AppsV1Api: class {} }));
-import { containerProblem, deploymentProblem, diagnoseWorkloads, podsProblem } from '../../../src/lib/workload-diagnosis';
+import { containerProblem, deploymentProblem, diagnoseWorkloads, pendingPodsProblem, podsProblem, schedulingProblem } from '../../../src/lib/workload-diagnosis';
 
 const waiting = (reason: string, message = '', extra: any = {}) => ({ name: 'app', state: { waiting: { reason, message } }, ...extra });
 
@@ -49,4 +49,30 @@ it('diagnoses the named workload through its selector and never throws on read e
   expect(api.core.listNamespacedPod).toHaveBeenCalledWith({ namespace: 'ns', labelSelector: 'app=web' });
   api.apps.listNamespacedDeployment.mockRejectedValue(new Error('forbidden'));
   expect(await diagnoseWorkloads('ns', 'web', api)).toBeNull();
+});
+
+describe('pods waiting for a node (FailedScheduling)', () => {
+  const pending = (message: string, name = 'web-2') => ({
+    metadata: { name }, spec: { containers: [{ name: 'app' }] },
+    status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', reason: 'Unschedulable', message }] },
+  });
+
+  it('explains a pod that waits for CPU or memory and names the fix', () => {
+    const problem = schedulingProblem(pending('0/1 nodes are available: 1 Insufficient cpu, 1 Insufficient memory.'));
+    expect(problem).toContain('not enough free CPU and memory');
+    expect(problem).toContain('Lower the CPU/memory requests or replicas');
+    expect(problem).toContain('Insufficient cpu');
+    expect(schedulingProblem(pending('0/1 nodes are available: 1 node(s) had untolerated taint.'))).toContain('No node can run this pod yet');
+    expect(schedulingProblem({ ...pending('x'), spec: { nodeName: 'node-1' } })).toBeNull();
+    expect(pendingPodsProblem([pending('1 Insufficient cpu.')])).toContain('(pod web-2)');
+  });
+
+  it('is reported only when asked for, after fatal problems', async () => {
+    const api: any = {
+      apps: { listNamespacedDeployment: jest.fn().mockResolvedValue({ items: [{ metadata: { name: 'web' }, spec: { selector: { matchLabels: { app: 'web' } } }, status: {} }] }) },
+      core: { listNamespacedPod: jest.fn().mockResolvedValue({ items: [pending('0/1 nodes are available: 1 Insufficient cpu.')] }) },
+    };
+    expect(await diagnoseWorkloads('ns', 'web', api)).toBeNull();
+    expect(await diagnoseWorkloads('ns', 'web', api, { pending: true })).toContain('Waiting for room on the server');
+  });
 });

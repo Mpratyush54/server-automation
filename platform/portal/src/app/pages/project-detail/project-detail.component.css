@@ -122,3 +122,10 @@
 @media (max-width: 720px) { .cfg-row { grid-template-columns: 1fr; gap: 10px; } }
 
 .deleting-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.875rem; }
+
+.history-tools { display: flex; align-items: center; gap: 12px; }
+.history-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: rgb(var(--fg-3)); cursor: pointer; }
+.backup-coverage { padding: 12px 20px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 0.875rem; }
+.backup-coverage p { margin: 0; }
+.backup-manual-header { border-top: 1px solid rgb(var(--line)); }
+.backup-manual-header h3 { margin: 0; font-size: 0.875rem; font-weight: 600; }

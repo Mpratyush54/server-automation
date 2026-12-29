@@ -120,3 +120,23 @@ it('returns a retryable conflict while a previous controller is deleting', async
   await expect(applyEnvironmentAutoscaling(env, { ...settings, enabled: false }, c)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('stopping') });
   expect(c.apps.patchNamespacedDeploymentScale).not.toHaveBeenCalled();
 });
+it('reports a never-deployed environment with its saved settings instead of failing', async () => {
+  const { c } = cluster();
+  c.core.readNamespace.mockRejectedValue({ code: 404 });
+  const saved = { ...defaultAutoscaling, maxReplicas: 7 };
+  const result = await readEnvironmentAutoscaling({ ...env, autoscaling: saved }, c);
+  expect(result).toMatchObject({ namespace: env.namespace, deployed: false, settings: saved, workloads: [] });
+  expect(c.apps.listNamespacedDeployment).not.toHaveBeenCalled();
+});
+it('saves turned-off settings for a never-deployed environment, but refuses to enable autoscaling', async () => {
+  const { c, write } = cluster();
+  c.core.readNamespace.mockRejectedValue({ code: 404 });
+  await expect(applyEnvironmentAutoscaling(env, { ...settings, enabled: false }, c)).resolves.toBeUndefined();
+  await expect(applyEnvironmentAutoscaling(env, settings, c)).rejects.toMatchObject({ status: 409 });
+  expect(write).not.toHaveBeenCalled();
+});
+it('still fails when the cluster cannot be reached', async () => {
+  const { c } = cluster();
+  c.core.readNamespace.mockRejectedValue(new Error('connect ECONNREFUSED'));
+  await expect(readEnvironmentAutoscaling(env, c)).rejects.toThrow('ECONNREFUSED');
+});

@@ -6,6 +6,7 @@ describe('StorageClient', () => {
 
   beforeEach(() => {
     mockHttp = {
+      get: jest.fn(),
       post: jest.fn(),
       put: jest.fn(),
       defaults: { baseURL: 'http://localhost:3000' },
@@ -66,9 +67,29 @@ describe('StorageClient', () => {
   });
 
   describe('signedUrl', () => {
-    it('should return download URL', async () => {
-      const url = await storageClient.signedUrl('file-123');
-      expect(url).toBe('http://localhost:3000/api/storage/file/file-123');
+    it('asks the API for a presigned link and returns it', async () => {
+      mockHttp.get.mockResolvedValue({ data: { url: 'https://objects.example.com/b/k?X-Amz-Signature=x', expiresIn: 3600 } });
+      const url = await storageClient.signedUrl('file-123', { expiresIn: 3600 });
+      expect(url).toBe('https://objects.example.com/b/k?X-Amz-Signature=x');
+      expect(mockHttp.get).toHaveBeenCalledWith('/api/storage/file/file-123', { params: { presigned: 1, expiresIn: 3600 } });
+    });
+
+    it('omits expiresIn when not given', async () => {
+      mockHttp.get.mockResolvedValue({ data: { url: 'https://s/x' } });
+      await storageClient.signedUrl('file-1');
+      expect(mockHttp.get).toHaveBeenCalledWith('/api/storage/file/file-1', { params: { presigned: 1 } });
+    });
+
+    it('throws a clear error when the store cannot sign links', async () => {
+      mockHttp.get.mockRejectedValue(Object.assign(new Error('Request failed with status code 501'), {
+        response: { status: 501, data: { code: 'presign_unsupported' } },
+      }));
+      await expect(storageClient.signedUrl('file-1')).rejects.toThrow('cannot make signed links');
+    });
+
+    it('throws when the API answers without a url', async () => {
+      mockHttp.get.mockResolvedValue({ data: {} });
+      await expect(storageClient.signedUrl('file-1')).rejects.toThrow('did not return a signed link');
     });
   });
 

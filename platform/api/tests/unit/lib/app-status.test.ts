@@ -65,6 +65,16 @@ describe('pods', () => {
     expect(pod.containers[0].problem).toContain('keeps crashing');
     expect(pod.containers[1]).toMatchObject({ name: 'sidecar', state: 'running', ready: true });
     expect(JSON.stringify(pod)).not.toContain(SECRET_VALUE);
+    expect(pod.problem).toBeNull();
+  });
+
+  it('explains a pod stuck Pending for lack of CPU', () => {
+    const pod = summarizePod({
+      metadata: { name: 'web-2' }, spec: { containers: [{ name: 'app', image: 'img' }] },
+      status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', reason: 'Unschedulable', message: '0/1 nodes are available: 1 Insufficient cpu.' }] },
+    });
+    expect(pod).toMatchObject({ phase: 'Pending', reason: 'Unschedulable' });
+    expect(pod.problem).toContain('not enough free CPU');
   });
 
   it('lists pods of the environment namespace and reports undeployed environments', async () => {
@@ -147,7 +157,7 @@ describe('environment variable status', () => {
     expect(ref('app-secrets')).toMatchObject({ exists: true, source: 'pods', keys: [] });
     expect(ref('api')).toMatchObject({ exists: false, source: 'pods', problem: 'Secret api does not exist' });
     expect(result.workloads[0].volumes[0]).toMatchObject({ kind: 'Secret', name: 'tls-certs', exists: true, source: 'pods' });
-    expect(c.core.readNamespacedSecret.mock.calls.map((call: any) => call[0].name)).toEqual(['cairn-sdk']);
+    expect(c.core.readNamespacedSecret.mock.calls.map((call: any) => call[0].name)).toEqual(['cairn-sdk', 'cairn-env']);
   });
 
   it('marks a Secret unknown when no pod has used it yet', () => {

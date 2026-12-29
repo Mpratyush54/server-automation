@@ -21,3 +21,7 @@ for (const [key, value] of Object.entries(sandbox)) {
   if (!process.env[key]) process.env[key] = value;
 }
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+// No cluster in unit tests: variable writes must not schedule a cairn-env sync (lib/env-secrets.ts).
+process.env.CAIRN_ENV_SECRET_SYNC = process.env.CAIRN_ENV_SECRET_SYNC || 'off';
+// Integration settings are read from the (mocked) database on every use; no cross-test cache.
+process.env.INTEGRATIONS_CACHE_TTL_MS = process.env.INTEGRATIONS_CACHE_TTL_MS || '0';

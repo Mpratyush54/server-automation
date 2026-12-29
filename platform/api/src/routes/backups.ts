@@ -1,8 +1,13 @@
 import { Router } from 'express';
 import * as k8s from '@kubernetes/client-node';
-import { expressAuthenticate, expressRequireRole } from '../middleware/auth';
+import { AuthenticatedRequest, expressAuthenticate, expressRequireRole } from '../middleware/auth';
 import { UserRole } from '../entities/User';
-import { parseBackupStatus, backupMetrics, parseBackupStorage, postgresRecovery, backupOverview, ArchiverRow } from '../lib/backup-status';
+import { ProjectAccessRole } from '../entities/ProjectMember';
+import { requireProjectAccess } from '../lib/project-access';
+import {
+  parseBackupStatus, parseBackupHistory, parseBackupSettings, backupMetrics, parseBackupStorage, postgresRecovery,
+  backupOverview, projectBackupCoverage, ArchiverRow, BackupHistoryEntry, BackupItem,
+} from '../lib/backup-status';
 import { loadKubeConfig } from '../lib/kube-config';
 import { AppDataSource } from '../config/database';
 
@@ -16,17 +21,31 @@ function kubeConfig() {
 
 const notFound = (err: any) => err?.code === 404 || err?.response?.statusCode === 404 || err?.statusCode === 404;
 
-async function statuses(kc = kubeConfig()) {
+/** Latest result of each operation, plus the backup run history (history.json; empty on older ConfigMaps). */
+async function statuses(kc = kubeConfig()): Promise<{ items: BackupItem[]; history: BackupHistoryEntry[] }> {
   const client = kc.makeApiClient(k8s.CoreV1Api);
-  return Promise.all(['backup', 'restore-test'].map(async operation => {
+  let history: BackupHistoryEntry[] = [];
+  const items = await Promise.all(['backup', 'restore-test'].map(async operation => {
     try {
       const cm = await client.readNamespacedConfigMap({ namespace: 'platform', name: `platform-backup-${operation}` });
+      if (operation === 'backup') history = parseBackupHistory(cm.data?.['history.json']);
       return { operation, status: parseBackupStatus(cm.data?.['status.json'] || '') };
     } catch (err: any) {
       if (notFound(err)) return { operation, status: null };
       throw err;
     }
   }));
+  return { items, history };
+}
+
+/** Nightly time and retention published by `backup init` / `backup schedule` (no secrets). */
+async function settingsSummary(kc: k8s.KubeConfig) {
+  try {
+    const cm = await kc.makeApiClient(k8s.CoreV1Api).readNamespacedConfigMap({ namespace: 'platform', name: 'platform-backup-settings' });
+    return parseBackupSettings(cm.data?.['settings.json']);
+  } catch {
+    return null;
+  }
 }
 
 /** Non-secret target summary written by platformctl (#186). */
@@ -63,16 +82,38 @@ async function postgres(kc: k8s.KubeConfig) {
   return postgresRecovery(cluster, store, row);
 }
 
+/** Everything both backup views read, in one round of cluster calls. */
+async function backupState() {
+  const kc = kubeConfig();
+  const [{ items, history }, storage, pg, settings] = await Promise.all([statuses(kc), storageSummary(kc), postgres(kc), settingsSummary(kc)]);
+  return { items, history, storage, pg, settings };
+}
+
 router.get('/settings/backups', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req, res) => {
   try {
-    const kc = kubeConfig();
-    const [items, storage, pg] = await Promise.all([statuses(kc), storageSummary(kc), postgres(kc)]);
-    return res.json(backupOverview(items, storage, pg));
+    const { items, history, storage, pg, settings } = await backupState();
+    return res.json(backupOverview(items, storage, pg, settings, history));
   } catch { return res.status(503).json({ error: 'Backup status unavailable' }); }
 });
+
+/**
+ * Whether a project's databases are covered by Cairn's nightly backup and PostgreSQL
+ * point-in-time recovery. Project viewers may read it; it carries no bucket, endpoint,
+ * credentials, sizes or archive ids.
+ */
+router.get('/projects/:projectId/backups/coverage', expressAuthenticate, async (req, res) => {
+  try {
+    const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId, ProjectAccessRole.VIEWER);
+    if (access.ok === false) return res.status(access.status).json({ error: access.error });
+    const { items, storage, pg, settings } = await backupState();
+    const backup = items.find(i => i.operation === 'backup')?.status ?? null;
+    return res.json(projectBackupCoverage(backup, settings, storage, pg));
+  } catch { return res.status(503).json({ error: 'Backup status unavailable' }); }
+});
+
 router.get('/settings/backups/metrics', expressAuthenticate, expressRequireRole([UserRole.DEVOPS]), async (_req, res) => {
   try {
-    const items = await statuses();
+    const { items } = await statuses();
     return res.type('text/plain; version=0.0.4').send(items.map(i => i.status ? backupMetrics(i.operation, i.status) : '').join(''));
   } catch { return res.status(503).send('Backup status unavailable'); }
 });

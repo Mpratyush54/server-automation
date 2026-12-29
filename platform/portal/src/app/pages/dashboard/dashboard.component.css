@@ -154,3 +154,5 @@ a.db-check-label:hover { color: rgb(var(--accent-text)); text-decoration: underl
 
 .db-agent-body { padding: 0 1rem 1rem; display: grid; gap: 0.75rem; justify-items: start; }
 .db-agent-body p { margin: 0; color: rgb(var(--muted)); font-size: 0.875rem; }
+
+.db-capacity { padding: 16px 20px; }

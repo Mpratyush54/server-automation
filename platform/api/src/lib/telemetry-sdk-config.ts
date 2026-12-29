@@ -10,7 +10,7 @@ import { replayIngestEnabled } from './replay-ingest';
  * SDKs send OTLP / Faro / profiles straight to the collector with these short-lived ingest
  * tokens; they refresh the config before `ingestTokenExpiresAt`. When the observability
  * backend is not installed (PLATFORM_OBSERVABILITY unset) `enabled` is false and every
- * endpoint/token is null, so SDKs do nothing.
+ * collector endpoint/token is null. `heatmapsEndpoint` stays set: heatmaps need only Postgres.
  */
 export interface TelemetryBlock {
   enabled: boolean;
@@ -39,6 +39,14 @@ function errorIngestEndpoint(): string | null {
 function replayIngestEndpoint(): string | null {
   const errors = errorIngestEndpoint();
   return errors && replayIngestEnabled() ? errors.replace(/\/api\/errors\/rum$/, '/api/sdk/replay') : null;
+}
+
+/**
+ * Browser heatmap ingest. Heatmaps are stored in Postgres only, so this is served even
+ * without the observability profile (the SDK then starts heatmaps without Faro).
+ */
+function heatmapIngestEndpoint(): string | null {
+  return errorIngestEndpoint()?.replace(/\/errors\/rum$/, '/sdk/heatmap/events') ?? null;
 }
 
 /** Project config key listing extra browser origins for the Faro token (comma/space separated). */
@@ -80,6 +88,7 @@ function disabledBlock(projectId: string, environment: string): TelemetryBlock {
     ingestToken: null,
     ingestTokenExpiresAt: null,
     browserToken: null,
+    heatmapsEndpoint: heatmapIngestEndpoint(),
     samplingRatio: samplingRatio(),
     resource: { 'platform.project_id': projectId, 'deployment.environment': environment },
   };
@@ -132,7 +141,7 @@ export async function buildTelemetryBlock(opts: {
       enabled: true,
       errorsEndpoint: errorIngestEndpoint(),
       replayEndpoint: replayIngestEndpoint(),
-      heatmapsEndpoint: errorIngestEndpoint()?.replace(/\/errors\/rum$/,'/sdk/heatmap/events') ?? null,
+      heatmapsEndpoint: heatmapIngestEndpoint(),
       ...endpoints,
       ingestToken: server.token,
       ingestTokenExpiresAt: server.expiresAt.toISOString(),

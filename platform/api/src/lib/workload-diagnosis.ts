@@ -64,6 +64,34 @@ export function podsProblem(pods: any[]): string | null {
   return null;
 }
 
+/**
+ * A pod the scheduler cannot place (FailedScheduling): no node has the CPU, memory or pod slots
+ * its requests need, or another rule (taints, affinity, volumes) keeps it off every node. Not
+ * fatal on its own (room can free up), so a rollout is not failed early for it; the message is
+ * shown in the pod status and added to a deploy that times out.
+ */
+export function schedulingProblem(pod: any): string | null {
+  if (pod?.spec?.nodeName || pod?.status?.phase !== 'Pending' || pod?.metadata?.deletionTimestamp) return null;
+  const cond = (pod.status?.conditions || []).find((c: any) => c.type === 'PodScheduled' && c.status === 'False' && c.reason === 'Unschedulable');
+  if (!cond) return null;
+  const message = clip(cond.message);
+  const short = [/Insufficient cpu/i.test(message) && 'CPU', /Insufficient memory/i.test(message) && 'memory', /Too many pods/i.test(message) && 'pod slots']
+    .filter(Boolean) as string[];
+  if (short.length) {
+    return `Waiting for room on the server: not enough free ${short.join(' and ')} for this pod's requests. Lower the CPU/memory requests or replicas, stop something else, or add a node. Details: ${message}`;
+  }
+  return `No node can run this pod yet${message ? `: ${message}` : '.'}`;
+}
+
+/** First pod waiting for a node, with the reason, or null. */
+export function pendingPodsProblem(pods: any[]): string | null {
+  for (const pod of pods || []) {
+    const problem = schedulingProblem(pod);
+    if (problem) return `${problem} (pod ${pod.metadata?.name})`;
+  }
+  return null;
+}
+
 /** Pods that could not even be created (admission: PodSecurity, ResourceQuota, LimitRange). */
 export function deploymentProblem(deployment: any): string | null {
   const conditions: any[] = deployment?.status?.conditions || [];
@@ -93,9 +121,10 @@ const items = (r: any) => (r?.body || r)?.items || [];
 
 /**
  * Fatal problem of the Deployments in `namespace` (only `name` when given), or null. Read errors
- * (RBAC, API unavailable) return null: diagnosis never fails a rollout by itself.
+ * (RBAC, API unavailable) return null: diagnosis never fails a rollout by itself. With
+ * `pending`, pods waiting for a node (FailedScheduling) are reported too, after fatal problems.
  */
-export async function diagnoseWorkloads(namespace: string, name?: string, api = clients()): Promise<string | null> {
+export async function diagnoseWorkloads(namespace: string, name?: string, api = clients(), opts: { pending?: boolean } = {}): Promise<string | null> {
   try {
     const deployments = items(await api.apps.listNamespacedDeployment({ namespace }))
       .filter((d: any) => !name || d.metadata?.name === name);
@@ -106,12 +135,14 @@ export async function diagnoseWorkloads(namespace: string, name?: string, api = 
     const selectors = deployments
       .map((d: any) => Object.entries(d.spec?.selector?.matchLabels || {}).map(([k, v]) => `${k}=${v}`).join(','))
       .filter(Boolean);
+    let waiting: string | null = null;
     for (const labelSelector of selectors.length ? selectors : name ? [] : ['']) {
       const pods = items(await api.core.listNamespacedPod({ namespace, ...(labelSelector ? { labelSelector } : {}) }));
       const problem = podsProblem(pods);
       if (problem) return problem;
+      if (opts.pending && !waiting) waiting = pendingPodsProblem(pods);
     }
-    return null;
+    return waiting;
   } catch {
     return null;
   }

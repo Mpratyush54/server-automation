@@ -44,6 +44,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: PostgreSQL instance is unavailable
         - alert: PostgresHANoPrimary
@@ -51,6 +52,7 @@ spec:
           for: 2m
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: PostgreSQL has no primary
         - alert: PostgresHAReplicationLag
@@ -58,6 +60,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: PostgreSQL replication lag exceeds sixty seconds
         - alert: PostgresHAWALArchivingFailing
@@ -65,6 +68,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            platform: "true"
           annotations:
             summary: PostgreSQL WAL archiving is failing
         # CNPG's collector emits this timestamp when an available backup exists.
@@ -73,5 +77,6 @@ spec:
           for: 1h
           labels:
             severity: warning
+            platform: "true"
           annotations:
             summary: PostgreSQL last available backup is over two days old

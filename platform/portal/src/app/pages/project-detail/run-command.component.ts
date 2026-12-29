@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { StepUpService } from '../../services/step-up.service';
-import { ToastService } from '../../shared/feedback/feedback.service';
+import { ToastService, errorText } from '../../shared/feedback/feedback.service';
 
 /**
  * Split a typed command into arguments without a shell (same rules as the API's
@@ -93,7 +93,7 @@ export class RunCommandComponent implements OnDestroy {
       this.runs = history.runs || [];
       if (!this.workloads.some(w => w.name === this.workload)) this.selectWorkload(this.workloads[0]?.name || '');
     } catch (e: any) {
-      this.error = e.error?.error || 'Commands are unavailable. Try again.';
+      this.error = errorText(e, 'Commands are unavailable. Try again.');
     } finally { this.loading = false; }
   }
 
@@ -116,7 +116,7 @@ export class RunCommandComponent implements OnDestroy {
       if (this.current.status === 'error') this.error = this.current.reason || 'The command could not be started.';
       else this.poll();
     } catch (e: any) {
-      this.error = e.error?.error || 'The command was not started. Try again.';
+      this.error = errorText(e, 'The command was not started. Try again.');
     } finally { this.running = false; }
   }
 
@@ -125,7 +125,7 @@ export class RunCommandComponent implements OnDestroy {
     try {
       this.current = await firstValueFrom(this.api.getCommandRun(this.projectId, this.environmentId, run.id));
       if (ACTIVE.includes(this.current.status)) this.poll();
-    } catch (e: any) { this.error = e.error?.error || 'This run is unavailable.'; }
+    } catch (e: any) { this.error = errorText(e, 'This run is unavailable.'); }
   }
 
   async cancel() {
@@ -135,7 +135,7 @@ export class RunCommandComponent implements OnDestroy {
       this.stopPolling();
       this.toast.ok('Command stopped');
       this.updateHistory();
-    } catch (e: any) { this.error = e.error?.error || 'The command was not stopped.'; }
+    } catch (e: any) { this.error = errorText(e, 'The command was not stopped.'); }
   }
 
   isActive(run: any) { return ACTIVE.includes(run?.status); }

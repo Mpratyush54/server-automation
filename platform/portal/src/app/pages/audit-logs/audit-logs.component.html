@@ -10,7 +10,10 @@
     <h2 id="al-title">Activity</h2>
     @if (logs.length) { <span class="badge">{{ logs.length }}</span> }
   </div>
-  @if (logs.length === 0) {
+  @if (loadError) {
+    <p class="al-error" role="alert">{{ loadError }}</p>
+  }
+  @if (logs.length === 0 && !loading) {
     <div class="empty-state">
       <strong>No activity yet</strong>
       Deployments, user changes and settings updates are recorded here as they happen, so you can trace any change later.
@@ -61,5 +64,10 @@
         </tbody>
       </table>
     </div>
+    @if (nextCursor) {
+      <div class="al-more">
+        <button type="button" class="btn" (click)="loadMore()" [disabled]="loading">{{ loading ? 'Loading…' : 'Load more' }}</button>
+      </div>
+    }
   }
 </section>

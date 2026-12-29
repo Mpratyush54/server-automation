@@ -311,7 +311,7 @@ export const projectDeleteOperation = defineOperation<ProjectDeleteState>({
         const secrets = await ds.getRepository(Secret).find({ where: { projectId: s.projectId }, select: { id: true } as any });
         if (secrets.length) await ds.getRepository(SecretVersion).delete({ secretId: In(secrets.map((x) => x.id)) });
         const removedSecrets = (await ds.getRepository(Secret).delete({ projectId: s.projectId }))?.affected ?? 0;
-        // Registry pull credential: the cairn-registry / cairn-sdk Secrets went with the namespaces.
+        // Registry pull credential: the cairn-registry / cairn-sdk / cairn-env Secrets went with the namespaces.
         const registryCredentials = (await ds.getRepository(ProjectRegistryCredential).delete({ projectId: s.projectId }))?.affected ?? 0;
         // Agent approvals are not tied to a project; expire pending ones aimed at its namespaces.
         let approvals = 0;

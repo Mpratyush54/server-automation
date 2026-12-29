@@ -37,6 +37,18 @@ export const jsonBodyParser = express.json({
 });
 
 /**
+ * Routes that read the raw request stream themselves (SDK `storage.upload()` streams the file
+ * to PUT /api/storage/upload-raw/:id with the file's own Content-Type). The global JSON and
+ * form parsers would consume a JSON or form file before the handler pipes it.
+ */
+export const RAW_BODY_PATH = /^\/api\/storage\/upload-raw\/[^/]+\/?$/;
+
+/** Run `parser` except on RAW_BODY_PATH routes. */
+export function unlessRawBody(parser: express.RequestHandler): express.RequestHandler {
+  return (req, res, next) => (RAW_BODY_PATH.test(req.path) ? next() : parser(req, res, next));
+}
+
+/**
  * Request URL for access logs with every query-string value redacted. OAuth `code`/`state`,
  * one-time exchange codes and any legacy `?token=` must never reach log storage.
  */
@@ -98,7 +110,8 @@ export function buildApp(): express.Express {
       });
     }
     const origin = req.header('Origin');
-    cb(null, { origin: !!origin && allowedOrigins.has(origin.replace(/\/+$/, '')), credentials: false });
+    // X-Next-Cursor: the audit log's next page (GET /audit-logs).
+    cb(null, { origin: !!origin && allowedOrigins.has(origin.replace(/\/+$/, '')), credentials: false, exposedHeaders: ['X-Next-Cursor'] });
   };
 
   // Middleware
@@ -160,8 +173,9 @@ export function buildApp(): express.Express {
   app.use('/mcp', mcpLimiter);
 
   // Keep the raw body for webhook signature verification (req.rawBody).
-  app.use(jsonBodyParser);
-  app.use(express.urlencoded({ extended: true }));
+  // Not on raw-body routes (upload-raw): they stream the request themselves.
+  app.use(unlessRawBody(jsonBodyParser));
+  app.use(unlessRawBody(express.urlencoded({ extended: true })));
 
   // Token endpoint (needs the parsed body to tell clients apart): static OIDC clients keep the
   // credential limiter; public remote MCP clients refresh every hour, so they get their own,
@@ -256,6 +270,12 @@ async function bootstrap() {
     } catch (err: any) {
       console.warn(`[server] SMTP credential encryption skipped: ${err?.message || err}`);
     }
+    try {
+      // SMTP_CONFIG_MODE=seed: copy SMTP_* env settings into Settings -> Email once (docs/operations/email.md).
+      if (await (await import('./lib/email-config')).seedEmailFromEnv()) console.log('[server] E-mail settings seeded from SMTP_* environment variables');
+    } catch (err: any) {
+      console.warn(`[server] E-mail settings seed skipped: ${String(err?.message || err).slice(0, 200)}`);
+    }
     await (await import('./lib/storage-providers')).ensureBundledStorage(ds);
     await import('./lib/operation-types');
 
@@ -265,9 +285,10 @@ async function bootstrap() {
     startBackgroundWork();
 
     try {
-      const { hydrateIntegrationsEnv } = await import('./lib/integrations');
-      await hydrateIntegrationsEnv();
-      console.log('[server] Integration credentials loaded');
+      // Saved settings are read at use time; this only warms the cache for URL parsing.
+      const { primeIntegrations } = await import('./lib/integrations');
+      await primeIntegrations();
+      console.log('[server] Integration settings loaded');
     } catch (integErr: any) {
       console.warn(`[server] Integration hydrate skipped: ${integErr.message}`);
     }

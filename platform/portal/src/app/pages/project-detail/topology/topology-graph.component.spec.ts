@@ -113,7 +113,7 @@ describe('TopologyGraphComponent', () => {
     expect(drawer.textContent).toContain('BackOff');
     expect(drawer.textContent).toContain('CrashLoopBackOff');
     (drawer.querySelector('[data-test="logs"]') as HTMLButtonElement).click();
-    expect(emitted).toEqual([{ name: 'web-1-b', namespace: 'shop-staging-ns' }]);
+    expect(emitted).toEqual([{ name: 'web-1-b', namespace: 'shop-staging-ns', environmentId: ENV }]);
     comp.onEscape();
     fixture.detectChanges();
     expect(el().querySelector('[data-test="drawer"]')).toBeNull();

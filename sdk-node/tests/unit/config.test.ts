@@ -103,6 +103,30 @@ describe('ConfigClient', () => {
     });
   });
 
+  describe('envConflicts / warnEnvConflicts', () => {
+    it('lists Cairn variables the process environment sets with another value, names only', async () => {
+      mockHttp.get.mockResolvedValue({ data: { EMAIL_PROVIDER: 'ses', SAME: 'x', ONLY_CAIRN: 'y', API_KEY: 'cairn-secret', PLATFORM_URL: 'a', telemetry: { enabled: true } } });
+      configClient.configure('p', 'e');
+      await configClient.loadAll();
+      const env = { EMAIL_PROVIDER: 'brevo', SAME: 'x', API_KEY: 'env-secret', PLATFORM_URL: 'b', telemetry: 'z' };
+      expect(configClient.envConflicts(env)).toEqual(['API_KEY', 'EMAIL_PROVIDER']);
+      const log = jest.fn();
+      expect(configClient.warnEnvConflicts(env, log)).toEqual(['API_KEY', 'EMAIL_PROVIDER']);
+      expect(log).toHaveBeenCalledTimes(1);
+      const msg = log.mock.calls[0][0] as string;
+      expect(msg).toContain('API_KEY, EMAIL_PROVIDER');
+      for (const v of ['cairn-secret', 'env-secret', 'brevo', 'ses']) expect(msg).not.toContain(v);
+      // Precedence is unchanged: config() still returns Cairn's value.
+      expect(configClient.get('EMAIL_PROVIDER')).toBe('ses');
+    });
+
+    it('stays quiet when nothing differs', () => {
+      const log = jest.fn();
+      expect(configClient.warnEnvConflicts({ A: '1' }, log)).toEqual([]);
+      expect(log).not.toHaveBeenCalled();
+    });
+  });
+
   describe('startBackgroundRefresh / stopBackgroundRefresh', () => {
     beforeEach(() => {
       jest.useFakeTimers();

@@ -19,6 +19,11 @@ export class LogsComponent {
 
   constructor(private api: ApiService) {}
 
+  /** SDKs store levels in upper case (`ERROR`); match any case. */
+  isError(level: unknown): boolean {
+    return String(level ?? '').toLowerCase() === 'error';
+  }
+
   async search() {
     this.loading = true;
     try {

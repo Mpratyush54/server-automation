@@ -34,7 +34,7 @@ On the local MCP server, four more read-only tools look at one project environme
 | `platform_app_pods` | Pods with phase, restarts, and each container's state, reason and exit code. | Read every project |
 | `platform_app_events` | Kubernetes events, newest first. Optional `object` (pod or deployment name) and `type` (`Warning`). | Read every project |
 | `platform_app_logs` | One container's logs (`pod`, optional `container`, `previous`, `tailLines`). `previous: true` reads the container that crashed. | Read every project and Read logs |
-| `platform_app_env_status` | Variable names, and each referenced Secret and ConfigMap: exists or not, missing keys. Never values. | Read every project |
+| `platform_app_env_status` | Variable names, and each referenced Secret and ConfigMap: exists or not, missing keys. Also `overrides`: Cairn variables that another source sets and that win over `cairn-env`, so the app gets that value from `process.env` instead of Cairn's. And `cairnEnv`: key names, skipped names, and workloads that need a restart. Never values. | Read every project |
 
 Example: "Why is staging restarting? Check the pods, then read the previous container's logs." More: [Container resources and app status](../guides/app-resources-and-status.md).
 

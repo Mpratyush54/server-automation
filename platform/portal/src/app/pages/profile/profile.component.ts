@@ -6,18 +6,19 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { MfaService, MfaStatus, downloadRecoveryCodes } from '../../services/mfa.service';
 import { MfaEnrollmentComponent } from '../../shared/mfa-enrollment.component';
-import { DialogService } from '../../shared/feedback/feedback.service';
+import { DialogService, errorText } from '../../shared/feedback/feedback.service';
+import { NotificationPrefsComponent } from './notification-prefs.component';
 
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [FormsModule, MfaEnrollmentComponent],
+  imports: [FormsModule, MfaEnrollmentComponent, NotificationPrefsComponent],
   styleUrl: './profile.component.css',
   template: `
 <div class="page-header">
   <div>
     <h1 class="page-title">Profile</h1>
-    <p class="page-subtitle">Your name, how you sign in, and your password.</p>
+    <p class="page-subtitle">Your name, how you sign in, your password and which emails you get.</p>
   </div>
 </div>
 
@@ -92,6 +93,8 @@ import { DialogService } from '../../shared/feedback/feedback.service';
         </li>
       </ul>
     </section>
+
+    <app-notification-prefs />
 
     <section class="card card-flush mfa-card" aria-labelledby="pf-mfa">
       <div class="card-header">
@@ -248,7 +251,7 @@ export class ProfileComponent implements OnInit {
         avatarUrl: this.me.avatarUrl,
       });
     } catch (err: any) {
-      this.error = err.error?.error || err.message || 'Failed to load profile';
+      this.error = errorText(err, 'Failed to load profile');
     }
   }
 
@@ -261,7 +264,7 @@ export class ProfileComponent implements OnInit {
       this.auth.setUser({ name: this.me.name, avatarUrl: this.me.avatarUrl });
       this.success = 'Profile saved.';
     } catch (err: any) {
-      this.error = err.error?.error || err.message || 'Failed to save profile';
+      this.error = errorText(err, 'Failed to save profile');
     } finally {
       this.saving = false;
     }
@@ -285,7 +288,7 @@ export class ProfileComponent implements OnInit {
       this.me.hasPassword = true;
       this.success = 'Password updated.';
     } catch (err: any) {
-      this.error = err.error?.error || err.message || 'Failed to update password';
+      this.error = errorText(err, 'Failed to update password');
     } finally {
       this.savingPassword = false;
     }

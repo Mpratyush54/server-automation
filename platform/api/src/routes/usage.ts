@@ -20,7 +20,7 @@ import { UserRole } from '../entities/User';
 import { ProjectAccessRole } from '../entities/ProjectMember';
 import { requireProjectAccess } from '../lib/project-access';
 import {
-  EMPTY_METRICS, UsageMetrics, sumRollupMetrics, utcDay,
+  EMPTY_METRICS, UsageMetrics, bandwidthAvailable, dailyTotals, sumRollupMetrics, utcDay,
 } from '../lib/usage-metrics';
 import {
   CostBreakdown, allocateServerCost, directCost, parsePrices, usageCsv,
@@ -122,12 +122,7 @@ function summarize(
   prices: ReturnType<typeof parsePrices>,
   dayCount: number,
 ): { daily: any[]; totals: UsageMetrics; cost: CostBreakdown } {
-  const dailyMap = new Map<string, UsageMetrics>();
-  for (const r of rows) {
-    const day = String(r.day).slice(0, 10);
-    const prev = dailyMap.get(day) || { ...EMPTY_METRICS };
-    dailyMap.set(day, sumRollupMetrics([prev, rowMetrics(r)]));
-  }
+  const dailyMap = dailyTotals(rows.map((r) => ({ day: String(r.day).slice(0, 10), metrics: rowMetrics(r) })));
   const daily = [...dailyMap.entries()].map(([day, metrics]) => ({
     day,
     metrics,
@@ -194,6 +189,8 @@ router.get('/projects/:projectId/usage', expressAuthenticate, safe(async (req, r
     to: range.to,
     currency: prices.currency,
     prices,
+    // false without the monitoring stack: the portal shows why instead of 0 GB.
+    bandwidthAvailable: bandwidthAvailable(),
     daily,
     totals: withShare.metrics,
     cost: withShare.cost,
@@ -338,6 +335,7 @@ router.get('/usage', expressAuthenticate, expressRequireRole([UserRole.ADMIN, Us
     to: range.to,
     currency: prices.currency,
     prices,
+    bandwidthAvailable: bandwidthAvailable(),
     projects: projectRows,
     totals: fleetTotals,
     cost: {

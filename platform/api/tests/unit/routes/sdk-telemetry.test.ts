@@ -64,14 +64,14 @@ beforeEach(() => {
   mockConfigs.length = 0;
   mockProcessEvent.mockReset().mockResolvedValue(undefined);
   resetTelemetryCountersForTests();
-  for (const k of ['PLATFORM_OBSERVABILITY', 'TELEMETRY_COLLECTOR_URL', 'OTEL_COLLECTOR_HOST', 'DOMAIN', 'TELEMETRY_SAMPLING_RATIO', 'TELEMETRY_QUEUE_MAX_BACKLOG']) {
+  for (const k of ['PLATFORM_OBSERVABILITY', 'TELEMETRY_COLLECTOR_URL', 'OTEL_COLLECTOR_HOST', 'DOMAIN', 'TELEMETRY_SAMPLING_RATIO', 'TELEMETRY_QUEUE_MAX_BACKLOG', 'API_PUBLIC_URL', 'API_URL']) {
     delete process.env[k];
   }
 });
 afterEach(() => setRedisClientForTests(null));
 
 describe('GET /sdk/config telemetry block', () => {
-  it('is disabled with null endpoints and tokens when the observability backend is not installed', async () => {
+  it('is disabled with null collector endpoints and tokens when the observability backend is not installed', async () => {
     process.env.DOMAIN = 'platform.example.org';
     const r = await request(app).get(`/api/sdk/config?projectId=${PROJ}&environmentId=staging`).set(auth);
     expect(r.status).toBe(200);
@@ -83,6 +83,8 @@ describe('GET /sdk/config telemetry block', () => {
       ingestToken: null,
       ingestTokenExpiresAt: null,
       browserToken: null,
+      // Heatmaps are stored in Postgres: their ingest works without the observability profile.
+      heatmapsEndpoint: 'https://platform.example.org/api/sdk/heatmap/events',
       samplingRatio: 1,
       resource: { 'platform.project_id': PROJ, 'deployment.environment': 'staging' },
     });
@@ -108,6 +110,7 @@ describe('GET /sdk/config telemetry block', () => {
     expect(t.browserToken).toMatch(/^plat_ingest_web_/);
     // Session replay (#40) is part of the full profile: the browser SDK posts chunks here.
     expect(t.replayEndpoint).toBe('https://platform.example.org/api/sdk/replay');
+    expect(t.heatmapsEndpoint).toBe('https://platform.example.org/api/sdk/heatmap/events');
     expect(new Date(t.ingestTokenExpiresAt).getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
 
     const server = await verifyIngestToken(t.ingestToken);
