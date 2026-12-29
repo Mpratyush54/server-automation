@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
-import { ObsProjectComponent, webVitalQuery } from './obs-project.component';
+import { ObsProjectComponent, deployMarkers, webVitalQuery } from './obs-project.component';
 
 const PID = '11111111-1111-4111-8111-111111111111';
 const BASE = `/api/projects/${PID}/observability`;
@@ -207,5 +207,27 @@ describe('webVitalQuery (#48)', () => {
     expect(q).toContain('unwrap lcp');
     expect(q).toContain('[3600s]');
     expect(q).not.toContain('platform_project_id');
+  });
+});
+
+describe('web vitals and deploy markers follow the environment filter', () => {
+  it('webVitalQuery matches the selected environment on deployment_environment', () => {
+    expect(webVitalQuery('lcp', 3600, 'staging')).toContain('{deployment_environment="staging"} | logfmt');
+    expect(webVitalQuery('lcp', 3600)).toContain('quantile_over_time(0.75, {} | logfmt');
+    // Quotes and backslashes cannot break out of the matcher.
+    expect(webVitalQuery('lcp', 3600, 'a"b\\c')).toContain('{deployment_environment="a\\"b\\\\c"}');
+  });
+
+  it('deployMarkers keeps the selected environment and deploys without one', () => {
+    const releases = [
+      { markerAt: '2026-12-01T10:00:00Z', release: 'v1', environmentId: 'e1', environmentName: 'production' },
+      { markerAt: '2026-12-02T10:00:00Z', release: 'v2', environmentId: 'e2', environmentName: 'staging' },
+      { markerAt: '2026-12-03T10:00:00Z', release: 'v0', environmentId: null, environmentName: null },
+      { markerAt: null, release: 'pending', environmentId: 'e1', environmentName: 'production' },
+    ];
+    expect(deployMarkers(releases, 'production').map((m) => m.label)).toEqual(['Deploy v1', 'Deploy v0']);
+    expect(deployMarkers(releases, 'staging').map((m) => m.label)).toEqual(['Deploy v2', 'Deploy v0']);
+    expect(deployMarkers(releases, '').map((m) => m.label)).toEqual(['Deploy v1', 'Deploy v2', 'Deploy v0']);
+    expect(deployMarkers(null as any, 'production')).toEqual([]);
   });
 });
