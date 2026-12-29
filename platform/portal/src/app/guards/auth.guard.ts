@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { Router, CanActivateFn } from '@angular/router';
 import { isPublicMarketingHost } from './public-domain.guard';
-import { AuthService } from '../services/auth.service';
+import { ACCOUNT_INACTIVE_MESSAGE, AuthService, returnUrlFor } from '../services/auth.service';
 
 /**
  * Session tokens are never accepted from the URL. After GitHub/GitLab login the API redirects to
@@ -40,13 +40,23 @@ export const authGuard: CanActivateFn = async (_route, state) => {
     if (!ok) {
       return router.createUrlTree(['/login'], { queryParams: { error: 'Sign-in link expired. Please sign in again.' } });
     }
+    // The remembered return URL stays for the enrolment screen, which uses it when done.
     if (auth.mfaEnrollmentRequired()) return router.createUrlTree(['/mfa/enroll']);
+    // GitHub/GitLab always land on /dashboard: go back to the page the sign-in started from.
+    const saved = auth.takeReturnUrl?.();
+    if (saved) return router.parseUrl(saved);
     const target = (state?.url || window.location.pathname).split('?')[0];
     return router.parseUrl(target || '/dashboard');
   }
 
+  // Send people to login with the page they asked for, so they come back to it.
+  const toLogin = () => {
+    const returnUrl = returnUrlFor(state?.url);
+    return router.createUrlTree(['/login'], returnUrl ? { queryParams: { returnUrl } } : {});
+  };
+
   if (!auth.isAuthenticated()) {
-    return router.createUrlTree(['/login']);
+    return toLogin();
   }
 
   // Role requires MFA but none is enrolled: the session only reaches the enrolment screen (#24).
@@ -56,8 +66,12 @@ export const authGuard: CanActivateFn = async (_route, state) => {
 
   if (!auth.profileVerified) {
     const ok = await auth.loadProfile();
+    if (!ok && auth.accountInactive) {
+      auth.clearSession();
+      return router.createUrlTree(['/login'], { queryParams: { error: ACCOUNT_INACTIVE_MESSAGE } });
+    }
     if (!ok && !auth.isAuthenticated()) {
-      return router.createUrlTree(['/login']);
+      return toLogin();
     }
   }
   return true;

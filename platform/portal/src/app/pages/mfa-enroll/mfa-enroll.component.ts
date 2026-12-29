@@ -46,7 +46,10 @@ export class MfaEnrollComponent implements OnInit {
   }
 
   done() {
-    this.router.navigate(['/dashboard']);
+    // Back to the page the sign-in started from (kept by the login page or the guard), if any.
+    const returnUrl = this.auth.takeReturnUrl?.();
+    if (returnUrl) this.router.navigateByUrl(returnUrl);
+    else this.router.navigate(['/dashboard']);
   }
 
   signOut() {

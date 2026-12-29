@@ -48,6 +48,7 @@
 .pf-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .pf-actions-tight { margin: 0 0 16px; }
 .pf-body > .pf-actions-tight:last-child { margin-bottom: 0; }
+.pf-field-err { margin: 6px 0 0; font-size: 0.8125rem; color: rgb(var(--down)); }
 .pf-msg { margin: 12px 0 0; font-size: 0.875rem; color: rgb(var(--fg-2)); }
 
 .pf-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgb(var(--line)); }

@@ -15,7 +15,7 @@ describe('LoginComponent', () => {
   let apiService: jasmine.SpyObj<ApiService>;
 
   beforeEach(async () => {
-    const authSpy = jasmine.createSpyObj('AuthService', ['login', 'getToken', 'isAuthenticated', 'getPendingChallenge', 'setPendingChallenge', 'completeMfaChallenge', 'mfaEnrollmentRequired']);
+    const authSpy = jasmine.createSpyObj('AuthService', ['login', 'getToken', 'isAuthenticated', 'getPendingChallenge', 'setPendingChallenge', 'completeMfaChallenge', 'mfaEnrollmentRequired', 'rememberReturnUrl', 'takeReturnUrl']);
     queryParams = {};
     const apiSpy = jasmine.createSpyObj('ApiService', ['getAuthProviders']);
     apiSpy.getAuthProviders.and.returnValue(of({
@@ -191,5 +191,49 @@ describe('LoginComponent', () => {
 
     expect(router.navigateByUrl).not.toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledWith(['/dashboard']);
+  });
+
+  it('keeps the returnUrl across a GitHub sign-in', async () => {
+    authService.isAuthenticated.and.returnValue(false);
+    queryParams = { returnUrl: '/oauth/authorize?client_id=argocd' };
+    const fixture = TestBed.createComponent(LoginComponent);
+    const comp = fixture.componentInstance;
+    comp.providers.github = { enabled: true, configured: true };
+    const redirect = spyOn(comp, 'redirect');
+    comp.loginWithGitHub();
+    expect(authService.rememberReturnUrl).toHaveBeenCalledWith('/oauth/authorize?client_id=argocd');
+    expect(redirect).toHaveBeenCalledWith('/api/auth/github');
+  });
+
+  it('does not keep an off-site returnUrl across a GitLab sign-in', async () => {
+    queryParams = { returnUrl: 'https://evil.example/' };
+    const fixture = TestBed.createComponent(LoginComponent);
+    const comp = fixture.componentInstance;
+    comp.providers.gitlab = { enabled: true, configured: true, url: 'https://gitlab.com' };
+    spyOn(comp, 'redirect');
+    comp.loginWithGitLab();
+    expect(authService.rememberReturnUrl).toHaveBeenCalledWith(null);
+  });
+
+  it('opens the remembered page after the MFA step of a GitHub/GitLab sign-in', async () => {
+    authService.completeMfaChallenge.and.resolveTo({ token: 't' });
+    authService.takeReturnUrl.and.returnValue('/projects/p1');
+    const fixture = TestBed.createComponent(LoginComponent);
+    fixture.componentInstance.mfaStep = true;
+    fixture.componentInstance.mfaCode = '123456';
+    await fixture.componentInstance.verifyMfa();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/projects/p1');
+  });
+
+  it('keeps the returnUrl for after a forced MFA enrolment', async () => {
+    authService.isAuthenticated.and.returnValue(false);
+    authService.login.and.returnValue(of({ token: 't', user: { role: 'admin' }, mfaEnrollmentRequired: true }));
+    queryParams = { returnUrl: '/oauth/authorize?client_id=argocd' };
+    const fixture = TestBed.createComponent(LoginComponent);
+    fixture.componentInstance.email = 'admin@example.com';
+    fixture.componentInstance.password = 'pw';
+    await fixture.componentInstance.login();
+    expect(authService.rememberReturnUrl).toHaveBeenCalledWith('/oauth/authorize?client_id=argocd');
+    expect(router.navigate).toHaveBeenCalledWith(['/mfa/enroll']);
   });
 });

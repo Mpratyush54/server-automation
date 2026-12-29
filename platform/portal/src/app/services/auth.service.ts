@@ -15,8 +15,29 @@ export function safeReturnUrl(raw: unknown): string | null {
   }
 }
 
+/**
+ * Return URL for a sign-in that will run the URL first. Drops the login credentials Cairn puts
+ * in the address bar (`token`, and a `code` without `state`) and the default page.
+ */
+export function returnUrlFor(raw: unknown): string | null {
+  const safe = safeReturnUrl(raw);
+  if (!safe) return null;
+  const url = new URL(safe, window.location.origin);
+  url.searchParams.delete('token');
+  if (!url.searchParams.has('state')) url.searchParams.delete('code');
+  const path = url.pathname + url.search + url.hash;
+  if (path === '/' || path === '/dashboard' || path.startsWith('/login') || path.startsWith('/mfa/enroll')) return null;
+  return path;
+}
+
+/** Shown on the login page when the API says the account is turned off. */
+export const ACCOUNT_INACTIVE_MESSAGE = 'Your account is inactive. Ask an administrator to turn it back on.';
+
 /** First-factor result kept for the MFA step (session storage; never a session). */
 const MFA_CHALLENGE_KEY = 'plat_mfa_challenge';
+/** Where to go after a GitHub/GitLab sign-in or MFA enrolment (session storage, short-lived). */
+const RETURN_URL_KEY = 'plat_return_url';
+const RETURN_URL_TTL_MS = 10 * 60 * 1000;
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -54,6 +75,34 @@ export class AuthService {
       else sessionStorage.removeItem(MFA_CHALLENGE_KEY);
     } catch {
       /* storage unavailable */
+    }
+  }
+
+  /**
+   * Keep a safe return URL across a page change (GitHub/GitLab sign-in, MFA enrolment).
+   * Anything that is not a same-origin path is dropped.
+   */
+  rememberReturnUrl(raw: unknown) {
+    try {
+      const url = returnUrlFor(raw);
+      if (url) sessionStorage.setItem(RETURN_URL_KEY, JSON.stringify({ url, at: Date.now() }));
+      else sessionStorage.removeItem(RETURN_URL_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  /** The remembered return URL, once: it is removed as it is read. Null if none, stale or unsafe. */
+  takeReturnUrl(): string | null {
+    try {
+      const raw = sessionStorage.getItem(RETURN_URL_KEY);
+      sessionStorage.removeItem(RETURN_URL_KEY);
+      if (!raw) return null;
+      const { url, at } = JSON.parse(raw);
+      if (typeof at !== 'number' || Date.now() - at > RETURN_URL_TTL_MS) return null;
+      return returnUrlFor(url);
+    } catch {
+      return null;
     }
   }
 
@@ -103,16 +152,25 @@ export class AuthService {
    * server, never from client-decoded JWT claims. Resolves false if the session is rejected.
    */
   async loadProfile(): Promise<boolean> {
+    this.accountInactive = false;
     try {
       const user = await firstValueFrom(this.http.get<any>(`${this.base}/users/me`));
       if (!user?.id) return false;
       localStorage.setItem('plat_user_profile', JSON.stringify(user));
       this.profileVerified = true;
       return true;
-    } catch {
+    } catch (err: any) {
+      // A deactivated account keeps a valid-looking token: end the session here too.
+      if (err?.error?.code === 'account_inactive') {
+        this.accountInactive = true;
+        this.clearSession();
+      }
       return false;
     }
   }
+
+  /** Set when the last profile load found the account deactivated (code account_inactive). */
+  accountInactive = false;
 
   /** True once the profile has been loaded from the API during this page load. */
   profileVerified = false;
