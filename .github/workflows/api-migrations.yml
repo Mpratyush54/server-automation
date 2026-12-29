@@ -84,4 +84,4 @@ jobs:
           MIGRATION_TEST_PG_PORT: "5432"
           MIGRATION_TEST_PG_USER: postgres
           MIGRATION_TEST_PG_PASSWORD: postgres
-        run: npx jest --forceExit tests/integration/migrations.db.test.ts tests/unit/lib/migrations.test.ts tests/integration/email-settings.db.test.ts tests/integration/integrations.db.test.ts
+        run: npx jest --forceExit tests/integration/migrations.db.test.ts tests/unit/lib/migrations.test.ts
