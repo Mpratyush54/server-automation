@@ -94,6 +94,26 @@ SELECT 'listed=' || count(*) FROM project_registry_credentials
 COMMIT;
 `
 
+// CanListAliasSQL reports, without changing anything, whether ListAlias would succeed: the project
+// has a registry credential that already lists the name or has room for one more (at most 5).
+const CanListAliasSQL = `SELECT 'can=' || count(*) FROM project_registry_credentials
+ WHERE project_id = :'project'::uuid
+   AND (COALESCE(extra_secret_names, '[]'::jsonb) ? :'name'
+        OR jsonb_array_length(COALESCE(extra_secret_names, '[]'::jsonb)) < 5);
+`
+
+// CanListAlias is the read-only check run before a Secret is touched.
+func (d *DB) CanListAlias(projectID, name string) (bool, error) {
+	if !uuidRe.MatchString(projectID) {
+		return false, errors.New("namespace label platform.io/project is not a project id")
+	}
+	out, err := d.exec(CanListAliasSQL, map[string]string{"project": projectID, "name": name})
+	if err != nil {
+		return false, errors.New("database read failed")
+	}
+	return strings.Contains(out, "can=1"), nil
+}
+
 // ListAlias makes sure name is one of the project's "Also create as" names.
 func (d *DB) ListAlias(projectID, name string) (bool, error) {
 	if !uuidRe.MatchString(projectID) {

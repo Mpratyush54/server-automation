@@ -131,22 +131,26 @@ func toJSON(v any) string {
 	return string(b)
 }
 
-// adopt replaces the user's pull secret with Cairn's alias of the same name. The name is listed
-// in the project's "Also create as" first, so the API keeps the alias current afterwards.
+// adopt replaces the user's pull secret with Cairn's alias of the same name, then lists the name
+// in the project's "Also create as", so the API keeps the alias current afterwards.
 //
 //   - same type (dockerconfigjson): one `kubectl replace` guarded by the resourceVersion that was
 //     read, so the swap is atomic and a concurrent edit makes it fail without a change;
 //   - legacy dockercfg (the type is immutable): delete, then create; if the create fails the
 //     user's Secret is created again from the copy held in memory.
+//
+// The database is checked (read-only) before the Secret is touched and written only after the
+// Secret was swapped. If that write fails, the user's Secret is put back, so the project never
+// lists an alias that the namespace does not have.
 func adopt(run Runner, f Finding, opt Options) Outcome {
 	if opt.DB == nil {
 		return outcome(f, "skipped", "database not reachable")
 	}
-	listed, err := opt.DB.ListAlias(f.ProjectID, f.Secret)
+	can, err := opt.DB.CanListAlias(f.ProjectID, f.Secret)
 	if err != nil {
-		return outcome(f, "failed", "could not add the name to the project's registry aliases: "+err.Error())
+		return outcome(f, "failed", "could not check the project's registry aliases: "+err.Error()+"; nothing changed")
 	}
-	if !listed {
+	if !can {
 		return outcome(f, "skipped", "the project has no registry credential, or already lists 5 extra names; nothing changed")
 	}
 	cfg, err := kubectl(run, "-n", f.Namespace, "get", "secret", RegistrySecret, "-o", `jsonpath={.data.\.dockerconfigjson}`)
@@ -160,7 +164,9 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 	}
 	defer clear(orig)
 	meta := map[string]any{"namespace": f.Namespace, "secret": f.Secret, "environment": f.Env, "via": "platformctl secrets migrate", "host": opt.Host}
+	sameType := false
 	if t, _ := orig["type"].(string); t == typeDockerConfigJSON {
+		sameType = true
 		rv := ""
 		if md, ok := orig["metadata"].(map[string]any); ok {
 			rv, _ = md["resourceVersion"].(string)
@@ -169,28 +175,67 @@ func adopt(run Runner, f Finding, opt Options) Outcome {
 			return outcome(f, "failed", "replace refused; the Secret is unchanged")
 		}
 		meta["mode"] = "replace"
-		detail := withOtherEnvs("replaced in place with Cairn's alias", propagateAlias(run, f), meta)
-		opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
-		return outcome(f, "adopted", detail)
-	}
-	if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
-		return outcome(f, "failed", "delete refused; the Secret is unchanged")
-	}
-	if _, err := run(toJSON(AliasBody(f, cfg, "")), "kubectl", "create", "-f", "-"); err != nil {
+	} else {
 		meta["mode"] = "recreate"
-		if _, rerr := run(toJSON(forCreate(orig)), "kubectl", "create", "-f", "-"); rerr != nil {
-			meta["rollback"] = "failed"
-			opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)
-			return outcome(f, "failed", "creating the alias failed and the original Secret could not be restored; re-create it from your manifests")
+		if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
+			return outcome(f, "failed", "delete refused; the Secret is unchanged")
 		}
-		meta["rollback"] = "restored"
-		opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta)
-		return outcome(f, "rolled-back", "creating the alias failed; the original Secret was restored")
+		if _, err := run(toJSON(AliasBody(f, cfg, "")), "kubectl", "create", "-f", "-"); err != nil {
+			if _, rerr := run(toJSON(forCreate(orig)), "kubectl", "create", "-f", "-"); rerr != nil {
+				meta["rollback"] = "failed"
+				opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)
+				return outcome(f, "failed", "creating the alias failed and the original Secret could not be restored; re-create it from your manifests")
+			}
+			meta["rollback"] = "restored"
+			opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta)
+			return outcome(f, "rolled-back", "creating the alias failed; the original Secret was restored")
+		}
 	}
-	meta["mode"] = "recreate"
-	detail := withOtherEnvs("re-created as Cairn's alias", propagateAlias(run, f), meta)
+	listed, err := opt.DB.ListAlias(f.ProjectID, f.Secret)
+	if err != nil || !listed {
+		why := "the project's registry aliases could not be updated"
+		if err == nil {
+			why = "the project's registry aliases changed meanwhile (no credential, or 5 names already)"
+		}
+		if restoreOriginal(run, f, orig, sameType) {
+			meta["rollback"] = "restored"
+			opt.DB.Audit("secret_migration.alias_rolled_back", "Project", f.ProjectID, meta)
+			return outcome(f, "rolled-back", why+"; the original Secret was restored")
+		}
+		meta["rollback"] = "failed"
+		opt.DB.Audit("secret_migration.alias_rollback_failed", "Project", f.ProjectID, meta)
+		return outcome(f, "failed", why+" and the original Secret could not be restored; re-create it from your manifests")
+	}
+	what := "replaced in place with Cairn's alias"
+	if !sameType {
+		what = "re-created as Cairn's alias"
+	}
+	detail := withOtherEnvs(what, propagateAlias(run, f), meta)
 	opt.DB.Audit("secret_migration.alias_adopted", "Project", f.ProjectID, meta)
 	return outcome(f, "adopted", detail)
+}
+
+// restoreOriginal puts the user's Secret back after the alias was written but the database was
+// not updated: replace it (same type) guarded by the alias's resourceVersion, or delete the
+// alias and create the original again (legacy type).
+func restoreOriginal(run Runner, f Finding, orig map[string]any, sameType bool) bool {
+	body := forCreate(orig)
+	if sameType {
+		rv, err := kubectl(run, "-n", f.Namespace, "get", "secret", f.Secret, "-o", "jsonpath={.metadata.resourceVersion}")
+		if err != nil || strings.TrimSpace(rv) == "" {
+			return false
+		}
+		if md, ok := body["metadata"].(map[string]any); ok {
+			md["resourceVersion"] = strings.TrimSpace(rv)
+		}
+		_, err = run(toJSON(body), "kubectl", "replace", "-f", "-")
+		return err == nil
+	}
+	if _, err := kubectl(run, "-n", f.Namespace, "delete", "secret", f.Secret); err != nil {
+		return false
+	}
+	_, err := run(toJSON(body), "kubectl", "create", "-f", "-")
+	return err == nil
 }
 
 // aliasSpread is where propagateAlias wrote the alias, and where it left a Secret alone.

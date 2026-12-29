@@ -43,6 +43,7 @@ type fakeKube struct {
 	objects   map[string]string // name -> full JSON
 	fail      map[string]bool   // "verb" or "verb name" -> error
 	dbOut     map[string]string // SQL prefix -> output
+	dbFail    map[string]bool   // SQL prefix -> error
 	nsList    string            // NamespaceTemplate output (default: ns only)
 }
 
@@ -51,6 +52,11 @@ func (f *fakeKube) run(stdin, name string, args ...string) (string, error) {
 	j := strings.Join(args, " ")
 	switch {
 	case strings.Contains(j, " exec -i "):
+		for prefix := range f.dbFail {
+			if strings.Contains(stdin, prefix) {
+				return "", errors.New("psql failed")
+			}
+		}
 		for prefix, out := range f.dbOut {
 			if strings.Contains(stdin, prefix) {
 				return out, nil
@@ -149,7 +155,7 @@ func scenario() *fakeKube {
 			"legacy-pull": `{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockercfg","metadata":{"name":"legacy-pull","namespace":"` + ns + `","resourceVersion":"7","uid":"u-2","creationTimestamp":"2026-01-01T00:00:00Z","labels":{"team":"a"}},"data":{".dockercfg":"b2xk"}}`,
 		},
 		fail:  map[string]bool{},
-		dbOut: map[string]string{"SELECT 'ok=1'": "ok=1\n", "UPDATE project_registry_credentials": "listed=1\n", "UPDATE sdk_credentials": "revoked=99999999-0000-0000-0000-000000000001\n"},
+		dbOut: map[string]string{"SELECT 'ok=1'": "ok=1\n", "SELECT 'can='": "can=1\n", "UPDATE project_registry_credentials": "listed=1\n", "UPDATE sdk_credentials": "revoked=99999999-0000-0000-0000-000000000001\n"},
 	}
 }
 
@@ -312,10 +318,22 @@ func TestAdoptReplacesInPlaceWithResourceVersion(t *testing.T) {
 	if body["data"].(map[string]any)[".dockerconfigjson"] != dockerConfig("ghcr.io") {
 		t.Fatal("alias must carry cairn-registry's data")
 	}
-	// Listed in the project's aliases before the swap; audit-logged after it.
+	// Checked (read-only) before the swap; listed in the project's aliases and audit-logged after it.
 	sqls := dbStdins(f)
-	if len(sqls) != 2 || !strings.Contains(sqls[0], "project_registry_credentials") || !strings.Contains(sqls[1], "INSERT INTO audit_logs") {
+	if len(sqls) != 3 || !strings.Contains(sqls[0], "SELECT 'can='") || !strings.Contains(sqls[1], "UPDATE project_registry_credentials") || !strings.Contains(sqls[2], "INSERT INTO audit_logs") {
 		t.Fatalf("db calls %v", sqls)
+	}
+	replaceAt, listAt := -1, -1
+	for i, c := range f.calls {
+		if c.args[0] == "replace" && replaceAt < 0 {
+			replaceAt = i
+		}
+		if strings.Contains(c.stdin, "UPDATE project_registry_credentials") {
+			listAt = i
+		}
+	}
+	if replaceAt < 0 || listAt < replaceAt {
+		t.Fatalf("the alias must be listed only after the Secret was replaced: %+v", f.calls)
 	}
 	if !strings.Contains(strings.Join(lastExecArgs(f), " "), "action=secret_migration.alias_adopted") {
 		t.Fatalf("audit args %v", lastExecArgs(f))
@@ -357,10 +375,52 @@ func TestAdoptLegacyTypeRollsBackWhenCreateFails(t *testing.T) {
 
 func TestAdoptSkipsWhenAliasCannotBeListed(t *testing.T) {
 	f := scenario()
-	f.dbOut["UPDATE project_registry_credentials"] = "listed=0\n"
+	f.dbOut["SELECT 'can='"] = "can=0\n"
 	out := applyWith(t, f, "ghcr-pull")
 	if out[0].Result != "skipped" || f.count("replace") != 0 {
 		t.Fatalf("outcome %+v calls %+v", out, f.calls)
+	}
+	for _, s := range dbStdins(f) {
+		if strings.Contains(s, "UPDATE project_registry_credentials") {
+			t.Fatal("a skipped adoption must not write the alias list")
+		}
+	}
+}
+
+func TestAdoptPutsTheSecretBackWhenTheAliasListFails(t *testing.T) {
+	f := scenario()
+	f.dbFail = map[string]bool{"UPDATE project_registry_credentials": true}
+	f.values["ghcr-pull/{.metadata.resourceVersion}"] = "43"
+	out := applyWith(t, f, "ghcr-pull")
+	if len(out) != 1 || out[0].Result != "rolled-back" || !strings.Contains(out[0].Detail, "original Secret was restored") {
+		t.Fatalf("outcome %+v", out)
+	}
+	var replaces []call
+	for _, c := range f.calls {
+		if c.args[0] == "replace" {
+			replaces = append(replaces, c)
+		}
+	}
+	if len(replaces) != 2 {
+		t.Fatalf("want alias replace + restore, got %+v", f.calls)
+	}
+	var restored map[string]any
+	if err := json.Unmarshal([]byte(replaces[1].stdin), &restored); err != nil {
+		t.Fatal(err)
+	}
+	md := restored["metadata"].(map[string]any)
+	if md["resourceVersion"] != "43" || md["uid"] != nil || restored["data"].(map[string]any)[".dockerconfigjson"] != "b2xk" {
+		t.Fatalf("restored body %v", restored)
+	}
+	if md["labels"] != nil && md["labels"].(map[string]any)[AliasLabel] != nil {
+		t.Fatal("the restored Secret must not carry the alias label")
+	}
+	if !strings.Contains(strings.Join(lastExecArgs(f), " "), "action=secret_migration.alias_rolled_back") {
+		t.Fatalf("rollback not audited: %v", lastExecArgs(f))
+	}
+	// Nothing was written to the other environments.
+	if f.count("create") != 0 {
+		t.Fatalf("alias spread despite the failure: %+v", f.calls)
 	}
 }
 
