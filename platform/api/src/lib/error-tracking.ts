@@ -54,8 +54,37 @@ export async function countNewErrorIssues(
   return Number(rows[0]?.n) || 0;
 }
 
-export async function processErrorEvent(payload: { projectId: string; event: ErrorEvent }): Promise<void> {
+/** The error_issues columns that decide whether a new event reopens a resolved issue. */
+export interface ResolvedIssueState {
+  status: string;
+  latest_release: string;
+  resolved_release?: string | null;
+  resolved_at?: Date | string | null;
+  release_counts?: Record<string, number> | null;
+}
+
+/**
+ * True when an event reopens a resolved issue (a regression):
+ * - its release is newer than the one the issue was resolved in (unchanged behaviour), or
+ * - it arrived after the issue was resolved and the app sends no release ("unknown")
+ *   or still runs the release it was resolved in, so the fix did not hold.
+ * Issues resolved before resolved_at existed only reopen on a newer release, and
+ * delayed events from an older release never reopen.
+ */
+export function reopensResolvedIssue(issue: ResolvedIssueState, release: string, receivedAt: Date): boolean {
+  if (issue.status !== 'resolved') return false;
+  const resolvedRelease = issue.resolved_release || issue.latest_release;
+  if (isNewerRelease(release, resolvedRelease, issue.release_counts || {})) return true;
+  const resolvedAt = issue.resolved_at ? new Date(issue.resolved_at).getTime() : NaN;
+  if (!Number.isFinite(resolvedAt) || !(receivedAt.getTime() > resolvedAt)) return false;
+  return release === 'unknown' || release === resolvedRelease;
+}
+
+export async function processErrorEvent(payload: { projectId: string; event: ErrorEvent; receivedAt?: string | Date }): Promise<void> {
   const { projectId } = payload;
+  // Ingest time (queued events may be processed later); now for older queue entries.
+  const received = payload.receivedAt ? new Date(payload.receivedAt) : new Date();
+  const receivedAt = Number.isFinite(received.getTime()) ? received : new Date();
   const event = validateErrorEvent(payload.event);
   const display = await symbolicate(projectId, event);
   // Engine/build-neutral key (#156) is the identity of new issues. The legacy raw
@@ -80,11 +109,12 @@ export async function processErrorEvent(payload: { projectId: string; event: Err
     const inserted = await tx.query(`INSERT INTO error_events(project_id,id,issue_id,payload) VALUES($1,$2,$3,$4)
       ON CONFLICT(project_id,id) DO NOTHING RETURNING id`, [projectId, event.eventId, issue.id, { ...event, symbolicated: display.frames }]);
     if (!inserted.length) return null;
-    const regression = issue.status === 'resolved' && isNewerRelease(event.release, issue.resolved_release || issue.latest_release, issue.release_counts);
+    const regression = reopensResolvedIssue(issue, event.release, receivedAt);
     const latest = isNewerRelease(event.release, issue.latest_release, issue.release_counts) ? event.release : issue.latest_release;
     await tx.query(`UPDATE error_issues SET last_seen=now(),count=count+1,
       release_counts=jsonb_set(release_counts,ARRAY[$2]::text[],to_jsonb(COALESCE((release_counts->>$2)::bigint,0)+1)),
       latest_release=$4, status=CASE WHEN $3 THEN 'open' ELSE status END,
+      resolved_at=CASE WHEN $3 THEN NULL ELSE resolved_at END,
       regression=regression OR $3,
       fingerprint_aliases=(SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(fingerprint_aliases || $5::jsonb))
       WHERE id=$1`, [issue.id, event.release, regression, latest, JSON.stringify(aliases)]);

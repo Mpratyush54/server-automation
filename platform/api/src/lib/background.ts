@@ -16,6 +16,7 @@ import { getDb } from '../config/database';
 import { startRedisAclReconcile } from './redis-acl-reconcile';
 import { ORIGINS_SYNC_JOB, syncTelemetryOrigins } from './telemetry-origins';
 import { startErrorRetention } from './error-retention';
+import { startLogRetention } from './log-retention';
 import { startLokiRetentionReconcile } from './loki-retention';
 import { startHeatmapRetention } from './heatmap-jobs';
 import { startUsageCollector } from './usage-collector';
@@ -82,8 +83,10 @@ export function startBackgroundWork(): void {
   startAlerting(); // alerting + on-call (#43): events, delivery, escalation, evaluation
   // Synthetic checks (#42): run due checks, prune results, reconcile Probes/CronJobs.
   startSyntheticsScheduler();
-  // Retention (#47): error events (Postgres) and per-project logs retention (Loki overrides).
+  // Retention (#47): error events (Postgres) and per-project logs retention
+  // (Cairn's Mongo log store, and Loki overrides when installed).
   startErrorRetention();
+  startLogRetention();
   startLokiRetentionReconcile();
   startStorageHealth();
   // Session replay (#40): delete sessions (objects + rows) past the project's replay retention.

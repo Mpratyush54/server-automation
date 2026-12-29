@@ -6,8 +6,8 @@ import { ReleasesPanelComponent } from './releases-panel.component';
 import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
-import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { Subscription, firstValueFrom, skip } from 'rxjs';
+import { ActivatedRoute, ParamMap, Router, RouterModule } from '@angular/router';
 import { AutoscalingComponent } from './autoscaling.component';
 import { ContainerResourcesComponent } from './container-resources.component';
 import { EnvironmentRuntimeComponent } from './environment-runtime.component';
@@ -87,6 +87,11 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   readonly viewObsTabs = VIEW_OBS_TABS;
   /** Error issue to open in the Errors view (from the overview list or `?issue=`). */
   monitoringIssue = '';
+  /** Uptime check to open in the Uptime view (`?check=`). */
+  monitoringCheck = '';
+  /** Project id from the route; the template is keyed on it so panels start fresh for another project. */
+  projectKey = '';
+  private routeSubs: Subscription[] = [];
   role = 'devops';
 
   // SDK Tokens
@@ -172,10 +177,13 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
    * onto the new sections; the URL is rewritten to the canonical section id and
    * the page scrolls to the panel the old tab pointed at.
    */
-  private applyTabParam() {
-    const qp = this.route.snapshot?.queryParamMap;
+  private applyTabParam(qp: ParamMap | undefined = this.route.snapshot?.queryParamMap, resetWhenMissing = false) {
     const tab = qp?.get('tab');
-    if (!tab) return;
+    this.monitoringCheck = qp?.get('check') || '';
+    if (!tab) {
+      if (resetWhenMissing) { this.section = 'overview'; this.monitoringIssue = ''; }
+      return;
+    }
     this.section = sectionForTab(tab);
     this.pendingAnchor = anchorForTab(tab);
     const view = qp?.get('view');
@@ -221,7 +229,9 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     this.role = (this.auth.getRole() || 'developer').toLowerCase();
     this.canManageAccess = this.isGlobalProjectAdmin;
     this.canDeleteProject = this.role === 'admin' || this.role === 'devops';
+    this.projectKey = this.route.snapshot?.paramMap?.get('id') || '';
     this.applyTabParam();
+    this.watchRoute();
     this.api.getObservabilityStatus?.()?.subscribe({
       next: (s: any) => { this.observabilityEnabled = !!s?.enabled; this.observabilityChecked = true; },
       error: () => { this.observabilityChecked = true; },
@@ -236,12 +246,85 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   ngOnDestroy() {
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     if (this.logPollInterval) clearInterval(this.logPollInterval);
+    this.routeSubs.forEach((s) => s.unsubscribe());
+    this.routeSubs = [];
+  }
+
+  /**
+   * Angular reuses this page when only the URL changes (search, the bell, links to
+   * another project, section, issue or check), so follow the route instead of the
+   * first snapshot.
+   */
+  private watchRoute() {
+    const params = this.route.paramMap?.subscribe?.((pm) => {
+      const id = pm.get('id') || '';
+      if (!id || id === this.projectKey) return;
+      this.projectKey = id;
+      this.resetProjectState();
+      void this.fetchData().then(() => this.loadSectionData());
+    });
+    // The first value is the snapshot ngOnInit already applied.
+    const query = this.route.queryParamMap?.pipe?.(skip(1)).subscribe((qp) => {
+      const before = this.section;
+      const beforeView = this.monitoringView;
+      this.applyTabParam(qp, true);
+      if (this.section !== before) this.scrollActiveTabIntoView();
+      if (this.pendingAnchor) {
+        const anchor = this.pendingAnchor;
+        this.pendingAnchor = null;
+        setTimeout(() => this.scrollToAnchor(anchor));
+      }
+      // URLs this page wrote itself (switchSection, switchMonitoringView) already loaded;
+      // a new project id loads its own data once fetched.
+      const moved = this.section !== before || this.monitoringView !== beforeView;
+      if (moved && (this.route.snapshot?.paramMap?.get('id') || this.projectKey) === this.projectKey && this.project) void this.loadSectionData();
+    });
+    for (const s of [params, query]) if (s) this.routeSubs.push(s);
+  }
+
+  /** Data the current section shows beyond the project fetch. */
+  private loadSectionData(): Promise<unknown> {
+    if (this.section === 'monitoring') return this.loadMonitoringData();
+    if (this.section === 'data') return this.loadBackups();
+    return Promise.resolve();
+  }
+
+  /** Clear everything that belongs to the previous project before loading another one. */
+  private resetProjectState() {
+    this.project = null;
+    this.loaded = false;
+    this.deployments = []; this.allDeployments = []; this.files = []; this.logs = []; this.metrics = [];
+    this.aggregatedMetrics = { cpuAvg: null, memoryAvg: null, errorRate: null, samples: 0 };
+    this.storageAnalytics = { totalBytes: 0, count: 0, providerBreakdown: {} };
+    this.dbConnections = []; this.tokens = []; this.generatedKeyPlaintext = '';
+    this.argoStatuses = {}; this.argoStatus = null; this.apiMetrics = [];
+    this.provisionedCreds = null; this.provisionEnv = ''; this.testingDbId = '';
+    this.dbBackups = []; this.coverage = null; this.coverageError = ''; this.backupDbName = '';
+    this.deployDto = { version: '', branch: '', environmentId: '', commitSha: '', imageTag: 'latest', gitPath: '' };
+    this.deployCheckErrors = []; this.deployFitWarning = ''; this.deployOperationId = null;
+    this.gitBranches = []; this.gitCommits = []; this.gitReleases = []; this.latestRelease = null;
+    this.updateAvailable = false; this.currentDeployedVersion = null; this.gitError = ''; this.gitMeta = {};
+    this.projectSettings = { repositoryUrl: '', domain: '', gitRevision: '' };
+    this.members = []; this.memberError = '';
+    this.canManageAccess = this.role === 'admin' || this.role === 'devops' || this.auth.canManageUsers?.() === true;
+    this.deleteDialogProject = null;
+    this.domainDnsReport = null; this.domainDnsMessage = '';
+    this.webhookStatus = null; this.webhookError = '';
+    this.closePodLogsState();
+  }
+
+  private closePodLogsState() {
+    if (this.logPollInterval) clearInterval(this.logPollInterval);
+    this.logPollInterval = undefined;
+    this.showLogsModal = false; this.podLogsText = ''; this.selectedPodName = ''; this.selectedPodNamespace = ''; this.selectedPodEnvironmentId = '';
   }
 
   async fetchData() {
-    const id = this.route.snapshot.paramMap.get('id')!;
+    const id = this.projectKey || this.route.snapshot.paramMap.get('id')!;
     try {
-      this.project = await firstValueFrom(this.api.getProject(id));
+      const project = await firstValueFrom(this.api.getProject(id));
+      if (id !== (this.projectKey || id)) return; // another project was opened meanwhile
+      this.project = project;
       if (this.project?.environments?.length) {
         this.deployDto.environmentId = this.project.environments[0].id;
         this.onDeployEnvChange(false);

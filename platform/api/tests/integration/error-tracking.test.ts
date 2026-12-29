@@ -5,6 +5,7 @@ import { ingestTelemetry } from '../../src/lib/telemetry-queue';
 import { requireProjectAccess } from '../../src/lib/project-access';
 import { verifyIngestToken, originAllowed } from '../../src/lib/telemetry-tokens';
 import { getDb } from '../../src/config/database';
+import { AlertEvent, setAlertEventTestHook } from '../../src/lib/alert-events';
 jest.mock('../../src/config/database', () => ({ getDb: jest.fn() }));
 jest.mock('../../src/lib/telemetry-queue', () => ({ ingestTelemetry: jest.fn(), TelemetryBackpressureError: class extends Error {} }));
 jest.mock('../../src/lib/project-access', () => ({ requireProjectAccess: jest.fn(), userCanAccessProject: jest.fn() }));
@@ -22,7 +23,7 @@ test('ingest requires auth, binds project from credential and is write-only', as
   expect((await request(app).post('/sdk/errors').send(payload)).status).toBe(401);
   const res = await request(app).post('/sdk/errors').set('Authorization', 'Bearer browser').send(payload);
   expect(res.status).toBe(202); expect(res.body).toEqual({ accepted: true });
-  expect(ingestTelemetry).toHaveBeenCalledWith('errors', project, { projectId: project, event: expect.not.objectContaining({ projectId: 'attacker' }) });
+  expect(ingestTelemetry).toHaveBeenCalledWith('errors', project, { projectId: project, event: expect.not.objectContaining({ projectId: 'attacker' }), receivedAt: expect.any(String) });
 });
 test('RUM verifies browser origin and environment comes from signed claims', async () => {
   (verifyIngestToken as jest.Mock).mockResolvedValue({ ok: true, claims: { typ: 'web', projectId: project, environment: 'signed-env', origins: [] } });
@@ -49,4 +50,33 @@ test('triage of an unknown issue is 404; a real update returns the issue row', a
   const ok = await request(app).patch(`/projects/${project}/errors/${issueId}`).set('Authorization', 'Bearer human').send({ status: 'ignored' });
   expect(ok.status).toBe(200);
   expect(ok.body).toMatchObject({ id: issueId, status: 'ignored' });
+});
+describe('triage closes the alert the issue opened', () => {
+  const issueId = '33333333-3333-4333-8333-333333333333';
+  let alerts: AlertEvent[];
+  beforeEach(() => { alerts = []; setAlertEventTestHook((e) => alerts.push(e)); });
+  afterEach(() => setAlertEventTestHook(null));
+  const row = (status: string) => [[{ id: issueId, status, environment: 'prod', fingerprint: 'fp1', title: 'TypeError: x' }], 1];
+
+  test.each(['resolved', 'ignored'])('%s publishes a resolved event with the issue dedupe key', async (status) => {
+    const query = jest.fn().mockResolvedValueOnce(row(status));
+    (getDb as jest.Mock).mockResolvedValue({ query });
+    expect((await request(app).patch(`/projects/${project}/errors/${issueId}`).set('Authorization', 'Bearer human').send({ status })).status).toBe(200);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ projectId: project, environment: 'prod', source: 'error-tracking', dedupeKey: 'error:fp1:prod', status: 'resolved' });
+  });
+
+  test('reopening or assigning does not resolve the alert', async () => {
+    const query = jest.fn().mockResolvedValueOnce(row('open'));
+    (getDb as jest.Mock).mockResolvedValue({ query });
+    expect((await request(app).patch(`/projects/${project}/errors/${issueId}`).set('Authorization', 'Bearer human').send({ status: 'open' })).status).toBe(200);
+    expect(alerts).toHaveLength(0);
+  });
+
+  test('resolving stamps resolved_at; any other status change clears it', async () => {
+    const query = jest.fn().mockResolvedValue(row('resolved'));
+    (getDb as jest.Mock).mockResolvedValue({ query });
+    await request(app).patch(`/projects/${project}/errors/${issueId}`).set('Authorization', 'Bearer human').send({ status: 'resolved' });
+    expect(query.mock.calls[0][0]).toMatch(/resolved_at=CASE WHEN \$3='resolved' THEN now\(\) WHEN \$3 IS NOT NULL THEN NULL ELSE resolved_at END/);
+  });
 });

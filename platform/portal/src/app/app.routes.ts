@@ -92,7 +92,8 @@ export const routes: Routes = [
   // The old cross-project /deployments page could not deploy (no environment field); each
   // project's page has its deployments, so old links go to the project list.
   { path: 'deployments', pathMatch: 'full', redirectTo: '/projects' },
-  { path: 'services', loadComponent: () => import('./pages/services/services.component').then(m => m.ServicesComponent), canActivate: [authGuard] },
+  // The old /services page was always empty (services register through the SDK); apps live under Projects.
+  { path: 'services', pathMatch: 'full', redirectTo: '/projects' },
   // The old /metrics page never showed data; per-project resources live on the Monitoring tab.
   { path: 'metrics', pathMatch: 'full', redirectTo: '/observability' },
   { path: 'alerts', loadComponent: () => import('./pages/alerts/alerts.component').then(m => m.AlertsComponent), canActivate: [authGuard] },

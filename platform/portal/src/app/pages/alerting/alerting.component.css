@@ -100,3 +100,6 @@
 .ag-fieldset legend { padding: 0; margin-bottom: 6px; font-size: 0.875rem; font-weight: 500; color: rgb(var(--fg-2)); }
 .ag-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 0.875rem; }
 .ag-schedule { max-width: 260px; margin-top: 10px; }
+/* The incident a notification linked to (?incident=). */
+tr.ag-focus > td { background: rgb(var(--accent) / 0.08); }
+tr.ag-focus > td:first-child { box-shadow: inset 3px 0 0 rgb(var(--accent)); }

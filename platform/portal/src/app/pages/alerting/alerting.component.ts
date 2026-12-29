@@ -1,8 +1,8 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { DatePipe, DecimalPipe, JsonPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink, UrlTree } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { ActivatedRoute, ParamMap, Router, RouterLink, UrlTree } from '@angular/router';
+import { Subscription, firstValueFrom, skip } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { AlertingApiService } from './alerting-api.service';
@@ -38,7 +38,7 @@ const CHANNEL_FIELDS: Record<string, { key: string; label: string; secret: boole
   templateUrl: './alerting.component.html',
   styleUrl: './alerting.component.css',
 })
-export class AlertingComponent implements OnInit {
+export class AlertingComponent implements OnInit, OnDestroy {
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'incidents', label: 'Incidents' },
     { id: 'monitors', label: 'Monitors' },
@@ -65,6 +65,9 @@ export class AlertingComponent implements OnInit {
 
   incidentFilter = 'open';
   incidents: any[] = [];
+  /** Incident from `?incident=` (on-call notifications link here); highlighted in the list. */
+  focusIncident = '';
+  private querySub?: Subscription;
   /** Router target per incident id; null when the incident url isn't an internal path. */
   private incidentLinks = new Map<string, UrlTree | null>();
   monitors: any[] = [];
@@ -96,13 +99,34 @@ export class AlertingComponent implements OnInit {
 
   async ngOnInit() {
     this.newMonitor = this.blankMonitor();
-    const q = this.route.snapshot.queryParamMap;
-    this.projectId = q.get('projectId') || '';
-    const tab = q.get('tab') as Tab | null;
-    if (tab && this.tabs.some((t) => t.id === tab)) this.tab = tab;
+    this.applyQuery(this.route.snapshot.queryParamMap);
+    // Angular reuses this page for a new ?projectId=/?tab=/?incident= (the bell, notifications).
+    this.querySub = this.route.queryParamMap?.pipe?.(skip(1)).subscribe((q) => {
+      if (this.applyQuery(q)) void this.reload();
+    });
     try { this.projects = await firstValueFrom(this.api.getProjects()); } catch { this.projects = []; }
     try { this.mode = (await firstValueFrom(this.alerting.status())).mode; } catch { this.mode = ''; }
     await this.reload();
+  }
+
+  ngOnDestroy() {
+    this.querySub?.unsubscribe();
+  }
+
+  /** Read projectId, tab and incident from the URL; true when the page must reload. */
+  private applyQuery(q: ParamMap | null | undefined): boolean {
+    const projectId = q?.get('projectId') || '';
+    const incident = q?.get('incident') || '';
+    const tabParam = q?.get('tab') as Tab | null;
+    const tab: Tab = incident ? 'incidents' : tabParam && this.tabs.some((t) => t.id === tabParam) ? tabParam : 'incidents';
+    const newIncident = !!incident && incident !== this.focusIncident;
+    const changed = projectId !== this.projectId || tab !== this.tab || newIncident;
+    this.projectId = projectId;
+    this.tab = tab;
+    // The linked incident may be resolved already, so show every status.
+    if (newIncident) this.incidentFilter = 'all';
+    this.focusIncident = incident;
+    return changed;
   }
 
   blankMonitor() {
@@ -148,6 +172,8 @@ export class AlertingComponent implements OnInit {
           : await firstValueFrom(this.alerting.allIncidents(this.incidentFilter));
         this.incidentLinks.clear();
         this.incidents = incidents;
+        const focus = this.focusIncident;
+        if (focus) setTimeout(() => document.getElementById('incident-' + focus)?.scrollIntoView?.({ block: 'center' }));
       } else if (this.projectId) {
         if (this.tab === 'monitors') this.monitors = await firstValueFrom(this.alerting.list(this.projectId, 'monitors'));
         if (this.tab === 'slos') this.slos = await firstValueFrom(this.alerting.list(this.projectId, 'slos'));

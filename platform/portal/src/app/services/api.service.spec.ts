@@ -121,13 +121,6 @@ describe('ApiService', () => {
   });
 
   describe('SDK', () => {
-    it('should register service', () => {
-      service.registerService({ serviceName: 'svc' }).subscribe();
-      const req = httpMock.expectOne('/api/sdk/register');
-      expect(req.request.method).toBe('POST');
-      req.flush({});
-    });
-
     it('should send heartbeat', () => {
       service.sendHeartbeat({ projectId: 'p1' }).subscribe();
       const req = httpMock.expectOne('/api/sdk/heartbeat');
