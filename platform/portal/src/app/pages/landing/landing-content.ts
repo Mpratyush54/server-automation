@@ -52,12 +52,12 @@ export const FEATURE_EXTRAS: Readonly<Record<string, FeatureExtra>> = {
   backups: {
     more: 'How backups work',
     flow: {
-      label: 'Your servers, an encrypted archive every night, your own bucket, and a restore test that checks it',
+      label: 'Your servers, an encrypted archive every night, your own bucket, and a restore test you run to check it',
       steps: [
         { name: 'Servers', detail: 'data, settings' },
         { name: 'Encrypted', detail: 'every night' },
         { name: 'Your bucket', detail: 'any S3 store' },
-        { name: 'Restore test', detail: 'checks it' },
+        { name: 'Restore test', detail: 'you run it' },
       ],
     },
   },
@@ -79,7 +79,7 @@ export const FEATURE_EXTRAS: Readonly<Record<string, FeatureExtra>> = {
 /** Checkable facts, each with the page that explains it. */
 export const PROOF_FACTS: { text: string; link: string; path: string; icon: 'power' | 'lock' | 'key' | 'shield' }[] = [
   { icon: 'power', text: 'Failover tested by powering a server off while requests keep coming', link: 'The test', path: '/docs/operations/ha' },
-  { icon: 'lock', text: 'Encrypted nightly backups, with a restore test that checks them', link: 'Backups', path: '/docs/operations/backups' },
+  { icon: 'lock', text: 'Encrypted nightly backups, and a restore test you run to check them', link: 'Backups', path: '/docs/operations/backups' },
   { icon: 'key', text: 'Two-factor sign-in, roles per project and an audit log of changes', link: 'Sign-in', path: '/docs/guides/mfa' },
   { icon: 'shield', text: 'A firewall and automatic security updates on every server', link: 'Hardening', path: '/docs/guides/host-hardening' },
 ];

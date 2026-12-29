@@ -465,6 +465,45 @@ paths:
           description: Project viewer membership or projects:read agent scope required
         '404':
           description: Project or environment not found
+  /projects/{projectId}/backups/coverage:
+    get:
+      tags: [Projects]
+      summary: Whether the project's databases are covered by Cairn's nightly backup and point-in-time recovery
+      description: |
+        Readable by project viewers. Carries no bucket, endpoint, credentials, sizes or archive ids.
+        `nightlyScheduled` is null when the server published no backup settings (older installs).
+        `pointInTime` is set only while PostgreSQL change-log archiving works. Restoring from the
+        nightly archive is done by an admin on the server with `sudo platformctl backup restore`.
+      security:
+        - bearerAuth: []
+        - agentTokenAuth: []
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Backup coverage
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nightlyScheduled: { type: boolean, nullable: true }
+                  lastRunAt: { type: string, format: date-time, nullable: true }
+                  lastRunSucceeded: { type: boolean, nullable: true }
+                  lastSuccessAt: { type: string, format: date-time, nullable: true }
+                  offsite: { type: boolean, description: Backups are copied off this server }
+                  pointInTime:
+                    type: object
+                    nullable: true
+                    properties:
+                      from: { type: string, format: date-time }
+                      to: { type: string, format: date-time, nullable: true }
+        '401':
+          description: Not signed in
+        '403':
+          description: Project viewer membership or projects:read agent scope required
+        '503':
+          description: Backup status unavailable
   /projects/{projectId}:
     delete:
       tags: [Projects]

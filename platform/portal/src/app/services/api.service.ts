@@ -250,6 +250,8 @@ export class ApiService {
 
   // Database Provisioning
   provisionDatabase(projectId: string, environment: string): Observable<any> { return this.http.post(`${this.base}/projects/${projectId}/databases/provision`, { environment }); }
+  /** Whether the project's databases are in the nightly backup and point-in-time recovery (project viewers). */
+  getProjectBackupCoverage(projectId: string): Observable<any> { return this.http.get(`${this.base}/projects/${projectId}/backups/coverage`); }
   getDbBackups(projectId: string, dbName?: string): Observable<any> {
     return this.http.get(`${this.base}/projects/${projectId}/databases/backups`, { params: dbName ? { dbName } : {} });
   }
