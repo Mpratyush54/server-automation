@@ -155,7 +155,8 @@ describe('resolved issues reopen when the error comes back', () => {
   });
   test('events received before the resolve (queued) do not reopen', () => {
     expect(reopensResolvedIssue(issue(), '1.2.0', before)).toBe(false);
-    expect(reopensResolvedIssue(issue(), 'unknown', resolvedAt)).toBe(false);
+    // 'unknown' already seen for this issue, so it is not a "new release" either.
+    expect(reopensResolvedIssue(issue({ release_counts: { '1.2.0': 3, unknown: 1 } }), 'unknown', resolvedAt)).toBe(false);
   });
   test('a newer release still reopens, even without resolved_at', () => {
     expect(reopensResolvedIssue(issue(), '1.3.0', before)).toBe(true);
