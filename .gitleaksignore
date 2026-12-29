@@ -13,3 +13,21 @@ b6569e8b6cf5c10bf5b60b6ac29f5bd8b3b8b510:videos/recordings/test/pipeline.test.mj
 4a2ad717c0e07f7607674fefa4ebf536cd1db67b:.github/workflows/deploy-public-portal.yml:generic-api-key:106
 # base64 of "secret-value" (test fixture, not a credential) in the first commit of the secrets migrate branch; now built at runtime.
 f90d8de2045a9098b54e65c8447e5717d8573747:platformctl/internal/secretmigrate/secretmigrate_test.go:generic-api-key:163
+# Sample HS256 JWT ({"sub":"1234567890"}, not a credential) in the diagnostics redaction tests; now built at runtime.
+f1a1bfe0d7e94d5f8eb2684354dec600a6f4e567:platformctl/internal/diagnostics/redact_test.go:jwt:19
+590c35a34ad1283f05c1bb0d8732b50d4455b74d:platformctl/internal/diagnostics/diagnostics_test.go:jwt:28
+# Fake JWT (signature is base64 of "signature-value") in the MCP server tests; now built at runtime.
+d8f4c370e7a31540e0c0980ef46c0e4b12663b48:platform/mcp-server/test/security.test.mjs:jwt:10
+# Fixture Mongo password "mongo-pass-fixed" in the datastore tests; now built at runtime.
+1fbbec00a48b04456aa019f40176c30dad5bc5d4:platformctl/internal/components/ha_datastores_test.go:database-url-credentials:55
+# Placeholder password ("your_mongo_password") in the API .env example.
+118b58b7105952eabc4ed3bf7586665ed49dc792:platform/api/.env.example:database-url-credentials:12
+# Portal unit test fixtures (fake license key, fake token with signature "s"), not credentials.
+b3442ce3b2116240cc23e12258301c384c9a8a7e:platform/portal/src/app/pages/account/account-pages.spec.ts:generic-api-key:119
+f9a27bd79a74c607207b2d250633124d861e4b7c:platform/portal/src/app/services/auth.service.spec.ts:generic-api-key:151
+# RFC 6238 TOTP test vector (base32 of "12345678901234567890", public) in the e2e MFA tests.
+c4f88c546f6dfe9c8fd6f63860efcb5ef648f851:scripts/tests/e2e-mfa.test.mjs:generic-api-key:63
+# Placeholder PEM block (body "rotated", not a key) in the host state tests.
+695aff122067625a2c6e332e10a8342c6d125177:platformctl/internal/components/hoststate_test.go:private-key:166
+# Upstream barman-cloud plugin manifest: the Secret holds only the public sidecar image name.
+be3ab2a9ceecf4349789473d213756efb3b50428:platformctl/internal/manifests/data/barman-cloud-plugin.yaml:kubernetes-secret-yaml:973
