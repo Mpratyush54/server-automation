@@ -8,8 +8,9 @@ import { AuthService } from '../../services/auth.service';
 
 describe('ProjectUsageComponent', () => {
   let fixture: ComponentFixture<ProjectUsageComponent>;
+  let bandwidthAvailable = true;
 
-  beforeEach(async () => {
+  async function render() {
     await TestBed.configureTestingModule({
       imports: [ProjectUsageComponent],
       providers: [
@@ -20,6 +21,7 @@ describe('ProjectUsageComponent', () => {
           useValue: {
             getProjectUsage: () => of({
               currency: 'USD',
+              bandwidthAvailable,
               from: '2026-03-01',
               to: '2026-03-15',
               totals: { cpuCoreHours: 12, memoryGbHours: 40, pvcStorageGb: 2, objectStorageGb: 1, ingressBandwidthGb: 0.5, buildMinutes: 8 },
@@ -47,14 +49,24 @@ describe('ProjectUsageComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-  });
+  }
 
-  it('shows this month cost, chart and quota bars', () => {
+  it('shows this month cost, chart and quota bars', async () => {
+    bandwidthAvailable = true;
+    await render();
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('[data-testid="project-usage"]')).toBeTruthy();
     expect(el.querySelector('[data-testid="usage-cost"]')!.textContent).toContain('1.25');
     expect(el.querySelectorAll('.usage-day').length).toBe(2);
     expect(el.textContent).toContain('core-hours');
     expect(el.querySelector('progress.quota')).toBeTruthy();
+    expect(el.querySelector('[data-testid="bandwidth-unavailable"]')).toBeNull();
+  });
+
+  it('says bandwidth needs the monitoring stack instead of showing 0 GB', async () => {
+    bandwidthAvailable = false;
+    await render();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="bandwidth-unavailable"]')!.textContent).toContain('Bandwidth needs the monitoring stack');
   });
 });

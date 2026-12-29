@@ -28,6 +28,15 @@ func observabilityFlag(c *config.Config) string {
 	return ""
 }
 
+// monitoringFlag is PLATFORM_MONITORING for the API: "enabled" when the
+// Prometheus/Grafana stack is installed (any profile), "" otherwise.
+func monitoringFlag(c *config.Config) string {
+	if c.InstallMonitoring {
+		return "enabled"
+	}
+	return ""
+}
+
 func FullTelemetry(c *config.Config) bool {
 	return config.FullFeatures(c.Profile) && c.Profile != "" && c.InstallMonitoring
 }

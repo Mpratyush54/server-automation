@@ -4,15 +4,15 @@ export interface IMetricsRaw extends Document {
   registrationId: string;
   projectId: string;
   environment: string;
-  cpuPct: number;
-  memoryMb: number;
-  heapMb: number;
-  uptimeS: number;
-  requestCount: number;
-  avgResponseMs: number;
-  p95ResponseMs: number;
-  errors4xx: number;
-  errors5xx: number;
+  cpuPct: number | null;
+  memoryMb: number | null;
+  heapMb: number | null;
+  uptimeS: number | null;
+  requestCount: number | null;
+  avgResponseMs: number | null;
+  p95ResponseMs: number | null;
+  errors4xx: number | null;
+  errors5xx: number | null;
   dbHealth: Record<string, string>;
   timestamp: Date;
 }

@@ -43,7 +43,7 @@ describe('usage collector', () => {
     const result = await collectUsageDay(ds as any, '2026-03-10', {
       fetchVectors: async () => ({
         cpuByNs: new Map([['shop-production-abc', 7200]]), // 2 core-hours
-        memoryBytesByNs: new Map([['shop-production-abc', GiB]]),
+        memoryByteSecondsByNs: new Map([['shop-production-abc', GiB * 86_400]]),
         pvcBytesByNs: new Map([['shop-production-abc', 5 * GiB]]),
         ingressBytesByHost: new Map([['shop-production-abc.example.com', 3 * GiB]]),
       }),
@@ -78,6 +78,24 @@ describe('usage collector', () => {
     const n = await evaluateMonthlyQuotaAlerts(ds as any, '2026-03-10', async (e) => { events.push(e); });
     expect(n).toBeGreaterThanOrEqual(1);
     expect(events.some((e) => e.source === 'usage' && e.severity === 'warning' && e.status === 'firing')).toBe(true);
+  });
+
+  it('checks storage quotas against daily totals across environments', async () => {
+    const events: any[] = [];
+    mockRepo('UsageQuota').rows.push({
+      id: 'q2', projectId: A, cpuCoreHours: null, memoryGbHours: null, storageGb: 10,
+      bandwidthGb: null, buildMinutes: null, resourceQuota: null, alertsEnabled: true,
+    });
+    const row = (id: string, env: string, pvc: number) => ({
+      id, projectId: A, environmentId: env, day: '2026-03-05',
+      cpuCoreHours: 0, memoryGbHours: 0, pvcStorageGb: pvc, objectStorageGb: 0,
+      ingressBandwidthGb: 0, buildMinutes: 0,
+    });
+    // 6 GB in production + 5 GB in staging on the same day = 11 GB, over the 10 GB quota.
+    mockRepo('UsageDailyRollup').rows.push(row('r2', ENV, 6), row('r3', 'staging-env', 5));
+    const ds = await (await import('../../../src/config/database')).getDb();
+    await evaluateMonthlyQuotaAlerts(ds as any, '2026-03-10', async (e) => { events.push(e); });
+    expect(events.some((e) => e.status === 'firing' && e.labels?.metric === 'storageGb' && e.labels?.level === 'critical')).toBe(true);
   });
 
   it('skips cleanly when Prometheus is unavailable', async () => {

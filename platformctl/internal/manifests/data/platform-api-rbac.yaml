@@ -412,6 +412,10 @@ rules:
   resources: ["customresourcedefinitions"]
   resourceNames: ["scaledobjects.keda.sh", "httpscaledobjects.http.keda.sh"]
   verbs: ["get"]
+# Infrastructure page: node CPU/memory from metrics-server.
+- apiGroups: ["metrics.k8s.io"]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

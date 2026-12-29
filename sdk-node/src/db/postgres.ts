@@ -59,6 +59,13 @@ export class PostgresManager {
     return this.pool.query(text, params);
   }
 
+  /** Live pool counts from pg (in use = total - idle). Empty when there is no pool. */
+  poolStats(): { activeCount?: number; idleCount?: number } {
+    const pool = this.pool as (Pool & { totalCount?: number; idleCount?: number }) | null;
+    if (!pool || typeof pool.totalCount !== 'number' || typeof pool.idleCount !== 'number') return {};
+    return { activeCount: Math.max(0, pool.totalCount - pool.idleCount), idleCount: pool.idleCount };
+  }
+
   async getClient(): Promise<PoolClient> {
     if (!this.pool) throw new Error('PostgreSQL not connected');
     return this.pool.connect();

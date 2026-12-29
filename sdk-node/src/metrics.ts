@@ -1,5 +1,4 @@
 import { AxiosInstance } from 'axios';
-import os from 'os';
 
 // Minimal compatible interfaces — works with Express, Fastify, NestJS, raw http.IncomingMessage
 export interface IncomingReq {
@@ -33,25 +32,6 @@ export function normalizePath(path: string): string {
     .replace(/\/+$/, '') || '/';
 }
 
-function getCpuUsagePercent(): Promise<number> {
-  return new Promise((resolve) => {
-    const cpusBefore = os.cpus();
-    setTimeout(() => {
-      const cpusAfter = os.cpus();
-      let idle = 0, total = 0;
-      cpusAfter.forEach((cpu, i) => {
-        const before = cpusBefore[i];
-        const idleDiff = (cpu.times.idle - before.times.idle);
-        const totalDiff = Object.values(cpu.times).reduce((a, b) => a + b, 0)
-          - Object.values(before.times).reduce((a, b) => a + b, 0);
-        idle += idleDiff;
-        total += totalDiff;
-      });
-      resolve(total > 0 ? Math.round((1 - idle / total) * 100) : 0);
-    }, 100);
-  });
-}
-
 export interface ApiMetricEntry {
   route: string;
   method: string;
@@ -62,8 +42,22 @@ export interface ApiMetricEntry {
   timestamp: string;
 }
 
+/** Request totals since the previous heartbeat (only when requests are recorded). */
+export interface RequestWindow {
+  requestCount: number;
+  avgResponseMs: number | null;
+  p95ResponseMs: number | null;
+  errors4xx: number;
+  errors5xx: number;
+}
+
+/** Durations kept per heartbeat window for the p95; counts and averages use every request. */
+const WINDOW_SAMPLE_CAP = 5000;
+
 export class MetricsClient {
   private buffer: ApiMetricEntry[] = [];
+  private tracking = false;
+  private window = { count: 0, totalMs: 0, durations: [] as number[], errors4xx: 0, errors5xx: 0 };
   private flushInterval?: ReturnType<typeof setInterval>;
   private http?: AxiosInstance;
   private projectId?: string;
@@ -110,8 +104,36 @@ export class MetricsClient {
   }
 
   record(entry: ApiMetricEntry) {
+    this.tracking = true;
+    const w = this.window;
+    w.count++;
+    w.totalMs += entry.durationMs;
+    if (w.durations.length < WINDOW_SAMPLE_CAP) w.durations.push(entry.durationMs);
+    if (entry.statusCode >= 500) w.errors5xx++;
+    else if (entry.statusCode >= 400) w.errors4xx++;
     this.buffer.push(entry);
     if (this.buffer.length >= 100) this.flush();
+  }
+
+  /**
+   * Request totals since the last call, then start a new window. null when this
+   * process never recorded a request (no middleware), so the heartbeat leaves the
+   * fields out instead of reporting zero traffic.
+   */
+  takeWindow(): RequestWindow | null {
+    if (!this.tracking) return null;
+    const w = this.window;
+    this.window = { count: 0, totalMs: 0, durations: [], errors4xx: 0, errors5xx: 0 };
+    if (w.count === 0) return { requestCount: 0, avgResponseMs: null, p95ResponseMs: null, errors4xx: 0, errors5xx: 0 };
+    const sorted = w.durations.sort((a, b) => a - b);
+    const p95 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
+    return {
+      requestCount: w.count,
+      avgResponseMs: Math.round((w.totalMs / w.count) * 10) / 10,
+      p95ResponseMs: p95,
+      errors4xx: w.errors4xx,
+      errors5xx: w.errors5xx,
+    };
   }
 
   private async flush(): Promise<void> {

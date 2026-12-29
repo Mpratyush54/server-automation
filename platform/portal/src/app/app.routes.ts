@@ -88,7 +88,8 @@ export const routes: Routes = [
   { path: 'status/:slug', loadComponent: () => import('./pages/status-page/public-status.component').then(m => m.PublicStatusComponent) }, // #46 public, no auth
   { path: 'deployments', loadComponent: () => import('./pages/deployments/deployments.component').then(m => m.DeploymentsComponent), canActivate: [authGuard] },
   { path: 'services', loadComponent: () => import('./pages/services/services.component').then(m => m.ServicesComponent), canActivate: [authGuard] },
-  { path: 'metrics', loadComponent: () => import('./pages/metrics/metrics.component').then(m => m.MetricsComponent), canActivate: [authGuard] },
+  // The old /metrics page never showed data; per-project resources live on the Monitoring tab.
+  { path: 'metrics', pathMatch: 'full', redirectTo: '/observability' },
   { path: 'alerts', loadComponent: () => import('./pages/alerts/alerts.component').then(m => m.AlertsComponent), canActivate: [authGuard] },
   { path: 'alerting', loadComponent: () => import('./pages/alerting/alerting.component').then(m => m.AlertingComponent), canActivate: [authGuard] }, // #43
   { path: 'logs', loadComponent: () => import('./pages/logs/logs.component').then(m => m.LogsComponent), canActivate: [authGuard] },

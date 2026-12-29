@@ -94,6 +94,7 @@ func All() []Component {
 		{"builds", "Source builds and authenticated S3 registry (opt-in)", InstallBuilds},
 		{"synthetics", "Synthetic monitoring namespace, egress policies and API RBAC (full profile)", InstallSynthetics},
 		{"keda", "Request autoscaling and preview activation (full profile, opt-in)", InstallKEDA},
+		{"ingress-metrics", "Prometheus scrape of ingress-nginx metrics (monitoring)", InstallIngressMetrics},
 		{"oauth2-proxy", "OAuth2 authentication proxy", InstallOAuthProxy},
 		{"portainer", "Container management UI (subdomain + Platform SSO)", InstallPortainer},
 		{"platform", "Platform API + Portal", InstallPlatform},
@@ -923,6 +924,8 @@ func platformEnvValues(cfg *config.Config) map[string]string {
 		"REDIS_HOST": "redis-master.databases", "REDIS_PORT": "6379",
 		// Telemetry block in /api/sdk/config (#49): on only when the full-profile backend (#37) is installed.
 		"PLATFORM_OBSERVABILITY": observabilityFlag(cfg),
+		// Usage bandwidth comes from ingress-nginx metrics in Prometheus: monitoring stack only.
+		"PLATFORM_MONITORING": monitoringFlag(cfg),
 		// Global Loki/Tempo/Pyroscope retention: the API reports it as the logs/traces/profiles default.
 		"TELEMETRY_RETENTION_DAYS": cfg.TelemetryRetentionDays,
 		"UPLOADS_BUCKET":           "platform-uploads", "BACKUP_BUCKET": "platform-backups",

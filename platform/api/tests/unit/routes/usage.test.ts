@@ -89,6 +89,36 @@ describe('usage routes', () => {
     expect(res.body.quotaBars.cpuCoreHours).toBeDefined();
   });
 
+  it('reports bandwidth as unavailable without the monitoring stack', async () => {
+    const prev = { m: process.env.PLATFORM_MONITORING, o: process.env.PLATFORM_OBSERVABILITY };
+    try {
+      delete process.env.PLATFORM_MONITORING;
+      delete process.env.PLATFORM_OBSERVABILITY;
+      const off = await as(request(app()).get(`/projects/${A}/usage`), DEV).expect(200);
+      expect(off.body.bandwidthAvailable).toBe(false);
+      const fleet = await as(request(app()).get('/usage'), ADMIN, 'devops').expect(200);
+      expect(fleet.body.bandwidthAvailable).toBe(false);
+      process.env.PLATFORM_MONITORING = 'enabled';
+      const on = await as(request(app()).get(`/projects/${A}/usage`), DEV).expect(200);
+      expect(on.body.bandwidthAvailable).toBe(true);
+    } finally {
+      if (prev.m === undefined) delete process.env.PLATFORM_MONITORING; else process.env.PLATFORM_MONITORING = prev.m;
+      if (prev.o === undefined) delete process.env.PLATFORM_OBSERVABILITY; else process.env.PLATFORM_OBSERVABILITY = prev.o;
+    }
+  });
+
+  it('sums environments per day before taking the storage peak', async () => {
+    mockRepo('UsageDailyRollup').rows.push({
+      id: 'r2', projectId: A, environmentId: 'e2', environmentName: 'staging',
+      namespace: 'shop-stg', day: '2026-03-01',
+      cpuCoreHours: 1, memoryGbHours: 0, pvcStorageGb: 2, objectStorageGb: 0,
+      ingressBandwidthGb: 0, buildMinutes: 0,
+    });
+    const res = await as(request(app()).get(`/projects/${A}/usage?from=2026-03-01&to=2026-03-31`), DEV).expect(200);
+    expect(res.body.totals.pvcStorageGb).toBe(3);
+    expect(res.body.totals.cpuCoreHours).toBe(3);
+  });
+
   it('exports CSV for a project', async () => {
     const res = await as(request(app()).get(`/projects/${A}/usage/export.csv?from=2026-03-01&to=2026-03-31`), DEV).expect(200);
     expect(res.headers['content-type']).toMatch(/csv/);

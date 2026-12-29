@@ -9,6 +9,7 @@ import { renderJobMetrics } from '../lib/job-metrics';
 import { renderTelemetryMetrics } from '../lib/telemetry-queue';
 import { renderSyntheticMetrics } from '../lib/synthetic-metrics';
 import { projectIdMongoFilter, resolveProjectRef } from '../lib/project-resolve';
+import { aggregateHeartbeats, HEARTBEAT_SAMPLE } from '../lib/heartbeat-aggregate';
 
 const router = Router();
 
@@ -57,18 +58,11 @@ router.get('/metrics/aggregated', expressAuthenticate, async (req: Request, res:
     }
 
 
-    const raw = await MetricsRawModel.find(filter).sort({ timestamp: -1 }).limit(20).lean();
-    if (raw.length === 0) return res.json({ cpuAvg: 0, memoryAvg: 0, errorRate: 0 });
-
-    const cpuSum = raw.reduce((acc, r) => acc + (r.cpuPct || 0), 0);
-    const memSum = raw.reduce((acc, r) => acc + (r.memoryMb || 0), 0);
-    const errSum = raw.reduce((acc, r) => acc + (r.errors5xx || 0), 0);
-
-    return res.json({
-      cpuAvg: cpuSum / raw.length,
-      memoryAvg: memSum / raw.length,
-      errorRate: errSum / raw.length,
-    });
+    // Optional: one environment's heartbeats (the SDK reports its environment name).
+    const environment = typeof req.query.environment === 'string' ? req.query.environment.trim() : '';
+    if (environment) filter.environment = environment;
+    const raw = await MetricsRawModel.find(filter).sort({ timestamp: -1 }).limit(HEARTBEAT_SAMPLE).lean();
+    return res.json(aggregateHeartbeats(raw));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

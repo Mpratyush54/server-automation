@@ -75,11 +75,28 @@ function newestFirst<T>(list: T[]): T[] {
   return [...list].sort((a, b) => time(b) - time(a));
 }
 
-function who(d: any): string | null {
+/**
+ * Rows that never ran (a skipped push, or a PENDING row an old webhook handler left
+ * behind). GET /projects already leaves them out (deploymentNeverRan in the API);
+ * this keeps the dashboard right with older API responses too.
+ */
+export function deploymentNeverRan(d: any): boolean {
+  if (!d || d.deployedAt) return false;
+  if (d.metadata?.neverRan === true) return true;
+  return String(d.status || '').toLowerCase() === 'pending' && !d.environmentId && !d.metadata;
+}
+
+const ran = (list: any[] | null | undefined): any[] => (list || []).filter((d) => !deploymentNeverRan(d));
+
+/** Who started a deployment: the person's display name, else CI or an assistant. */
+export function deployer(d: any): string | null {
   const v = d?.deployedBy;
-  if (!v) return null;
-  if (typeof v === 'string') return v.split('@')[0];
-  return v.name || (v.email ? String(v.email).split('@')[0] : null);
+  if (v && typeof v === 'object' && v.name) return String(v.name);
+  if (typeof v === 'string' && v) return v.split('@')[0];
+  const via = d?.metadata?.triggeredVia ? ` (${d.metadata.triggeredVia})` : '';
+  if (d?.metadata?.trigger === 'ci') return `CI${via}`;
+  if (d?.metadata?.trigger === 'assistant') return `an assistant${via}`;
+  return null;
 }
 
 function envUrl(env: any, project: any): string | null {
@@ -91,7 +108,7 @@ function envUrl(env: any, project: any): string | null {
 /** One row per app: overall status, live address and latest deployment. */
 export function buildApps(projects: any[]): AppRow[] {
   return (projects || []).map((p) => {
-    const deps = newestFirst<any>(p.deployments || []);
+    const deps = newestFirst<any>(ran(p.deployments));
     const envs: AppEnv[] = (p.environments || []).map((e: any) => {
       const latest = deps.find((d) => d.environmentId === e.id || d.environment?.name === e.name);
       return latest
@@ -115,7 +132,7 @@ export function buildApps(projects: any[]): AppRow[] {
       url: envUrl(prod, p) || (p.domain ? `https://${p.domain}` : null),
       lastVersion: last ? (last.version || String(last.commitSha || '').slice(0, 7) || null) : null,
       lastAt: last ? (last.deployedAt || last.createdAt || null) : null,
-      lastBy: last ? who(last) : null,
+      lastBy: last ? deployer(last) : null,
       envs,
       ...(p.deleting ? { deleting: true } : {}),
       ...(projectFailed ? { projectFailed: true } : {}),
@@ -221,16 +238,16 @@ export function buildActivity(projects: any[], incidents: any[], limit = 8): Act
   const items: ActivityItem[] = [];
   for (const p of projects || []) {
     const envName = (d: any) => d.environment?.name || (p.environments || []).find((e: any) => e.id === d.environmentId)?.name || '';
-    for (const d of p.deployments || []) {
+    for (const d of ran(p.deployments)) {
       const version = d.version || String(d.commitSha || '').slice(0, 7);
       const env = envName(d);
       const word = deploymentWord(d.status).toLowerCase();
-      const by = who(d);
+      const by = deployer(d);
       items.push({
         at: d.deployedAt || d.createdAt,
         tone: deploymentTone(d.status),
         text: `${p.name}${env ? ' ' + env : ''}: ${version || 'deployment'} ${word === 'live' ? 'is live' : word}`,
-        detail: [d.commitMessage, by ? `by ${by}` : ''].filter(Boolean).join(' · '),
+        detail: [d.branch ? `from ${d.branch}` : '', by ? `by ${by}` : ''].filter(Boolean).join(' · '),
         link: `/projects/${p.id}`, query: { tab: 'deployments' },
       });
     }
@@ -262,7 +279,7 @@ export function buildChecklist(i: ChecklistInput): ChecklistItem[] {
   const list: ChecklistItem[] = [
     { id: 'project', label: 'Create your first project', hint: 'A project is one app with its environments.', done: i.projects.length > 0, link: '/projects', query: { new: '1' } },
     { id: 'repo', label: 'Connect a Git repository', hint: 'Deployments come from your branches.', done: i.projects.some((p) => !!p.repositoryUrl), link: i.projects[0] ? `/projects/${i.projects[0].id}` : '/projects', query: i.projects[0] ? { tab: 'configuration' } : undefined },
-    { id: 'deploy', label: 'Deploy an app', hint: 'Pick a branch and environment.', done: i.projects.some((p) => (p.deployments || []).length > 0), link: i.projects[0] ? `/projects/${i.projects[0].id}` : '/projects', query: i.projects[0] ? { tab: 'deployments' } : undefined },
+    { id: 'deploy', label: 'Deploy an app', hint: 'Pick a branch and environment.', done: i.projects.some((p) => ran(p.deployments).length > 0), link: i.projects[0] ? `/projects/${i.projects[0].id}` : '/projects', query: i.projects[0] ? { tab: 'deployments' } : undefined },
   ];
   if (i.mfaEnabled !== undefined) list.push({ id: 'mfa', label: 'Turn on two-factor sign-in', hint: 'Protects your account with a second step.', done: i.mfaEnabled, link: '/profile' });
   if (i.userCount !== null) list.push({ id: 'team', label: 'Invite a teammate', hint: 'Give others their own account and role.', done: i.userCount > 1, link: '/users' });

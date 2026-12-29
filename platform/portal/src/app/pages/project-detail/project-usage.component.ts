@@ -55,7 +55,11 @@ interface QuotaBar {
         </div>
         <div>
           <h3 class="stat-label">Bandwidth</h3>
-          <div class="stat">{{ report.totals.ingressBandwidthGb | number:'1.2-2' }} <span class="hint">GB</span></div>
+          @if (report.bandwidthAvailable === false) {
+            <p class="hint" data-testid="bandwidth-unavailable">Bandwidth needs the monitoring stack</p>
+          } @else {
+            <div class="stat">{{ report.totals.ingressBandwidthGb | number:'1.2-2' }} <span class="hint">GB</span></div>
+          }
         </div>
         <div>
           <h3 class="stat-label">Build time</h3>

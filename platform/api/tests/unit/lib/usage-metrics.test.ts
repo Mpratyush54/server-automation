@@ -1,10 +1,13 @@
 import {
   assembleEnvMetrics,
+  bandwidthAvailable,
   bytesToGb,
   coreSecondsToHours,
   dayWindow,
+  memoryByteSecondsToGbHours,
   memoryBytesToGbHours,
   metricsFromPromVectors,
+  periodTotals,
   previousUtcDay,
   promRegex,
   sumRollupMetrics,
@@ -25,8 +28,29 @@ describe('usage-metrics rollup math', () => {
     expect(q.cpu).toContain('container_cpu_usage_seconds_total');
     expect(q.memory).toContain('container_memory_working_set_bytes');
     expect(q.pvc).toContain('kubelet_volume_stats_used_bytes');
-    expect(q.ingress).toContain('nginx_ingress_controller_bytes_sent');
+    expect(q.ingress).toContain('nginx_ingress_controller_bytes_sent_sum{');
     expect(q.ingress).toContain('shop-prod-abc\\.example\\.com');
+  });
+
+  it('samples namespace memory every 5 minutes instead of adding per-pod day averages', () => {
+    const q = usageQueries(['ns-a'], []);
+    // Namespace total first, then a 5-minute subquery summed over the day.
+    expect(q.memory).toBe(
+      'sum_over_time((sum by (namespace) (container_memory_working_set_bytes{container!="",namespace=~"ns-a"}))[1d:300s]) * 300',
+    );
+    expect(q.memory).not.toContain('avg_over_time');
+    // CPU stays a per-series increase: a replaced pod only counts while it ran.
+    expect(q.cpu).toBe('sum by (namespace) (increase(container_cpu_usage_seconds_total{container!="",namespace=~"ns-a"}[1d]))');
+    expect(usageQueries(['ns-a'], [], '6h').memory).toContain('[6h:300s]');
+  });
+
+  it('does not overcount memory on a deploy day', () => {
+    // A 1 GiB pod ran 0:00-12:00, its 1 GiB replacement 12:00-24:00. The old
+    // per-series averages added up to 2 GiB x 24 h = 48 GB-hours. Sampling the
+    // namespace total every 5 minutes gives 1 GiB for 288 steps.
+    const steps = 86_400 / 300;
+    const byteSeconds = steps * 1024 ** 3 * 300;
+    expect(memoryByteSecondsToGbHours(byteSeconds)).toBe(24);
   });
 
   it('escapes regex metacharacters in label matchers', () => {
@@ -38,10 +62,10 @@ describe('usage-metrics rollup math', () => {
     const cpuSeconds = 1.5 * 86_400;
     const { byNamespace, byHost } = metricsFromPromVectors({
       cpuByNs: new Map([['ns-a', cpuSeconds], ['ns-b', 3600]]),
-      memoryBytesByNs: new Map([['ns-a', 4 * 1024 ** 3], ['ns-b', 1024 ** 3]]),
+      // 4 GiB for a whole day, as byte-seconds.
+      memoryByteSecondsByNs: new Map([['ns-a', 4 * 1024 ** 3 * 86_400], ['ns-b', 1024 ** 3 * 3600]]),
       pvcBytesByNs: new Map([['ns-a', 10 * 1024 ** 3]]),
       ingressBytesByHost: new Map([['a.example.com', 2 * 1024 ** 3]]),
-      hours: 24,
     });
     const a = byNamespace.get('ns-a')!;
     expect(a.cpuCoreHours).toBeCloseTo(36, 5); // 1.5 * 24
@@ -57,10 +81,9 @@ describe('usage-metrics rollup math', () => {
   it('assembles per-environment metrics and sums rollups', () => {
     const { byNamespace, byHost } = metricsFromPromVectors({
       cpuByNs: new Map([['ns-a', 3600]]),
-      memoryBytesByNs: new Map([['ns-a', 1024 ** 3]]),
+      memoryByteSecondsByNs: new Map([['ns-a', 1024 ** 3 * 86_400]]),
       pvcBytesByNs: new Map([['ns-a', 1024 ** 3]]),
       ingressBytesByHost: new Map([['a.example.com', 1024 ** 3]]),
-      hours: 24,
     });
     const m = assembleEnvMetrics({
       namespace: 'ns-a',
@@ -84,6 +107,25 @@ describe('usage-metrics rollup math', () => {
     expect(summed.pvcStorageGb).toBe(1);
     expect(summed.objectStorageGb).toBe(3);
     expect(summed.ingressBandwidthGb).toBe(2);
+  });
+
+  it('sums environments per day before taking the storage peak', () => {
+    const m = (pvc: number, cpu = 1) => ({ cpuCoreHours: cpu, memoryGbHours: 0, pvcStorageGb: pvc, objectStorageGb: 0, ingressBandwidthGb: 0, buildMinutes: 0 });
+    const totals = periodTotals([
+      { day: '2026-03-01', metrics: m(4) }, // production
+      { day: '2026-03-01', metrics: m(3) }, // staging
+      { day: '2026-03-02', metrics: m(5) },
+    ]);
+    // Largest day is 4 + 3 = 7 GB, not the largest single row (5 GB).
+    expect(totals.pvcStorageGb).toBe(7);
+    expect(totals.cpuCoreHours).toBe(3);
+  });
+
+  it('reports bandwidth only with the monitoring stack', () => {
+    expect(bandwidthAvailable({})).toBe(false);
+    expect(bandwidthAvailable({ PLATFORM_MONITORING: '' })).toBe(false);
+    expect(bandwidthAvailable({ PLATFORM_MONITORING: 'enabled' })).toBe(true);
+    expect(bandwidthAvailable({ PLATFORM_OBSERVABILITY: 'enabled' })).toBe(true);
   });
 
   it('computes UTC day windows', () => {

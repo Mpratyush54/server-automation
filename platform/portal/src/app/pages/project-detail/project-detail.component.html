@@ -503,7 +503,7 @@
                     <td>
                       <div class="actions row-actions">
                         <button type="button" class="btn btn-sm" (click)="testDbConnection(db.id)" [disabled]="testingDbId === db.id">
-                          {{ testingDbId === db.id ? 'Testing…' : 'Test' }}
+                          {{ testingDbId === db.id ? 'Checking…' : 'Check' }}
                         </button>
                         @if (role === 'devops') {
                           <button type="button" class="btn btn-sm btn-danger" (click)="deleteDbConnection(db.id)">Remove</button>
@@ -804,18 +804,23 @@
           <div class="grid-3">
             <section class="card">
               <h2 class="stat-label">CPU average</h2>
-              <div class="stat">{{ aggregatedMetrics.cpuAvg | number:'1.1-1' }}%</div>
-              <p class="hint">Last 100 heartbeats</p>
+              <div class="stat">@if (aggregatedMetrics.cpuAvg != null) { {{ aggregatedMetrics.cpuAvg | number:'1.1-1' }}% } @else { — }</div>
+              <p class="hint">@if (aggregatedMetrics.samples) { Last {{ aggregatedMetrics.samples }} heartbeats. Percent of one core. } @else { No heartbeats yet }</p>
             </section>
             <section class="card">
               <h2 class="stat-label">Memory average</h2>
-              <div class="stat">{{ aggregatedMetrics.memoryAvg | number:'1.1-1' }} MB</div>
+              <div class="stat">@if (aggregatedMetrics.memoryAvg != null) { {{ aggregatedMetrics.memoryAvg | number:'1.1-1' }} MB } @else { — }</div>
               <p class="hint">Resident memory</p>
             </section>
             <section class="card">
               <h2 class="stat-label">Error rate (5xx)</h2>
-              <div class="stat" [class.text-down]="aggregatedMetrics.errorRate > 0">{{ aggregatedMetrics.errorRate | number:'1.2-2' }}%</div>
-              <p class="hint">Share of responses with a 5xx status</p>
+              @if (aggregatedMetrics.errorRate != null) {
+                <div class="stat" [class.text-down]="aggregatedMetrics.errorRate > 0">{{ aggregatedMetrics.errorRate | number:'1.2-2' }}%</div>
+                <p class="hint">Share of responses with a 5xx status</p>
+              } @else {
+                <div class="stat">No data</div>
+                <p class="hint">Needs request counts from the SDK metrics middleware</p>
+              }
             </section>
           </div>
           <section class="card card-flush" aria-labelledby="heartbeats-title">
@@ -829,11 +834,11 @@
                   @for (m of metrics; track $index) {
                     <tr>
                       <td>{{ m.timestamp | date:'mediumTime' }}</td>
-                      <td>{{ m.cpuPct | number:'1.1-1' }}%</td>
-                      <td>{{ m.memoryMb | number:'1.0-0' }} MB</td>
-                      <td>{{ m.uptimeS }}s</td>
-                      <td>{{ m.avgResponseMs }} ms <span class="muted">p95 {{ m.p95ResponseMs }} ms</span></td>
-                      <td>4xx {{ m.errors4xx }} · 5xx {{ m.errors5xx }}</td>
+                      <td>@if (m.cpuPct != null) { {{ m.cpuPct | number:'1.1-1' }}% } @else { — }</td>
+                      <td>@if (m.memoryMb != null) { {{ m.memoryMb | number:'1.0-0' }} MB } @else { — }</td>
+                      <td>@if (m.uptimeS != null) { {{ m.uptimeS }}s } @else { — }</td>
+                      <td>@if (m.avgResponseMs != null) { {{ m.avgResponseMs }} ms <span class="muted">p95 {{ m.p95ResponseMs ?? '—' }} ms</span> } @else { — }</td>
+                      <td>@if (m.errors4xx != null || m.errors5xx != null) { 4xx {{ m.errors4xx ?? '—' }} · 5xx {{ m.errors5xx ?? '—' }} } @else { — }</td>
                     </tr>
                   }
                   @if (metrics.length === 0) {

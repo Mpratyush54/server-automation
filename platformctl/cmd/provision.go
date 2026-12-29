@@ -143,6 +143,9 @@ func provisionGraph(c *config.Config) []stepDef {
 		// Synthetic monitoring (#42): namespace, quotas, egress policies, API RBAC (full profile).
 		{name: "synthetics", deps: []string{"telemetry"}, skip: !components.FullTelemetry(c), args: install("synthetics"), fn: components.InstallSynthetics},
 		{name: "keda", deps: []string{"telemetry"}, skip: !components.KEDAEnabled(c), args: install("keda"), fn: components.InstallKEDA},
+		// Ingress bandwidth for the usage page (and KEDA's request rate): scrape
+		// ingress-nginx once the monitoring CRDs exist.
+		{name: "ingress-metrics", deps: []string{"ingress-nginx", "monitoring", "telemetry"}, skip: !components.IngressMetricsEnabled(c), args: install("ingress-metrics"), fn: components.InstallIngressMetrics, warnOnly: true},
 		{name: "longhorn-monitoring", deps: []string{"longhorn", "monitoring", "telemetry"}, skip: !c.IsHA() || !c.InstallMonitoring, args: install("longhorn-monitoring"), fn: components.InstallLonghornMonitoring, warnOnly: true},
 		// WAL archiving and base backups to the backup target on every profile
 		// that runs CloudNativePG (#186); installs still on the Bitnami release

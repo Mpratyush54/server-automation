@@ -57,3 +57,32 @@ func TestLonghornUpgradePlan(t *testing.T) {
 		}
 	}
 }
+
+// Ingress bandwidth on the usage page needs the ingress-nginx PodMonitor
+// whenever monitoring is installed, re-applied on every upgrade.
+func TestIngressMetricsStep(t *testing.T) {
+	state.SetPath(filepath.Join(t.TempDir(), "state"))
+	defer state.SetPath(state.DefaultPath)
+	for _, monitoring := range []bool{true, false} {
+		c := allOn()
+		c.Profile = config.ProfileStandard
+		c.InstallMonitoring = monitoring
+		var found bool
+		for _, s := range provisionGraph(c) {
+			if s.name != "ingress-metrics" {
+				continue
+			}
+			found = true
+			if s.skip == monitoring || !s.warnOnly || !slices.Equal(s.deps, []string{"ingress-nginx", "monitoring", "telemetry"}) {
+				t.Errorf("monitoring=%v: %+v", monitoring, s)
+			}
+		}
+		if !found {
+			t.Fatal("ingress-metrics step missing")
+		}
+		ch, ok := planSteps(componentPlan(c))["ingress-metrics"]
+		if ok != monitoring || (ok && ch.Action != "re-apply") {
+			t.Errorf("monitoring=%v: upgrade plan %+v (present %v)", monitoring, ch, ok)
+		}
+	}
+}

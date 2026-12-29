@@ -171,6 +171,7 @@ func TestAPIRBACIsExactlyTheWaveOneUnion(t *testing.T) {
 		{`["rbac.authorization.k8s.io"]`, `["rolebindings"]`, "", `["get", "create", "update"]`},             // #22
 		{`["rbac.authorization.k8s.io"]`, `["clusterroles"]`, `["platform-namespace-baseline"]`, `["bind"]`}, // #22
 		{`["apiextensions.k8s.io"]`, `["customresourcedefinitions"]`, `["scaledobjects.keda.sh","httpscaledobjects.http.keda.sh"]`, `["get"]`},
+		{`["metrics.k8s.io"]`, `["nodes"]`, "", `["get", "list"]`}, // infrastructure page: node CPU/memory
 	})
 	expect("Role", "platform-api", "platform", []rbacRule{
 		{`[""]`, `["configmaps"]`, `["platform-backup-backup","platform-backup-restore-test","platform-backup-target","platform-backup-settings","platform-upgrade-history","platform-license-status"]`, `["get"]`}, // #21, #186, portal backup settings and upgrade history
