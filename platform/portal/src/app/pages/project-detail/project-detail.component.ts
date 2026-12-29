@@ -260,6 +260,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     // The first value is the snapshot ngOnInit already applied.
     const query = this.route.queryParamMap?.pipe?.(skip(1)).subscribe((qp) => {
       const before = this.section;
+      const beforeView = this.monitoringView;
       this.applyTabParam(qp, true);
       if (this.section !== before) this.scrollActiveTabIntoView();
       if (this.pendingAnchor) {
@@ -267,8 +268,10 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
         this.pendingAnchor = null;
         setTimeout(() => this.scrollToAnchor(anchor));
       }
-      // A new project id loads its own data once fetched.
-      if ((this.route.snapshot?.paramMap?.get('id') || this.projectKey) === this.projectKey && this.project) void this.loadSectionData();
+      // URLs this page wrote itself (switchSection, switchMonitoringView) already loaded;
+      // a new project id loads its own data once fetched.
+      const moved = this.section !== before || this.monitoringView !== beforeView;
+      if (moved && (this.route.snapshot?.paramMap?.get('id') || this.projectKey) === this.projectKey && this.project) void this.loadSectionData();
     });
     for (const s of [params, query]) if (s) this.routeSubs.push(s);
   }

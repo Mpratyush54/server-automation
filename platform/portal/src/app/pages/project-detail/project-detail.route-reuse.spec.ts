@@ -82,6 +82,16 @@ describe('Project detail follows route changes', () => {
     c.ngOnDestroy();
   });
 
+  it('does not load again for a URL the page wrote itself', async () => {
+    const c = create('p1', { tab: 'monitoring', view: 'errors' });
+    await c.ngOnInit();
+    (c.loadMonitoringData as jasmine.Spy).calls.reset();
+    navigate('p1', { tab: 'monitoring', view: 'errors', issue: 'iss-1' });
+    expect(c.monitoringIssue).toBe('iss-1');
+    expect(c.loadMonitoringData).not.toHaveBeenCalled();
+    c.ngOnDestroy();
+  });
+
   it('passes ?check= on to the uptime view', async () => {
     const c = create('p1', { tab: 'monitoring', view: 'uptime' });
     await c.ngOnInit();
