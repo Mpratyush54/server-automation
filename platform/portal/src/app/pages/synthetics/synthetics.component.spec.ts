@@ -1,4 +1,9 @@
-import { DEFAULT_CONFIGS, draftToBody, timelineBars, SyntheticResultView } from './synthetics.component';
+import { SimpleChange } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { DEFAULT_CONFIGS, draftToBody, timelineBars, SyntheticResultView, SyntheticsComponent } from './synthetics.component';
 
 describe('synthetics editor helpers', () => {
   const base = {
@@ -27,5 +32,31 @@ describe('synthetics editor helpers', () => {
     const bars = timelineBars([r('new', 50, 'pass'), r('mid', null, 'fail'), r('old', 100, 'pass')]);
     expect(bars.map((b) => b.id)).toEqual(['old', 'mid', 'new']);
     expect(bars.map((b) => b.height)).toEqual([100, 100, 50]);
+  });
+});
+
+describe('SyntheticsComponent ?check= links', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('selects the check the project page passes, also after the page was reused', async () => {
+    TestBed.configureTestingModule({
+      imports: [SyntheticsComponent],
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}), queryParamMap: convertToParamMap({}) } } },
+      ],
+    });
+    const c = TestBed.createComponent(SyntheticsComponent).componentInstance;
+    c.projectId = 'p1';
+    c.checkId = 'a';
+    spyOn(c as any, 'load').and.callFake(async () => { c.checks = [{ id: 'a' }, { id: 'b' }] as any; });
+    const select = spyOn(c, 'select').and.callFake(async (chk: any) => { c.selected = chk; });
+    await c.ngOnInit();
+    expect(select).toHaveBeenCalledWith(jasmine.objectContaining({ id: 'a' }));
+    c.checkId = 'b';
+    c.ngOnChanges({ checkId: new SimpleChange('a', 'b', false) });
+    await Promise.resolve();
+    expect(select).toHaveBeenCalledWith(jasmine.objectContaining({ id: 'b' }));
+    c.ngOnDestroy();
   });
 });

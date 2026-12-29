@@ -1,3 +1,5 @@
+<!-- Keyed on the project id: panels start fresh when the route opens another project. -->
+@for (key of [projectKey]; track key) {
 @if (project) {
   <header class="page-header">
     <div class="min-w-0">
@@ -850,7 +852,7 @@
       }
       @case ('uptime') {
         @defer (on immediate) {
-          <app-synthetics [projectId]="project.id" [embedded]="true" />
+          <app-synthetics [projectId]="project.id" [embedded]="true" [checkId]="monitoringCheck" />
         }
         @defer (on immediate) {
           <app-status-page-editor [projectId]="project.id" [embedded]="true" />
@@ -975,4 +977,5 @@
       <button type="button" class="btn btn-sm" (click)="closeLogsModal()">Close</button>
     </div>
   </div>
+}
 }

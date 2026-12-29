@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnChanges, OnDestroy, OnInit, SimpleChanges, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -111,7 +111,7 @@ export function timelineBars(results: SyntheticResultView[], max = 60): Array<{ 
   templateUrl: './synthetics.component.html',
   styleUrl: './synthetics.component.css',
 })
-export class SyntheticsComponent implements OnInit, OnDestroy {
+export class SyntheticsComponent implements OnInit, OnChanges, OnDestroy {
   private dialog = inject(DialogService);
 
   private http = inject(HttpClient);
@@ -122,7 +122,10 @@ export class SyntheticsComponent implements OnInit, OnDestroy {
   @Input() projectId = '';
   /** Inside the project page's Monitoring section (Uptime view): no page header or back link. */
   @Input() embedded = false;
+  /** Check to open (the project page passes `?check=`; otherwise read from the route). */
+  @Input() checkId = '';
   checks: SyntheticCheckView[] = [];
+  private initialized = false;
   capabilities: any = null;
   templates: any[] = [];
   loading = false;
@@ -146,10 +149,19 @@ export class SyntheticsComponent implements OnInit, OnDestroy {
   async ngOnInit() {
     this.projectId = this.projectId || this.route.snapshot.paramMap.get('id') || '';
     await this.load();
-    const checkId = this.route.snapshot.queryParamMap?.get('check');
-    const pre = checkId ? this.checks.find((c) => c.id === checkId) : null;
-    if (pre) await this.select(pre);
+    await this.openCheck(this.checkId || this.route.snapshot.queryParamMap?.get('check') || '');
+    this.initialized = true;
     this.timer = setInterval(() => { if (document.visibilityState === 'visible' && !this.draft) void this.refresh(); }, 30_000);
+  }
+
+  /** A later `?check=` link while this view is open selects that check. */
+  ngOnChanges(changes: SimpleChanges) {
+    if (this.initialized && changes['checkId'] && this.checkId) void this.openCheck(this.checkId);
+  }
+
+  private async openCheck(id: string) {
+    const pre = id ? this.checks.find((c) => c.id === id) : null;
+    if (pre && this.selected?.id !== pre.id) await this.select(pre);
   }
 
   ngOnDestroy() {
