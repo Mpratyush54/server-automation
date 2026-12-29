@@ -764,3 +764,46 @@ describe('GET /api/permissions', () => {
     expect(Object.keys(r.body).length).toBeGreaterThan(0);
   });
 });
+
+// ════════════════════════════════════════════════════════════════════
+// Session-safe answers for the portal
+// ════════════════════════════════════════════════════════════════════
+describe('answers that must not look like an ended session', () => {
+  it('a wrong current password is 400 current_password_incorrect, not 401', async () => {
+    const r = await request(app)
+      .post('/api/auth/set-password')
+      .set('Authorization', `Bearer ${T.developer}`)
+      .send({ currentPassword: 'not-the-password', newPassword: 'NewPass12345' });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe('current_password_incorrect');
+    expect(mockUserRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('the right current password changes it', async () => {
+    const original = USERS.developer.passwordHash;
+    try {
+      const r = await request(app)
+        .post('/api/auth/set-password')
+        .set('Authorization', `Bearer ${T.developer}`)
+        .send({ currentPassword: TEST_PASSWORD, newPassword: 'NewPass12345' });
+      expect(r.status).toBe(200);
+      expect(mockUserRepo.save).toHaveBeenCalled();
+    } finally {
+      // The route updates the shared fixture object in place.
+      USERS.developer.passwordHash = original;
+    }
+  });
+
+  it('a deactivated account gets 403 with code account_inactive', async () => {
+    const token = sign({ id: USERS.inactive.id, email: USERS.inactive.email, name: USERS.inactive.name, role: 'viewer' });
+    const r = await request(app).get('/api/users/me').set('Authorization', `Bearer ${token}`);
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('account_inactive');
+  });
+
+  it('signing in to a deactivated account says so with the same code', async () => {
+    const r = await request(app).post('/api/auth/login').send({ email: USERS.inactive.email, password: TEST_PASSWORD });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('account_inactive');
+  });
+});

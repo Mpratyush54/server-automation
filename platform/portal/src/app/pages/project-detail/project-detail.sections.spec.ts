@@ -134,8 +134,9 @@ describe('Project detail sections (#185)', () => {
   });
 
   it('Settings: access form only for managers; generating a token uses the typed name and kind', async () => {
-    // tech_lead: may create SDK tokens but not manage project access.
-    const fixture = await render('tech_lead', (c) => { c.section = 'settings'; c.project.id = 'p1'; });
+    // tech_lead with project role devops: may create SDK tokens (as the API allows) but not
+    // manage project access (the API asks for the owner role).
+    const fixture = await render('tech_lead', (c) => { c.section = 'settings'; c.project.id = 'p1'; c.myProjectRole = 'devops'; });
     const el: HTMLElement = fixture.nativeElement;
     const c = fixture.componentInstance;
     expect(el.querySelector('#member-email')).toBeNull();

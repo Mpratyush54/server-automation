@@ -205,7 +205,7 @@ export interface PlatformApi {
   executeCommand(params: { command: string; confirm?: boolean; reason?: string; approvalId?: string }): Promise<unknown>;
   fetchOpenApi(): Promise<unknown>;
   deploy?(body: Record<string, unknown>): Promise<unknown>;
-  login?(email: string, password: string): Promise<unknown>;
+  login?(email: string, password: string, code?: string): Promise<unknown>;
   logout?(): Promise<unknown>;
   listPendingCommands?(): Promise<unknown>;
   approveCommand?(id: string): Promise<unknown>;
@@ -483,16 +483,31 @@ export function registerTools(api: PlatformApi, options: RegisterToolsOptions = 
       modes: ['local'],
       name: 'platform_login',
       description:
-        'Authenticate with Platform using email and password. Stores a human JWT in server memory for subsequent API calls; the JWT is never returned. Returns { ok, user }.',
+        'Authenticate with Platform using email and password. Accounts with two-factor sign-in also pass code (a 6-digit authenticator code or a recovery code); without it the tool says a code is needed. Stores a human JWT in server memory for subsequent API calls; the JWT is never returned. Returns { ok, user }.',
       inputSchema: {
         type: 'object',
         properties: {
           email: { type: 'string', description: 'User email address' },
           password: { type: 'string', description: 'User password' },
+          code: {
+            type: 'string',
+            description: 'Two-factor code: 6 digits from the authenticator app, or a recovery code. Only for accounts with two-factor sign-in.',
+          },
         },
         required: ['email', 'password'],
       },
-      handler: wrap((args) => humanOnly('platform_login', api.login && (() => api.login!(String(args.email), String(args.password))))),
+      handler: wrap((args) =>
+        humanOnly(
+          'platform_login',
+          api.login &&
+            (() =>
+              api.login!(
+                String(args.email),
+                String(args.password),
+                typeof args.code === 'string' && args.code.trim() ? args.code.trim() : undefined,
+              )),
+        ),
+      ),
     },
     {
       modes: ['local'],

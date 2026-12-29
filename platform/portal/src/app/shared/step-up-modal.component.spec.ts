@@ -12,7 +12,8 @@ describe('Step-up (#24)', () => {
   let stepUp: StepUpService;
 
   beforeEach(async () => {
-    mfa = jasmine.createSpyObj('MfaService', ['stepUp']);
+    mfa = jasmine.createSpyObj('MfaService', ['stepUp', 'status']);
+    mfa.status.and.returnValue(of({ enabled: true } as any));
     auth = jasmine.createSpyObj('AuthService', ['replaceSession']);
     await TestBed.configureTestingModule({
       imports: [StepUpModalComponent],
@@ -80,5 +81,33 @@ describe('Step-up (#24)', () => {
     const other = { status: 403, error: { error: 'Forbidden' } };
     await expectAsync(stepUp.run(() => Promise.reject(other))).toBeRejectedWith(other);
     expect(stepUp.request$.value).toBeNull();
+  });
+
+  it('shows the set-up message right away when MFA is off, with no code box', async () => {
+    mfa.status.and.returnValue(of({ enabled: false } as any));
+    const fixture = TestBed.createComponent(StepUpModalComponent);
+    fixture.detectChanges();
+    const result = stepUp.run(() => Promise.reject(stepUpError), 'Reveal API_KEY');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('.step-up-enrol')).toBeTruthy();
+    expect(el.querySelector('.step-up-code')).toBeNull();
+    expect(el.querySelector('a[href="/profile"]')).toBeTruthy();
+    expect(mfa.stepUp).not.toHaveBeenCalled();
+    fixture.componentInstance.cancel();
+    await expectAsync(result).toBeRejected();
+  });
+
+  it('asks for the code when the MFA status cannot be read', async () => {
+    mfa.status.and.returnValue(throwError(() => ({ status: 500 })));
+    const fixture = TestBed.createComponent(StepUpModalComponent);
+    fixture.detectChanges();
+    const result = stepUp.run(() => Promise.reject(stepUpError));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.step-up-code')).toBeTruthy();
+    fixture.componentInstance.cancel();
+    await expectAsync(result).toBeRejected();
   });
 });

@@ -78,10 +78,39 @@ describe('authInterceptor', () => {
     expect(localStorage.getItem('plat_auth_token')).toBe(sessionJwt);
   });
 
-  it('ends the session when the session JWT gets a 401', () => {
+  it('ends the session when the session JWT gets a 401 and keeps the page as returnUrl', () => {
     http.get('/api/projects').subscribe({ error: () => undefined });
     backend.expectOne('/api/projects').flush({}, { status: 401, statusText: 'Unauthorized' });
     expect(localStorage.getItem('plat_auth_token')).toBeNull();
-    expect(navigateByUrl).toHaveBeenCalledWith('/login');
+    expect(navigateByUrl).toHaveBeenCalledWith('/login?returnUrl=%2Fplayground');
+  });
+
+  it('keeps the session when the current password on Profile is wrong (400)', () => {
+    http.post('/api/auth/set-password', {}).subscribe({ error: () => undefined });
+    backend.expectOne('/api/auth/set-password').flush(
+      { error: 'Current password is incorrect.', code: 'current_password_incorrect' },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    expect(localStorage.getItem('plat_auth_token')).toBe(sessionJwt);
+    expect(navigateByUrl).not.toHaveBeenCalled();
+  });
+
+  it('ends the session of a deactivated account and says why', () => {
+    http.get('/api/projects').subscribe({ error: () => undefined });
+    backend.expectOne('/api/projects').flush(
+      { error: 'Account is inactive. Contact an administrator.', code: 'account_inactive' },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    expect(localStorage.getItem('plat_auth_token')).toBeNull();
+    const url: string = navigateByUrl.calls.mostRecent().args[0];
+    expect(url).toMatch(/^\/login\?error=/);
+    expect(decodeURIComponent(url.replace(/\+/g, ' '))).toContain('inactive');
+  });
+
+  it('does not end the session on other 403 answers', () => {
+    http.get('/api/settings/integrations').subscribe({ error: () => undefined });
+    backend.expectOne('/api/settings/integrations').flush({ error: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
+    expect(localStorage.getItem('plat_auth_token')).toBe(sessionJwt);
+    expect(navigateByUrl).not.toHaveBeenCalled();
   });
 });

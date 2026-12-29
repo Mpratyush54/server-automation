@@ -303,7 +303,7 @@ async function authenticateActAs(grant: ActAsGrant, req: AuthenticatedRequest, r
     const ds = await getDb();
     const user = await ds.getRepository(User).findOne({ where: { id: grant.userId } });
     if (!user) return res.status(401).json({ error: 'Unauthorized: User not found' });
-    if (user.isActive === false) return res.status(403).json({ error: 'Account is inactive. Contact an administrator.' });
+    if (user.isActive === false) return res.status(403).json({ error: 'Account is inactive. Contact an administrator.', code: 'account_inactive' });
     req.user = { id: user.id, role: user.role, roleId: user.roleId, name: user.name, email: user.email };
     req.humanJwt = true;
     // No second factor: routes that need a fresh step-up refuse approved agent actions.
@@ -356,7 +356,7 @@ export async function expressAuthenticate(req: Request, res: Response, next: Nex
       return res.status(401).json({ error: 'Unauthorized: User not found' });
     }
     if (user.isActive === false) {
-      return res.status(403).json({ error: 'Account is inactive. Contact an administrator.' });
+      return res.status(403).json({ error: 'Account is inactive. Contact an administrator.', code: 'account_inactive' });
     }
 
     (req as AuthenticatedRequest).user = {

@@ -144,7 +144,13 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
   newMember = { email: '', role: 'developer' };
   memberBusy = false;
   memberError = '';
+  /**
+   * Member management: the API (PUT/POST/DELETE /projects/:id/members) needs the project owner
+   * role, or the global admin/devops role.
+   */
   canManageAccess = false;
+  /** The signed-in person's role in this project (from the member list), or null. */
+  myProjectRole: string | null = null;
   /** Deleting needs the devops (or admin) role; the API also asks for a recent step-up. */
   canDeleteProject = false;
   deleteDialogProject: { id: string; name: string } | null = null;
@@ -213,7 +219,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
 
   async ngOnInit() {
     this.role = (this.auth.getRole() || 'developer').toLowerCase();
-    this.canManageAccess = this.role === 'admin' || this.role === 'devops' || this.auth.canManageUsers?.() === true;
+    this.canManageAccess = this.isGlobalProjectAdmin;
     this.canDeleteProject = this.role === 'admin' || this.role === 'devops';
     this.applyTabParam();
     this.api.getObservabilityStatus?.()?.subscribe({
@@ -265,14 +271,15 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     if (!this.project?.id) return;
     try {
       this.members = await firstValueFrom(this.api.getProjectMembers(this.project.id));
-      const me = this.auth.getUser();
-      const myMembership = this.members.find((m: any) => m.userId === me?.id || m.user?.email === me?.email);
-      if (myMembership?.role === 'owner' || myMembership?.role === 'devops') {
-        this.canManageAccess = true;
-      }
+      const me = this.auth.getUser?.();
+      const myMembership = this.members.find((m: any) => (me?.id && m.userId === me.id) || (me?.email && m.user?.email === me.email));
+      this.myProjectRole = myMembership?.role || null;
     } catch {
       this.members = [];
+      this.myProjectRole = null;
     }
+    // Project DevOps members cannot manage members: the API asks for owner (or global admin/devops).
+    this.canManageAccess = this.isGlobalProjectAdmin || this.myProjectRole === 'owner';
   }
 
   async grantMember() {
@@ -1083,14 +1090,37 @@ export class ProjectDetailComponent implements OnInit, OnDestroy, AfterViewInit 
     });
   }
 
-  /** SDK token create: API allows platform admin, devops and tech_lead. */
-  get canCreateSdkTokens(): boolean {
-    return this.role === 'admin' || this.role === 'devops' || this.role === 'tech_lead';
+  /** Global admin and devops pass every project check (requireProjectAccess). */
+  get isGlobalProjectAdmin(): boolean {
+    return this.role === 'admin' || this.role === 'devops';
   }
 
-  /** SDK token revoke: API allows platform admin and devops. */
+  /** Project role devops or owner (requireProjectAccess with ProjectAccessRole.DEVOPS). */
+  private get hasProjectDevopsRole(): boolean {
+    return this.myProjectRole === 'owner' || this.myProjectRole === 'devops';
+  }
+
+  /** SDK token list: GET /projects/:id/tokens needs project devops/owner, or global admin/devops. */
+  get canListSdkTokens(): boolean {
+    return this.isGlobalProjectAdmin || this.hasProjectDevopsRole;
+  }
+
+  /**
+   * SDK token create and revoke: the API needs the global role admin, devops or tech_lead, and
+   * project access at devops level (global admin/devops always have it).
+   */
+  get canCreateSdkTokens(): boolean {
+    return this.isGlobalProjectAdmin || (this.role === 'tech_lead' && this.hasProjectDevopsRole);
+  }
+
+  /** Same rule as create: whoever can mint an SDK token can revoke it. */
   get canRevokeSdkTokens(): boolean {
-    return this.role === 'admin' || this.role === 'devops';
+    return this.canCreateSdkTokens;
+  }
+
+  /** Environment secrets and deploy folders panels: unchanged role rule. */
+  get canManageProjectConfig(): boolean {
+    return this.isGlobalProjectAdmin || this.role === 'tech_lead';
   }
 
   /** Keep the active tab visible in the horizontally scrolling tab bar. */
