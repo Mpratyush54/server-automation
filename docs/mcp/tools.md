@@ -139,7 +139,7 @@ Requests from the [Ask for a change](#ask-for-a-change) tools are approved in th
 When a command needs a person, the first step returns an `approvalId`. A person with the Admin or DevOps role approves it. A delete or other destructive command must be approved by someone other than the person the token belongs to:
 
 - **In the portal:** **Monitoring**, **AI agents**, **Waiting for approval**, then **Approve** or **Reject**.
-- **In the AI tool:** `platform_login` (accounts without two-factor sign-in only), then:
+- **In the AI tool:** `platform_login` (with `code` for accounts with two-factor sign-in), then:
 
 | Tool | What it does |
 |---|---|
@@ -153,7 +153,7 @@ Then the assistant runs the command with `confirm: true`, a `reason` and the `ap
 
 | Tool | What it does |
 |---|---|
-| `platform_login` | Signs in with `email` and `password`. Needed for approvals. Does not work for accounts with two-factor sign-in. |
+| `platform_login` | Signs in with `email` and `password`. Accounts with two-factor sign-in also give `code`: 6 digits from the authenticator app, or a recovery code. Without it the tool says a code is needed. An account that must first set up two-factor sign-in does it in the portal (Profile). Needed for approvals. |
 | `platform_logout` | Ends that session. The agent token stays. |
 
 ## Deploy

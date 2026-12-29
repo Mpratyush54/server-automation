@@ -193,13 +193,13 @@ PLATFORM_URL=https://cairn.example.com npm run smoke
 
 **In the portal (easiest):** open **AI agents (MCP)** in the main menu, or a project's **Monitoring**, then **AI agents**. Under **Waiting for approval**, check the command and select **Approve** or **Reject**. Then tell the assistant to run it again with the approval.
 
-**From the local server:** call `platform_login` with your email and password, then `platform_list_pending_commands` and `platform_approve_command`. This only works for accounts without two-factor sign-in, because `platform_login` cannot enter a code. Never put your password in the config file.
+**From the local server:** call `platform_login` with your email and password, then `platform_list_pending_commands` and `platform_approve_command`. If your account has two-factor sign-in, also give `code`: the 6-digit code from your authenticator app, or a recovery code. Never put your password in the config file.
 
 An agent token or a connected assistant cannot list, approve or reject requests. An approval lasts one hour and works only for the token or assistant that asked.
 
 ### Deploy from an assistant
 
-`platform_deploy` needs a person's session, so it is only on the local server. Run it without `PLATFORM_AGENT_TOKEN` and call `platform_login` first, with an account that has the Developer, Tech lead, DevOps or Admin role and no two-factor sign-in. Otherwise deploy from the portal.
+`platform_deploy` needs a person's session, so it is only on the local server. Run it without `PLATFORM_AGENT_TOKEN` and call `platform_login` first, with an account that has the Developer, Tech lead, DevOps or Admin role (add `code` if the account has two-factor sign-in). Otherwise deploy from the portal.
 
 ## How it works
 
