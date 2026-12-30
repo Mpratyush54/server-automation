@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parseQuarantine, portalRoot, readQuarantine } from './karma-quarantine.mjs';
 
 // Lower this when you take a spec out of quarantine. Never raise it: fix the spec instead.
-const BASELINE = 2;
+const BASELINE = 0;
 
 test('quarantine list does not grow past its baseline', () => {
   const specs = readQuarantine();

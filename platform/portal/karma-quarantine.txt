@@ -2,10 +2,3 @@
 # One path per line, relative to platform/portal. Lines starting with # are comments.
 # This list may only shrink: scripts/karma-quarantine.test.mjs fails if it grows past its baseline.
 # Fix a spec, delete its line, and lower the baseline in the same change.
-
-# Known failures on master, being fixed on the v2.0.10 release branch. Remove these lines once
-# that fix reaches master (and lower BASELINE in scripts/karma-quarantine.test.mjs).
-# Docs sidebar gained a "Server capacity" group; the spec still expects the old 8 groups.
-src/app/pages/docs/docs.component.spec.ts
-# Capacity wording: the "nearly full" message no longer mentions waiting pods.
-src/app/shared/capacity/capacity-view.spec.ts
