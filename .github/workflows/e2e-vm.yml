@@ -100,12 +100,15 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # the wait loops stop early when the image or release build failed
     outputs:
       binary: ${{ steps.bin.outputs.binary }}
     env:
       MODE: ${{ needs.plan.outputs.mode }}
       RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
       IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
+      # On a tag push the images and the release come from this same tag's runs.
+      TAG_PUSH: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,6 +146,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/bin"
           for i in $(seq 1 80); do
             if gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" -p "$asset" -p checksums.txt -D "$RUNNER_TEMP/dl" --clobber 2>/dev/null; then break; fi
+            # Not there yet: stop early when the release build already failed.
+            if [ "$TAG_PUSH" = "true" ]; then
+              failed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release-platformctl.yml --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --event push --limit 1 \
+                --json status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion != "success") | .conclusion' 2>/dev/null) || failed=""
+              [ -z "$failed" ] || { echo "::error::release platformctl for $GITHUB_REF_NAME ended with '$failed'; no binary will be published. Fix that run first."; exit 1; }
+            fi
             [ "$i" -lt 80 ] || { echo "release $RELEASE_TAG has no $asset after 40 minutes"; exit 1; }
             echo "waiting for release $RELEASE_TAG ($i/80)"; sleep 30
           done
@@ -153,6 +162,8 @@ jobs:
           echo "BINARY_DESC=release $RELEASE_TAG" >> "$GITHUB_ENV"
 
       - name: Wait for the platform images
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           for img in platform-api platform-portal; do
@@ -162,6 +173,12 @@ jobs:
                 -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
                 "https://ghcr.io/v2/mpratyush54/${img}/manifests/${IMAGE_TAG}" 2>/dev/null | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip') || true
               if [ -n "$digest" ]; then echo "$img:$IMAGE_TAG -> $digest"; break; fi
+              # Not there yet: stop early when the image build already failed.
+              if [ "$TAG_PUSH" = "true" ]; then
+                failed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow docker-build.yml --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --event push --limit 1 \
+                  --json status,conclusion --jq '.[0] | select(.status == "completed" and .conclusion != "success") | .conclusion' 2>/dev/null) || failed=""
+                [ -z "$failed" ] || { echo "::error::Build and Publish Docker Images for $GITHUB_REF_NAME ended with '$failed'; $img:$IMAGE_TAG will not be published. Fix that run, then rerun this job."; exit 1; }
+              fi
               [ "$i" -lt 80 ] || { echo "image $img:$IMAGE_TAG not published after 40 minutes"; exit 1; }
               echo "waiting for $img:$IMAGE_TAG ($i/80)"; sleep 30
             done

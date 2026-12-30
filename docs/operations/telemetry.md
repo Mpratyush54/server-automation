@@ -57,7 +57,7 @@ Storage on the same machine is not an off-site backup.
 
 - `TELEMETRY_RETENTION_DAYS` sets Loki, Tempo, Pyroscope and Prometheus retention. Loki retention and Tempo compaction are enabled; Pyroscope uses `limits.compactor_blocks_retention_period`. Deletion is asynchronous and includes each backend's compaction delay.
 - Do not add an S3 lifecycle policy that removes live index or WAL objects. Only the `replays` bucket may use one.
-- Per-project log retention (set under the project's **Settings > Privacy**) is applied by the API as Loki runtime overrides, re-applied every 10 minutes. Traces and profiles have no per-project retention. See [Privacy and data retention](telemetry-privacy.md#retention-what-actually-applies).
+- Per-project log retention (set under the project's **Settings > Privacy**) applies to Cairn's log store (MongoDB, an hourly delete job) and, with the full profile, to Loki as runtime overrides, re-applied every 10 minutes. Traces and profiles have no per-project retention. See [Privacy and data retention](telemetry-privacy.md#retention-what-actually-applies).
 - `TELEMETRY_RETENTION_DAYS` and `TELEMETRY_SAMPLING_PERCENTAGE` are saved to the installer's `.env`, so parallel steps and reruns use the same values.
 
 ### Ingest

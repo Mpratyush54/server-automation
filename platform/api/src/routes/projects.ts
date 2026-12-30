@@ -34,6 +34,22 @@ import { argoRepoUrl, requestRepoCredentialSync } from '../lib/argocd-repo-creds
 import { RepositoryInUseError, isRepositoryConflict, repositoryKey, setProjectRepository } from '../lib/repository-binding';
 import { IsNull, Not } from 'typeorm';
 import { deployerIds, listedDeployments } from '../lib/project-list';
+import { gitlabHookUrl, requestGitlabHookSync } from '../lib/gitlab-webhook';
+
+/** GitLab: register the push webhook for a newly linked repository (in the background, audited). */
+function syncGitlabHook(req: Request, project: Project): void {
+  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+  requestGitlabHookSync(project, gitlabHookUrl(req.get('host'), proto), (result) => {
+    Promise.resolve(logAudit({
+      userId: (req as AuthenticatedRequest).user?.id,
+      action: result.ok ? 'cicd.webhook.registered' : 'cicd.webhook.failed',
+      targetType: 'Project',
+      targetId: project.id,
+      metadata: { provider: 'gitlab', via: 'project-link', ...(result.ok ? { result: result.action } : { error: String(result.error).slice(0, 300) }) },
+      ip: req.ip,
+    })).catch(() => undefined);
+  });
+}
 
 /** Unique violation of the active-name index (a concurrent create or rename won the name). */
 function isProjectNameConflict(err: any): boolean {
@@ -166,6 +182,8 @@ router.post('/projects', expressAuthenticate, expressRequireRole([UserRole.ADMIN
     requestTelemetryOriginsSync(); // environment hosts are browser origins
     // Argo CD needs the GitHub App credential to clone a private repository.
     if (argoRepoUrl(saved.repositoryUrl)) requestRepoCredentialSync(saved);
+    // GitLab sends pushes only after a project webhook exists: add it now.
+    syncGitlabHook(req, saved);
     // Every environment gets its namespace baseline and Secrets now, not on its first deploy.
     requestProjectEnvironmentBaselines(saved.id);
     return res.status(201).json(withRelations || saved);
@@ -312,6 +330,7 @@ router.put('/projects/:id', expressAuthenticate, async (req: Request, res: Respo
     if (updated.repositoryUrl !== previousRepositoryUrl && (argoRepoUrl(previousRepositoryUrl) || argoRepoUrl(updated.repositoryUrl))) {
       requestRepoCredentialSync(updated);
     }
+    if (updated.repositoryUrl && updated.repositoryUrl !== previousRepositoryUrl) syncGitlabHook(req, updated);
     const fresh = await repo.findOne({ where: { id: updated.id }, relations: ['environments', 'deployments'] });
     return res.json(fresh || updated);
   } catch (err: any) {
@@ -668,6 +687,19 @@ router.get('/projects/:id/members', expressAuthenticate, async (req: Request, re
   }
 });
 
+const LAST_OWNER_MESSAGE = 'A project needs at least one owner. Make someone else an owner first.';
+
+/** True when the change would leave the project with no owner (the member is its only owner). */
+async function demotesLastOwner(
+  memberRepo: { count: (opts: any) => Promise<number> },
+  member: ProjectMember,
+  newRole: ProjectAccessRole,
+): Promise<boolean> {
+  if (member.role !== ProjectAccessRole.OWNER || newRole === ProjectAccessRole.OWNER) return false;
+  const owners = await memberRepo.count({ where: { projectId: member.projectId, role: ProjectAccessRole.OWNER } });
+  return owners <= 1;
+}
+
 router.post('/projects/:id/members', expressAuthenticate, async (req: Request, res: Response) => {
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.id, ProjectAccessRole.OWNER);
@@ -697,6 +729,9 @@ router.post('/projects/:id/members', expressAuthenticate, async (req: Request, r
     const memberRepo = ds.getRepository(ProjectMember);
     let member = await memberRepo.findOne({ where: { projectId: req.params.id, userId: target.id } });
     if (member) {
+      if (await demotesLastOwner(memberRepo, member, accessRole)) {
+        return res.status(400).json({ error: LAST_OWNER_MESSAGE, code: 'last_owner' });
+      }
       member.role = accessRole;
       member.grantedById = user?.id || null;
       member = await memberRepo.save(member);
@@ -745,6 +780,9 @@ router.put('/projects/:id/members/:memberId', expressAuthenticate, async (req: R
     const memberRepo = ds.getRepository(ProjectMember);
     const member = await memberRepo.findOne({ where: { id: req.params.memberId, projectId: req.params.id } });
     if (!member) return res.status(404).json({ error: 'Membership not found' });
+    if (await demotesLastOwner(memberRepo, member, role)) {
+      return res.status(400).json({ error: LAST_OWNER_MESSAGE, code: 'last_owner' });
+    }
     member.role = role;
     member.grantedById = user?.id || null;
     await memberRepo.save(member);
@@ -768,7 +806,7 @@ router.delete('/projects/:id/members/:memberId', expressAuthenticate, async (req
     if (member.role === ProjectAccessRole.OWNER) {
       const owners = await memberRepo.count({ where: { projectId: req.params.id, role: ProjectAccessRole.OWNER } });
       if (owners <= 1) {
-        return res.status(400).json({ error: 'Cannot remove the last project owner' });
+        return res.status(400).json({ error: 'Cannot remove the last project owner', code: 'last_owner' });
       }
     }
     await memberRepo.remove(member);

@@ -1,5 +1,6 @@
 import { getDb } from '../config/database';
 import { Deployment, DeploymentStatus } from '../entities/Deployment';
+import { settleCurrentDeployment } from './deployment-history';
 import { Environment } from '../entities/Environment';
 import { Project } from '../entities/Project';
 import { argoClient, argoResource } from './argocd';
@@ -221,6 +222,8 @@ function typeormStore(): SyncHistoryStore {
       const ds = await getDb();
       const repo = ds.getRepository(Deployment);
       await repo.save(repo.create(row));
+      // A recorded sync can be newer or older than the release shown as current.
+      if (row.status === DeploymentStatus.DEPLOYED) await settleCurrentDeployment(repo as any, row.environmentId);
     },
     async lastImages(environmentId) {
       const ds = await getDb();

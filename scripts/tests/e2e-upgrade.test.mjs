@@ -19,6 +19,17 @@ test('previous release includes rc, excludes target, drafts, invalid tags and ne
   }
 });
 
+test('a release whose images were never published is skipped as upgrade source', () => {
+  const releases = ['v1.2.0', 'v1.3.0-rc.2', 'v1.3.0-rc.10'].map((tag_name) => ({ tag_name }));
+  const checked = [];
+  const hasImages = (tag) => { checked.push(tag); return tag !== 'v1.3.0-rc.10'; };
+  assert.equal(selectSource(releases, 'v1.3.0', '', hasImages), 'v1.3.0-rc.2');
+  assert.deepEqual(checked, ['v1.3.0-rc.10', 'v1.3.0-rc.2']);
+  assert.equal(selectSource(releases, 'v1.3.0', '', () => false), '');
+  // An explicit source is used as given.
+  assert.equal(selectSource(releases, 'v1.3.0', 'v1.2.0', () => false), 'v1.2.0');
+});
+
 function fixture(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'e2e-upgrade-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -37,6 +48,11 @@ test('planner uses paginated releases API, including pre-releases on later pages
   f.put('gh', `#!/usr/bin/env bash
 [[ "$*" == 'api --paginate --slurp repos/example/platform/releases?per_page=100' ]] || exit 9
 echo '[[{"tag_name":"v1.3.0"}],[{"tag_name":"v1.3.0-rc.4","prerelease":true},{"tag_name":"v1.2.0"}]]'
+`);
+  // ghcr.io: token, then the manifest HEAD; both images exist only for 1.3.0-rc.4.
+  f.put('curl', `#!/usr/bin/env bash
+for a in "$@"; do case "$a" in *ghcr.io/token*) echo '{"token":"t"}'; exit 0 ;; *ghcr.io/v2/*/manifests/1.3.0-rc.4) exit 0 ;; *ghcr.io/v2/*) exit 22 ;; esac; done
+exit 2
 `);
   const r = f.run(['node', script('upgrade-plan.mjs')], { UPGRADE_TO: 'v1.3.0', IN_UPGRADE_FROM: '' });
   assert.equal(r.status, 0, r.stderr);

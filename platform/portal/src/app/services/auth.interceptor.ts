@@ -2,10 +2,21 @@ import { inject } from '@angular/core';
 import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
+import { ACCOUNT_INACTIVE_MESSAGE, returnUrlFor } from './auth.service';
 
 function clearSession(): void {
   localStorage.removeItem('plat_auth_token');
   localStorage.removeItem('plat_user_profile');
+}
+
+/** /login, carrying the page the person was on so they come back to it after signing in. */
+function loginUrl(currentUrl: string, error?: string): string {
+  const params = new URLSearchParams();
+  const returnUrl = returnUrlFor(currentUrl);
+  if (returnUrl) params.set('returnUrl', returnUrl);
+  if (error) params.set('error', error);
+  const query = params.toString();
+  return query ? `/login?${query}` : '/login';
 }
 
 function isJwt(token: string): boolean {
@@ -37,6 +48,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return next(authReq).pipe(
     catchError((err: HttpErrorResponse) => {
       const apiError = (err.error as any)?.error;
+      const apiCode = (err.error as any)?.code;
+      // A deactivated account: the token still decodes, but every call fails. End the session.
+      if (err.status === 403 && apiCode === 'account_inactive' && !isLogin && !usesOwnAuth) {
+        clearSession();
+        if (!router.url.startsWith('/login')) router.navigateByUrl(loginUrl('/', ACCOUNT_INACTIVE_MESSAGE));
+        return throwError(() => err);
+      }
       if (err.status === 403 && apiError === 'mfa_enrollment_required') {
         if (!router.url.startsWith('/mfa/enroll')) router.navigateByUrl('/mfa/enroll');
         return throwError(() => err);
@@ -46,7 +64,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       if (err.status === 401 && !isLogin && !usesOwnAuth && !keepsSession) {
         clearSession();
         if (!router.url.startsWith('/login')) {
-          router.navigateByUrl('/login');
+          router.navigateByUrl(loginUrl(router.url));
         }
       }
       return throwError(() => err);

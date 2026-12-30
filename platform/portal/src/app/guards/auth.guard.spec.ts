@@ -20,8 +20,8 @@ describe('authGuard', () => {
   beforeEach(() => {
     localStorage.clear();
     auth = Object.assign(
-      jasmine.createSpyObj('AuthService', ['isAuthenticated', 'exchangeLoginCode', 'loadProfile', 'clearSession', 'decodeToken', 'mfaEnrollmentRequired']),
-      { profileVerified: false },
+      jasmine.createSpyObj('AuthService', ['isAuthenticated', 'exchangeLoginCode', 'loadProfile', 'clearSession', 'decodeToken', 'mfaEnrollmentRequired', 'takeReturnUrl']),
+      { profileVerified: false, accountInactive: false },
     );
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: AuthService, useValue: auth }],
@@ -90,5 +90,42 @@ describe('authGuard', () => {
     const result = await run('/dashboard');
     expect(auth.loadProfile).toHaveBeenCalled();
     expect(result).toBeTrue();
+  });
+
+  it('sends a signed-out visitor to login with the page as returnUrl', async () => {
+    auth.isAuthenticated.and.returnValue(false);
+    const result = await run('/projects/p1?tab=env');
+    const tree = result as UrlTree;
+    expect(tree.root.children['primary'].segments.map((s) => s.path)).toEqual(['login']);
+    expect(tree.queryParams['returnUrl']).toBe('/projects/p1?tab=env');
+  });
+
+  it('goes back to the remembered page after a GitHub/GitLab code exchange', async () => {
+    auth.exchangeLoginCode.and.resolveTo(true);
+    auth.mfaEnrollmentRequired.and.returnValue(false);
+    auth.takeReturnUrl.and.returnValue('/oauth/authorize?client_id=argocd');
+    const result = await run('/dashboard?code=abc123');
+    expect(router.serializeUrl(result as UrlTree)).toBe('/oauth/authorize?client_id=argocd');
+  });
+
+  it('keeps the remembered page for the enrolment screen when MFA must be set up first', async () => {
+    auth.exchangeLoginCode.and.resolveTo(true);
+    auth.mfaEnrollmentRequired.and.returnValue(true);
+    const result = await run('/dashboard?code=abc123');
+    expect(router.serializeUrl(result as UrlTree)).toBe('/mfa/enroll');
+    expect(auth.takeReturnUrl).not.toHaveBeenCalled();
+  });
+
+  it('does not let a deactivated account through', async () => {
+    auth.isAuthenticated.and.returnValue(true);
+    auth.mfaEnrollmentRequired.and.returnValue(false);
+    auth.loadProfile.and.callFake(async () => {
+      auth.accountInactive = true;
+      return false;
+    });
+    const result = await run('/dashboard');
+    expect(result).not.toBeTrue();
+    expect(router.serializeUrl(result as UrlTree)).toMatch(/^\/login\?error=/);
+    expect(auth.clearSession).toHaveBeenCalled();
   });
 });

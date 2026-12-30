@@ -182,7 +182,7 @@ export const DOKKU_VS_CAIRN = [
 
       <section class="sp-section">
         <div class="sp-frame cp-end">
-          <p class="sp-text"><b>Try it on one server.</b> Free for personal use; companies can evaluate Cairn for 60 days. Also see <a routerLink="/compare/coolify">Cairn vs Coolify</a> and <a routerLink="/compare/heroku">Cairn vs Heroku</a>.</p>
+          <p class="sp-text"><b>Try it on one server.</b> Free for personal use; companies can evaluate Cairn for 60 days. Also see <a routerLink="/compare/coolify">Cairn vs Coolify</a>, <a routerLink="/compare/dokploy">Cairn vs Dokploy</a> and <a routerLink="/compare/heroku">Cairn vs Heroku</a>.</p>
           <div class="sp-actions">
             <a class="btn btn-primary" routerLink="/docs/getting-started/installation">Install on Ubuntu</a>
             <a class="btn" routerLink="/pricing">Pricing</a>

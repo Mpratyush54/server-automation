@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -15,7 +15,7 @@ import { firstValueFrom } from 'rxjs';
   templateUrl: './errors.component.html',
   styleUrl: './errors.component.css',
 })
-export class ErrorsComponent implements OnInit {
+export class ErrorsComponent implements OnInit, OnChanges {
   /** Project id; falls back to the `:id` route param when routed standalone. */
   @Input() projectId = '';
   /** Inside the project page: no page header and no project picker. */
@@ -37,6 +37,14 @@ export class ErrorsComponent implements OnInit {
       await this.load();
       const issue = this.compact ? null : this.issueId || this.route.snapshot.queryParamMap?.get('issue'); if (issue && this.project) await this.open(issue);
     } catch { this.error = 'Could not load projects.'; }
+    this.initialized = true;
+  }
+  private initialized = false;
+  /** A later `?issue=` link while the list is open opens that issue (or closes the detail). */
+  ngOnChanges(changes: SimpleChanges) {
+    if (!this.initialized || this.compact || !changes['issueId']) return;
+    if (!this.issueId) { this.detail = null; return; }
+    if (this.project && this.detail?.issue?.id !== this.issueId) void this.open(this.issueId);
   }
   traceUrl(id: string) {
     return '/grafana/explore?left=' + encodeURIComponent(JSON.stringify({ datasource: 'Tempo', queries: [{ refId: 'A', queryType: 'traceId', query: id }], range: { from: 'now-24h', to: 'now' } }));

@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { RunCommandComponent, splitCommand } from './run-command.component';
 import { ApiService } from '../../services/api.service';
 import { StepUpService } from '../../services/step-up.service';
@@ -69,6 +70,16 @@ describe('Run command', () => {
     await f.componentInstance.run();
     expect(api.runCommand).toHaveBeenCalledWith('project', 'env', { workload: 'web', container: 'app', timeoutSeconds: 600, shell: true, script: 'echo $HOME && ls' });
     f.componentInstance.ngOnDestroy();
+  });
+  it('shows why a run could not start and adds it to the history', async () => {
+    const failed = { ...run, id: 'run-2', status: 'error', reason: 'The app has no running pod to copy.' };
+    api.runCommand.and.returnValue(throwError(() => new HttpErrorResponse({ status: 502, error: { ...failed, error: failed.reason } })));
+    const f = await render();
+    f.componentInstance.commandLine = 'npm run seed';
+    await f.componentInstance.run();
+    expect(f.componentInstance.error).toBe('The app has no running pod to copy.');
+    expect(f.componentInstance.runs[0].id).toBe('run-2');
+    expect(f.componentInstance.current.status).toBe('error');
   });
   it('does not run with an unclosed quote', async () => {
     const f = await render();

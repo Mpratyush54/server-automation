@@ -109,8 +109,12 @@ jobs:
           push: false
           tags: local/${{ matrix.image }}:scan
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # PR builds are amd64 only: their own cache scope, so they never
+          # replace the multi-arch cache that master and tag builds use.
+          cache-from: |
+            type=gha,scope=${{ matrix.image }}-pull_request
+            type=gha,scope=${{ matrix.image }}-push
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-pull_request
 
       - name: Build and push
         id: build
@@ -123,8 +127,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          cache-from: |
+            type=gha,scope=${{ matrix.image }}-${{ github.event_name }}
+            type=gha,scope=${{ matrix.image }}-pull_request
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ github.event_name }}
 
       # Optional copy to the Cairn registry; skipped unless CAIRN_REGISTRY_* secrets are set.
       - name: Copy to the Cairn registry

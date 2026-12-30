@@ -143,7 +143,11 @@ import { NotificationPrefsComponent } from './notification-prefs.component';
         @if (me.hasPassword) {
           <div class="form-group">
             <label for="pf-current">Current password</label>
-            <input id="pf-current" type="password" [(ngModel)]="currentPassword" autocomplete="current-password">
+            <input id="pf-current" type="password" [(ngModel)]="currentPassword" (ngModelChange)="currentPasswordError = ''" autocomplete="current-password"
+                   [attr.aria-invalid]="currentPasswordError ? 'true' : null" [attr.aria-describedby]="currentPasswordError ? 'pf-current-err' : null">
+            @if (currentPasswordError) {
+              <p id="pf-current-err" class="pf-field-err" role="alert" data-testid="current-password-error">{{ currentPasswordError }}</p>
+            }
           </div>
         }
         <div class="form-group">
@@ -163,6 +167,8 @@ import { NotificationPrefsComponent } from './notification-prefs.component';
 export class ProfileComponent implements OnInit {
   me: any = { name: '', email: '', username: '', role: '', avatarUrl: '', githubId: null, gitlabId: null, hasPassword: false };
   currentPassword = '';
+  /** Shown under the current-password field (wrong password keeps the session). */
+  currentPasswordError = '';
   newPassword = '';
   saving = false;
   savingPassword = false;
@@ -273,6 +279,7 @@ export class ProfileComponent implements OnInit {
   async changePassword() {
     this.error = '';
     this.success = '';
+    this.currentPasswordError = '';
     if (!this.newPassword || this.newPassword.length < 8) {
       this.error = 'New password must be at least 8 characters.';
       return;
@@ -288,7 +295,11 @@ export class ProfileComponent implements OnInit {
       this.me.hasPassword = true;
       this.success = 'Password updated.';
     } catch (err: any) {
-      this.error = errorText(err, 'Failed to update password');
+      if (err?.error?.code === 'current_password_incorrect') {
+        this.currentPasswordError = errorText(err);
+      } else {
+        this.error = errorText(err, 'Failed to update password');
+      }
     } finally {
       this.savingPassword = false;
     }

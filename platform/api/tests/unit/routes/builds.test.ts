@@ -139,3 +139,41 @@ describe('repository approval', () => {
     expect(mockRepo.update).toHaveBeenCalledWith({ id: 'p' }, { repositoryApprovedBy: null, repositoryApprovedAt: null, repositoryApprovedKey: null });
   });
 });
+
+describe('build errors people can act on', () => {
+  it('names an invalid branch instead of a generic failure', async () => {
+    mockRepo.findOneBy.mockResolvedValueOnce(approvedProject).mockResolvedValueOnce({ id: 'e' });
+    const result = await request(app).post(base).set('Authorization', 'test').send({ environmentId: 'e', branch: '../etc' });
+    expect(result.status).toBe(400);
+    expect(result.body.error).toBe('A branch and a full commit SHA are required');
+    const settings = await request(app).patch(`${base}/settings`).set('Authorization', 'test').send({ environmentId: 'e', buildOnPush: true, branch: '../etc' });
+    expect(settings.body.error).toBe('Enter a valid branch name, such as main.');
+  });
+
+  it('passes on what the Git provider said about the branch, without its raw answer', async () => {
+    const { GitProviderError } = jest.requireActual('../../../src/lib/git-remote');
+    const { fetchBranchCommits } = jest.requireMock('../../../src/lib/git-remote');
+    fetchBranchCommits.mockRejectedValueOnce(new GitProviderError('GitHub commits failed (404): {"message":"Not Found","token":"x"}', 'GitHub', 404, 'nope'));
+    mockRepo.findOneBy.mockResolvedValueOnce(approvedProject).mockResolvedValueOnce({ id: 'e' });
+    const result = await request(app).post(base).set('Authorization', 'test').send({ environmentId: 'e', branch: 'nope' });
+    expect(result.status).toBe(400);
+    expect(result.body.error).toBe('GitHub has no branch "nope" in this repository, or Cairn cannot read the repository.');
+    expect(result.body.error).not.toContain('token');
+  });
+
+  it('passes on why the build could not be queued', async () => {
+    const { UserFacingError } = jest.requireActual('../../../src/lib/user-error');
+    mockRepo.findOneBy.mockResolvedValueOnce(approvedProject).mockResolvedValueOnce({ id: 'e' });
+    mockEnqueue.mockRejectedValueOnce(new UserFacingError('Build registry is not configured. Ask an administrator to set it up.', 503));
+    const result = await request(app).post(base).set('Authorization', 'test').send({ environmentId: 'e', branch: 'main' });
+    expect(result.status).toBe(503);
+    expect(result.body.error).toContain('Build registry is not configured');
+  });
+
+  it('keeps unexpected errors generic', async () => {
+    mockRepo.findOneBy.mockResolvedValueOnce(approvedProject).mockResolvedValueOnce({ id: 'e' });
+    mockEnqueue.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.5:5432'));
+    const result = await request(app).post(base).set('Authorization', 'test').send({ environmentId: 'e', branch: 'main' });
+    expect(result.body.error).toBe('Could not queue source build');
+  });
+});

@@ -2,7 +2,9 @@
 # Node 22 LTS, pinned in every FROM (literal tags so Dependabot can bump them).
 
 # ── build: full dependency tree (incl. devDependencies) + tsc ───────────────
-FROM node:22.24.0-alpine3.24 AS build
+# Runs on the native builder arch: it only emits JS. npm can crash under QEMU
+# ("Illegal instruction", exit 132), as the portal build did.
+FROM --platform=$BUILDPLATFORM node:22.24.0-alpine3.24 AS build
 WORKDIR /app
 COPY package*.json ./
 # Reproducible install when a lockfile is committed; fall back until it is.
@@ -17,14 +19,19 @@ COPY src ./src
 RUN npm run build
 
 # ── deps: production dependencies only ──────────────────────────────────────
-FROM node:22.24.0-alpine3.24 AS deps
+# Also native: production dependencies are pure JS (no install scripts or
+# native addons), and --os/--cpu/--libc select packages for the target image.
+FROM --platform=$BUILDPLATFORM node:22.24.0-alpine3.24 AS deps
+ARG TARGETARCH
 WORKDIR /app
 COPY package*.json ./
-RUN if [ -f package-lock.json ]; then \
-      npm ci --omit=dev --no-audit --no-fund; \
+RUN case "${TARGETARCH:-amd64}" in amd64) cpu=x64 ;; *) cpu="${TARGETARCH}" ;; esac \
+    && target="--os=linux --cpu=${cpu} --libc=musl" \
+    && if [ -f package-lock.json ]; then \
+      npm ci --omit=dev --no-audit --no-fund ${target}; \
     else \
       echo "WARN: no package-lock.json, falling back to npm install" >&2; \
-      npm install --omit=dev --no-audit --no-fund; \
+      npm install --omit=dev --no-audit --no-fund ${target}; \
     fi \
     && npm cache clean --force
 

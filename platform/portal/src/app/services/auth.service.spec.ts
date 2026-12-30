@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { AuthService, safeReturnUrl } from './auth.service';
+import { AuthService, returnUrlFor, safeReturnUrl } from './auth.service';
 
 // Built at runtime so no token-shaped literal sits in the repository.
 const fakeMfaToken = ['h', 'eyJpZCI6' + 'IjEifQ', 's'].join('.');
@@ -208,9 +208,54 @@ describe('AuthService', () => {
       expect(safeReturnUrl('/oauth/authorize?client_id=argocd')).toBe('/oauth/authorize?client_id=argocd');
     });
     it('rejects absolute, protocol-relative and backslash URLs', () => {
-      for (const bad of ['https://evil.example/', '//evil.example/x', '/\\evil.example', 'javascript:alert(1)', '', null]) {
+      for (const bad of ['https://evil.example/', '//evil.example/x', '/\\evil.example', '/\t/evil.example', 'javascript:alert(1)', '', null]) {
         expect(safeReturnUrl(bad)).toBeNull();
       }
+    });
+  });
+
+  describe('return URL across sign-in', () => {
+    afterEach(() => sessionStorage.removeItem('plat_return_url'));
+
+    it('drops login credentials and the default page', () => {
+      expect(returnUrlFor('/projects/p1?token=abc&tab=env')).toBe('/projects/p1?tab=env');
+      expect(returnUrlFor('/settings?code=x')).toBe('/settings');
+      expect(returnUrlFor('/settings?code=x&state=s')).toBe('/settings?code=x&state=s');
+      expect(returnUrlFor('/dashboard')).toBeNull();
+      expect(returnUrlFor('/login?returnUrl=%2Fx')).toBeNull();
+      expect(returnUrlFor('//evil.example/x')).toBeNull();
+    });
+
+    it('remembers a safe path once', () => {
+      service.rememberReturnUrl('/oauth/authorize?client_id=argocd');
+      expect(service.takeReturnUrl()).toBe('/oauth/authorize?client_id=argocd');
+      expect(service.takeReturnUrl()).toBeNull();
+    });
+
+    it('never remembers an off-site URL and clears an old one', () => {
+      service.rememberReturnUrl('/projects');
+      service.rememberReturnUrl('https://evil.example/');
+      expect(service.takeReturnUrl()).toBeNull();
+    });
+
+    it('ignores a stale entry', () => {
+      sessionStorage.setItem('plat_return_url', JSON.stringify({ url: '/projects', at: Date.now() - 60 * 60 * 1000 }));
+      expect(service.takeReturnUrl()).toBeNull();
+    });
+  });
+
+  describe('deactivated account', () => {
+    it('ends the session when the profile load says account_inactive', async () => {
+      localStorage.setItem('plat_auth_token', fakeMfaToken);
+      const http = TestBed.inject(HttpTestingController);
+      const p = service.loadProfile();
+      http.expectOne('/api/users/me').flush(
+        { error: 'Account is inactive. Contact an administrator.', code: 'account_inactive' },
+        { status: 403, statusText: 'Forbidden' },
+      );
+      expect(await p).toBeFalse();
+      expect(service.accountInactive).toBeTrue();
+      expect(service.getToken()).toBeNull();
     });
   });
 });

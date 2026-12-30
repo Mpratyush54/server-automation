@@ -20,9 +20,25 @@ import { errorText } from '../../shared/feedback/feedback.service';
 /** Web vitals reported by the RUM SDKs (#39) through Faro measurements. */
 export const WEB_VITALS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'] as const;
 
-/** LogQL for the p75 of one web vital by page (scoped to the project by the API). */
-export function webVitalQuery(vital: string, seconds: number): string {
-  return `quantile_over_time(0.75, {} | logfmt | kind="measurement" | ${vital}!="" | unwrap ${vital} | __error__="" [${Math.max(60, Math.floor(seconds))}s]) by (page_url)`;
+/**
+ * LogQL for the p75 of one web vital by page (scoped to the project by the API).
+ * With an environment, only that environment's streams (`deployment_environment`,
+ * the label the log queries and the API's LogQL builder use).
+ */
+export function webVitalQuery(vital: string, seconds: number, environment = ''): string {
+  const selector = environment ? `{deployment_environment="${environment.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}` : '{}';
+  return `quantile_over_time(0.75, ${selector} | logfmt | kind="measurement" | ${vital}!="" | unwrap ${vital} | __error__="" [${Math.max(60, Math.floor(seconds))}s]) by (page_url)`;
+}
+
+/**
+ * Deploy markers for the selected environment (GET /releases returns environmentId
+ * and environmentName). Without a filter every deploy shows; a deploy that has no
+ * environment applies to all of them.
+ */
+export function deployMarkers(releases: any[], environment: string): { t: number; label: string }[] {
+  return (Array.isArray(releases) ? releases : [])
+    .filter((r: any) => r?.markerAt && (!environment || !r.environmentId || r.environmentName === environment))
+    .map((r: any) => ({ t: new Date(r.markerAt).getTime() / 1000, label: `Deploy ${r.release || r.version || ''}`.trim() }));
 }
 
 
@@ -269,9 +285,7 @@ export class ObsProjectComponent implements OnInit, OnDestroy {
       errors: [{ name: 'Error rate', points: red.errorRate || [], color: 'var(--obs-bad)' }],
       latency: [{ name: 'p95', points: red.p95Ms || [] }],
     };
-    this.markers = (Array.isArray(releases) ? releases : [])
-      .filter((r: any) => r.markerAt && (!this.environment || r.environment?.name === this.environment || !r.environment))
-      .map((r: any) => ({ t: new Date(r.markerAt).getTime() / 1000, label: `Deploy ${r.release || r.version || ''}`.trim() }));
+    this.markers = deployMarkers(releases, this.environment);
   }
 
   async loadApm() {
@@ -341,7 +355,7 @@ export class ObsProjectComponent implements OnInit, OnDestroy {
 
   async loadRum() {
     const seconds = SINCE_SECONDS[this.since] || 3600;
-    const results = await Promise.all(this.vitals.map((v) => this.get('/query/loki', { query: webVitalQuery(v, seconds), since: this.since }).catch(() => null)));
+    const results = await Promise.all(this.vitals.map((v) => this.get('/query/loki', { query: webVitalQuery(v, seconds, this.environment), since: this.since }).catch(() => null)));
     const pages = new Map<string, Record<string, number | null>>();
     results.forEach((res, i) => {
       for (const s of res?.result || []) {

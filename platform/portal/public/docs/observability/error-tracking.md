@@ -1,6 +1,6 @@
-# Track and fix errors
+# Self-Hosted Error Tracking with Source Maps
 
-This page helps you see which errors your users hit, how often, and in which release, so you can fix the worst first. Open the project, choose **Monitoring**, then the **Errors** view. The **Overview** view also lists the latest errors.
+Cairn groups your app's errors into issues by release, with stack traces, source maps, breadcrumbs and regression alerts, so you can fix the worst first. Open the project, choose **Monitoring**, then the **Errors** view. The **Overview** view also lists the latest errors.
 
 Cairn groups repeats of the same error into one **issue**, even across browsers and deploys.
 

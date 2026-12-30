@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { ActivatedRoute, ParamMap, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, of } from 'rxjs';
 import { AlertingComponent } from './alerting.component';
 import { AlertingApiService } from './alerting-api.service';
 import { ApiService } from '../../services/api.service';
@@ -118,5 +118,60 @@ describe('AlertingComponent', () => {
     const tables = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('table'));
     expect(tables.length).toBeGreaterThan(0);
     for (const t of tables) expect(t.parentElement?.classList).toContain('table-scroll');
+  });
+
+  describe('follows the URL', () => {
+    let query: BehaviorSubject<ParamMap>;
+    function withQuery(q: Record<string, string>) {
+      query = new BehaviorSubject(convertToParamMap(q));
+      const route = { snapshot: { queryParamMap: query.value }, queryParamMap: query };
+      TestBed.overrideProvider(ActivatedRoute, { useValue: route });
+      return (next: Record<string, string>) => { route.snapshot = { queryParamMap: convertToParamMap(next) }; query.next(route.snapshot.queryParamMap); };
+    }
+
+    it('opens the incident an on-call notification links to (?incident=), resolved ones included', async () => {
+      withQuery({ projectId: 'p1', incident: 'i7' });
+      alerting.list.and.returnValue(of([{ id: 'i7', projectId: 'p1', status: 'resolved', severity: 'critical', title: 'Disk full', source: 'monitor', firstSeenAt: new Date().toISOString() }]));
+      const fixture = TestBed.createComponent(AlertingComponent);
+      const c = fixture.componentInstance;
+      await c.ngOnInit();
+      fixture.detectChanges();
+      expect(c.tab).toBe('incidents');
+      expect(c.focusIncident).toBe('i7');
+      expect(c.incidentFilter).toBe('all');
+      expect(alerting.list).toHaveBeenCalledWith('p1', 'incidents', { status: 'all' });
+      const row = (fixture.nativeElement as HTMLElement).querySelector('#incident-i7');
+      expect(row?.classList).toContain('ag-focus');
+      c.ngOnDestroy();
+    });
+
+    it('reloads when a link changes the project or tab on the same page', async () => {
+      const go = withQuery({});
+      const fixture = TestBed.createComponent(AlertingComponent);
+      const c = fixture.componentInstance;
+      await c.ngOnInit();
+      expect(c.tab).toBe('incidents');
+      go({ projectId: 'p1', tab: 'monitors' });
+      await fixture.whenStable();
+      expect(c.projectId).toBe('p1');
+      expect(c.tab).toBe('monitors');
+      expect(alerting.list).toHaveBeenCalledWith('p1', 'monitors');
+      go({ projectId: 'p1', incident: 'i1' });
+      expect(c.tab).toBe('incidents');
+      expect(c.focusIncident).toBe('i1');
+      c.ngOnDestroy();
+      expect(query.observed).toBeFalse();
+    });
+
+    it('does not reload again for the URL it wrote itself', async () => {
+      const go = withQuery({ projectId: 'p1', tab: 'incidents' });
+      const fixture = TestBed.createComponent(AlertingComponent);
+      const c = fixture.componentInstance;
+      await c.ngOnInit();
+      const reload = spyOn(c, 'reload').and.resolveTo();
+      go({ projectId: 'p1', tab: 'incidents' });
+      expect(reload).not.toHaveBeenCalled();
+      c.ngOnDestroy();
+    });
   });
 });

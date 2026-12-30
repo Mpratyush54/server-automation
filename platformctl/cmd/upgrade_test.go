@@ -50,6 +50,22 @@ func TestUpgradeHealthyPods(t *testing.T) {
 	}
 }
 
+// A Job pod that is starting (the 15-minute auto-update) is reported as a
+// jobPodNotReady so the preflight waits; a not-Ready service pod is not.
+func TestUpgradeHealthyPodsJobPodWaits(t *testing.T) {
+	var jp *jobPodNotReady
+	job := `{"metadata":{"name":"platform-auto-update-1-x","ownerReferences":[{"kind":"Job"}]},"status":{"phase":"Pending"}}`
+	svc := `{"metadata":{"name":"api-x","ownerReferences":[{"kind":"ReplicaSet"}]},"status":{"phase":"Running","conditions":[]}}`
+	if e := healthyPods([]byte(`{"items":[` + job + `]}`)); !errors.As(e, &jp) {
+		t.Fatalf("job pod only: want jobPodNotReady, got %v", e)
+	}
+	for _, items := range []string{job + "," + svc, svc + "," + job} {
+		if e := healthyPods([]byte(`{"items":[` + items + `]}`)); e == nil || errors.As(e, &jp) {
+			t.Fatalf("service pod not Ready must refuse at once, got %v", e)
+		}
+	}
+}
+
 func TestLegacyUpdaterSuspensionAndSharedLockSchedule(t *testing.T) {
 	old := upgradeRun
 	defer func() { upgradeRun = old }()

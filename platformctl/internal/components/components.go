@@ -3,6 +3,7 @@ package components
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -102,7 +103,7 @@ func All() []Component {
 		{"storage-scoped", "Bucket-scoped MinIO credentials for the API (after platform)", SetupBundledStorage},
 		{"ingress", "Create the Ingresses early so the TLS certificate issues during install", InstallIngress},
 		{"routing", "Ingress: ArgoCD /argocd, Grafana /grafana, Portainer subdomain+SSO", InstallRouting},
-		{"auto-update", "GHCR auto-update policy (Image Updater + CronJob)", InstallAutoUpdate},
+		{"auto-update", "Image auto-update CronJob (AUTO_UPDATE) and daily patch upgrades (AUTO_UPGRADE)", InstallAutoUpdate},
 		{"kyverno", "Admission policies (image signature verify; full profile + INSTALL_KYVERNO)", InstallKyverno},
 	}
 }
@@ -1595,8 +1596,50 @@ kubectl delete ingress argocd-ingress portainer-ingress -n platform --ignore-not
 	return script
 }
 
+// seedRunBash and seedStateClear are swapped in tests.
+var (
+	seedRunBash    = shell.RunBash
+	seedStateClear = state.Clear
+	seedMarkDone   = state.MarkDone
+	// seedVerified reports whether the seed step of this provision confirmed
+	// the admin login (SeedAdmin clears the mark first, then sets it on success).
+	seedVerified = func() bool { return state.IsDone("seed") }
+)
+
+// seedLoginScript waits for the API and signs in as the admin. The API creates
+// the admin from ADMIN_EMAIL / ADMIN_PASSWORD when it starts; this step checks
+// that the printed password really works and fails when it does not.
+func seedLoginScript(authFileArg string) string {
+	return fmt.Sprintf(`
+		export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+		API_IP="$(kubectl get svc -n platform platform-api -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
+		URL="http://${API_IP:-platform-api.platform.svc.cluster.local}:3000"
+		healthy=""
+		for i in $(seq 1 36); do
+		  if curl -sf "$URL/api/health" >/dev/null 2>&1; then healthy=1; break; fi
+		  sleep 5
+		done
+		if [[ -z "$healthy" ]]; then
+		  echo "ERROR: the platform API did not become healthy at $URL/api/health" >&2
+		  exit 1
+		fi
+		TOKEN="$(curl -sf -X POST "$URL/api/auth/login" \
+		  -H "Content-Type: application/json" \
+		  -d %s | grep -o '"token":"[^"]*"' | cut -d'"' -f4 || true)"
+		if [[ -z "$TOKEN" ]]; then
+		  echo "ERROR: admin login failed. Check ADMIN_EMAIL / ADMIN_PASSWORD in /etc/platform/.env and the API logs (kubectl -n platform logs deploy/platform-api)" >&2
+		  exit 1
+		fi
+		echo "Admin login OK"
+	`, authFileArg)
+}
+
+// SeedAdmin confirms the admin login works (`platformctl seed`). It exits
+// non-zero when the API is not healthy or the login fails; provision treats
+// the step as a warning and ProvisionComplete reports the password as unverified.
 func SeedAdmin(cfg *config.Config) error {
-	color.Cyan("\n  ■ Seeding admin user (email + password)...")
+	color.Cyan("\n  ■ Checking the admin login (email + password)...")
+	_ = seedStateClear("seed")
 
 	email := cfg.AdminEmail
 	if email == "" {
@@ -1607,97 +1650,131 @@ func SeedAdmin(cfg *config.Config) error {
 		return err
 	}
 	defer cleanup()
-	err = shell.RunBash(fmt.Sprintf(`
-		export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
-		API_IP="$(kubectl get svc -n platform platform-api -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
-		URL="http://${API_IP:-platform-api.platform.svc.cluster.local}:3000"
-		for i in $(seq 1 36); do
-		  curl -sf "$URL/api/health" >/dev/null 2>&1 && break
-		  sleep 5
-		done
-		# Upserts ONLY ADMIN_EMAIL — never john/sarah/devops demo accounts
-		curl -sf "$URL/api/users/init-demo" || true
-		TOKEN="$(curl -sf -X POST "$URL/api/auth/login" \
-		  -H "Content-Type: application/json" \
-		  -d %s | grep -o '"token":"[^"]*"' | cut -d'"' -f4 || true)"
-		if [[ -z "$TOKEN" ]]; then
-		  echo "WARN: could not obtain auth token for seeding — check ADMIN_EMAIL / ADMIN_PASSWORD and API logs" >&2
-		  exit 0
-		fi
-		echo "Seed login OK"
-	`, shellQuote("@"+authFile)))
-	if err != nil {
-		return fmt.Errorf("seed admin failed: %w", err)
+	if err := seedRunBash(seedLoginScript(shellQuote("@" + authFile))); err != nil {
+		return fmt.Errorf("admin login check failed for %s: %w", email, err)
 	}
-	color.Green("  ✓ Admin user seeded (%s)", email)
-	return state.MarkDone("seed")
+	color.Green("  ✓ Admin login works (%s)", email)
+	return seedMarkDone("seed")
 }
 
+// ProvisionComplete prints the access summary. Optional components appear only
+// when this install includes them.
 func ProvisionComplete(cfg *config.Config) {
-	color.Green("\n  ========================================")
-	color.Green("   Platform provisioned successfully!")
-	color.Green("  ========================================")
-	color.Cyan("\n  Access URLs:")
-	fmt.Printf("    Portal:    https://%s\n", cfg.Domain)
-	fmt.Printf("    API:       https://api.%s\n", cfg.Domain)
-	fmt.Printf("    ArgoCD:    https://%s/argocd/\n", cfg.Domain)
-	fmt.Printf("    Grafana:   https://%s/grafana/ (admin / see /etc/platform/.env)\n", cfg.Domain)
-	fmt.Printf("    Portainer: https://portainer.%s/  (Platform SSO; admin fallback in PORTAINER_ADMIN_PASSWORD)\n", cfg.Domain)
-	color.Cyan("\n  Login (password required):")
-	fmt.Printf("    Email:    %s\n", cfg.AdminEmail)
-	// Shown on an interactive terminal only; never written to a log.
-	installlog.ShowOnce("Password:", cfg.AdminPassword, "/etc/platform/.env as ADMIN_PASSWORD")
-	color.Cyan("\n  Docs / landing site:")
-	fmt.Printf("    https://cairnpaas.dev\n")
-	color.Cyan("\n  Auto-update:")
-	if cfg.AutoUpdate {
-		fmt.Printf("    Enabled (CronJob every 15m + Argo Image Updater). Manual: platformctl update\n")
-	} else {
-		fmt.Printf("    Disabled. Enable with AUTO_UPDATE=true or: platformctl install auto-update\n")
-	}
-	color.Cyan("\n  Useful commands:")
-	fmt.Printf("    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n")
-	fmt.Printf("    platformctl status\n")
-	fmt.Printf("    platformctl update\n")
-	fmt.Printf("    platformctl backup\n")
-	fmt.Printf("    platformctl recover\n")
-	fmt.Printf("    kubectl get pods -A\n")
+	writeProvisionSummary(os.Stdout, cfg, seedVerified())
 }
 
-// ComponentHealth is one result of HealthStatus.
-type ComponentHealth struct {
-	Name    string
-	Healthy bool
+func writeProvisionSummary(w io.Writer, cfg *config.Config, loginVerified bool) {
+	ok := color.New(color.FgGreen)
+	head := color.New(color.FgCyan)
+	warn := color.New(color.FgYellow)
+	ok.Fprintln(w, "\n  ========================================")
+	ok.Fprintln(w, "   Platform provisioned successfully!")
+	ok.Fprintln(w, "  ========================================")
+	head.Fprintln(w, "\n  Access URLs:")
+	fmt.Fprintf(w, "    Portal:    https://%s\n", cfg.Domain)
+	fmt.Fprintf(w, "    API:       https://api.%s\n", cfg.Domain)
+	if cfg.InstallArgoCD {
+		fmt.Fprintf(w, "    ArgoCD:    https://%s/argocd/\n", cfg.Domain)
+	}
+	if cfg.InstallMonitoring {
+		fmt.Fprintf(w, "    Grafana:   https://%s/grafana/ (admin / see /etc/platform/.env)\n", cfg.Domain)
+	}
+	if cfg.InstallPortainer {
+		fmt.Fprintf(w, "    Portainer: https://portainer.%s/  (Platform SSO; admin fallback in PORTAINER_ADMIN_PASSWORD)\n", cfg.Domain)
+	}
+	head.Fprintln(w, "\n  Login (password required):")
+	fmt.Fprintf(w, "    Email:    %s\n", cfg.AdminEmail)
+	// Shown on an interactive terminal only; never written to a log.
+	if w == os.Stdout {
+		installlog.ShowOnce("Password:", cfg.AdminPassword, "/etc/platform/.env as ADMIN_PASSWORD")
+	}
+	if !loginVerified {
+		warn.Fprintln(w, "    ⚠ This login could not be verified during install (the seed step failed).")
+		warn.Fprintln(w, "      Check it with: sudo platformctl seed")
+		warn.Fprintln(w, "      If the password is rejected, reset it to ADMIN_PASSWORD from /etc/platform/.env with: sudo platformctl recover")
+	}
+	head.Fprintln(w, "\n  Docs / landing site:")
+	fmt.Fprintf(w, "    https://cairnpaas.dev\n")
+	head.Fprintln(w, "\n  Auto-update:")
+	if cfg.AutoUpdate {
+		fmt.Fprintf(w, "    Enabled (CronJob every 15m). Manual: platformctl update\n")
+	} else {
+		fmt.Fprintf(w, "    Disabled. Enable with: sudo AUTO_UPDATE=true platformctl install auto-update\n")
+	}
+	if cfg.AutoUpgrade {
+		fmt.Fprintf(w, "    Daily release patch upgrades: enabled\n")
+	}
+	head.Fprintln(w, "\n  Useful commands:")
+	fmt.Fprintf(w, "    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n")
+	fmt.Fprintf(w, "    platformctl status\n")
+	fmt.Fprintf(w, "    platformctl update\n")
+	fmt.Fprintf(w, "    platformctl backup\n")
+	fmt.Fprintf(w, "    platformctl recover\n")
+	fmt.Fprintf(w, "    kubectl get pods -A\n")
 }
+
+// ComponentHealth is one result of HealthStatus. Installed is false for an
+// optional component this install does not include; it is not checked.
+type ComponentHealth struct {
+	Name      string
+	Healthy   bool
+	Installed bool
+}
+
+// nodesReadyCheck passes only when there is at least one node and every node
+// reports the Ready condition as "True" (a NotReady node fails it).
+const nodesReadyCheck = `k3s kubectl get nodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null | ` + nodesReadyFilter
+
+// nodesReadyFilter reads one Ready status per line.
+const nodesReadyFilter = `awk '{ n++ } $1 != "True" { bad = 1 } END { exit !(n > 0 && !bad) }'`
+
+type healthCheck struct {
+	name     string
+	cmd      string
+	optional bool
+	enabled  bool
+}
+
+func healthChecks(cfg *config.Config) []healthCheck {
+	return []healthCheck{
+		{name: "K3s nodes", cmd: nodesReadyCheck},
+		{name: "Platform API", cmd: deploymentReadyCheck("platform", "platform-api")},
+		{name: "Platform Portal", cmd: deploymentReadyCheck("platform", "platform-portal")},
+		// A DaemonSet on ha (one controller per node), a Deployment otherwise.
+		{name: "Ingress NGINX", cmd: daemonSetReadyCheck("ingress-nginx", "ingress-nginx-controller") + " || " + deploymentReadyCheck("ingress-nginx", "ingress-nginx-controller")},
+		{name: "ArgoCD", cmd: deploymentReadyCheck("argocd", "argocd-server"), optional: true, enabled: cfg.InstallArgoCD},
+	}
+}
+
+// healthRun is swapped in tests.
+var healthRun = shell.RunBash
 
 // HealthStatus runs the `platformctl status` component checks without printing.
-func HealthStatus() []ComponentHealth {
-	type check struct {
-		name string
-		cmd  string
-	}
-	checks := []check{
-		{"K3s nodes", "k3s kubectl get nodes --no-headers 2>/dev/null | grep -q Ready"},
-		{"Platform API", deploymentReadyCheck("platform", "platform-api")},
-		{"Platform Portal", deploymentReadyCheck("platform", "platform-portal")},
-		// A DaemonSet on ha (one controller per node), a Deployment otherwise.
-		{"Ingress NGINX", daemonSetReadyCheck("ingress-nginx", "ingress-nginx-controller") + " || " + deploymentReadyCheck("ingress-nginx", "ingress-nginx-controller")},
-		{"ArgoCD", deploymentReadyCheck("argocd", "argocd-server")},
-	}
+// Optional components that cfg does not install are returned with Installed
+// false and are not checked.
+func HealthStatus(cfg *config.Config) []ComponentHealth {
+	checks := healthChecks(cfg)
 	out := make([]ComponentHealth, 0, len(checks))
 	for _, c := range checks {
-		out = append(out, ComponentHealth{Name: c.name, Healthy: shell.RunBash(c.cmd) == nil})
+		if c.optional && !c.enabled {
+			out = append(out, ComponentHealth{Name: c.name})
+			continue
+		}
+		out = append(out, ComponentHealth{Name: c.name, Installed: true, Healthy: healthRun(c.cmd) == nil})
 	}
 	return out
 }
 
-func CheckHealth() error {
+func CheckHealth(cfg *config.Config) error {
 	var failed []string
-	for _, c := range HealthStatus() {
-		if !c.Healthy {
+	for _, c := range HealthStatus(cfg) {
+		switch {
+		case !c.Installed:
+			color.White("  · %s: not installed", c.Name)
+		case !c.Healthy:
 			failed = append(failed, c.Name)
 			color.Red("  ✗ %s", c.Name)
-		} else {
+		default:
 			color.Green("  ✓ %s", c.Name)
 		}
 	}
@@ -1746,6 +1823,10 @@ func UpdateImages(cfg *config.Config) error {
 
 // InstallAutoUpdate installs a digest-aware updater for only two deployments.
 func InstallAutoUpdate(cfg *config.Config) error {
+	if !cfg.AutoUpdate && !cfg.AutoUpgrade {
+		color.Yellow("  · AUTO_UPDATE and AUTO_UPGRADE are both false; nothing to install. Enable with: sudo AUTO_UPDATE=true platformctl install auto-update")
+		return nil
+	}
 	if err := installDigestAutoUpdate(cfg); err != nil {
 		return err
 	}

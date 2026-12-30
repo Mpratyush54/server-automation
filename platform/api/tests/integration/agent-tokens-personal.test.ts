@@ -97,16 +97,20 @@ describe('personal agent tokens', () => {
 });
 
 describe('pending count', () => {
-  it('counts live requests for reviewers only', async () => {
+  it('counts what the lists show, for reviewers only', async () => {
     const future = new Date(Date.now() + 60_000);
     const past = new Date(Date.now() - 60_000);
     repo('AgentCommandApproval').rows.push(
       { id: 'c1', kind: 'command', status: 'pending', approvalExpiresAt: future },
+      // Older than an hour: still listed and still approvable, so it counts.
       { id: 'c2', kind: 'command', status: 'pending', approvalExpiresAt: past },
+      { id: 'c3', kind: 'command', status: 'approved', approvalExpiresAt: future },
       { id: 'a1', kind: 'action', status: 'pending', projectId: 'p1', approvalExpiresAt: future },
+      // Expired typed actions leave the list and cannot be approved.
+      { id: 'a2', kind: 'action', status: 'pending', projectId: 'p1', approvalExpiresAt: past },
     );
     const r = await request(app).get('/api/agent/pending-count').set('Authorization', `Bearer ${sign(OPS)}`);
-    expect(r.body).toEqual({ commands: 1, actions: 1, total: 2 });
+    expect(r.body).toEqual({ commands: 2, actions: 1, total: 3 });
     expect((await request(app).get('/api/agent/pending-count').set('Authorization', `Bearer ${sign(DEV)}`)).status).toBe(403);
   });
 });

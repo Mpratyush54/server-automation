@@ -53,12 +53,25 @@ export class LoginComponent implements OnInit {
     await this.loadProviders();
   }
 
+  /** The page to open after sign-in: ?returnUrl= (same-origin paths only), or one kept across GitHub/GitLab. */
+  private queryReturnUrl(): string | null {
+    return safeReturnUrl(this.route.snapshot.queryParams['returnUrl']);
+  }
+
+  private goToEnrollment() {
+    // Enrolment comes first; the enrolment screen opens the return URL when it is done.
+    const returnUrl = this.queryReturnUrl();
+    if (returnUrl) this.auth.rememberReturnUrl?.(returnUrl);
+    this.router.navigate(['/mfa/enroll']);
+  }
+
   private goToApp() {
     if (this.auth.mfaEnrollmentRequired?.()) {
-      this.router.navigate(['/mfa/enroll']);
+      this.goToEnrollment();
       return;
     }
-    const returnUrl = safeReturnUrl(this.route.snapshot.queryParams['returnUrl']);
+    const saved = this.auth.takeReturnUrl?.() ?? null;
+    const returnUrl = this.queryReturnUrl() || saved;
     if (returnUrl) this.router.navigateByUrl(returnUrl);
     else this.router.navigate(['/dashboard']);
   }
@@ -134,7 +147,7 @@ export class LoginComponent implements OnInit {
         return;
       }
       if (res?.mfaEnrollmentRequired) {
-        this.router.navigate(['/mfa/enroll']);
+        this.goToEnrollment();
         return;
       }
       this.goToApp();
@@ -147,11 +160,19 @@ export class LoginComponent implements OnInit {
 
   loginWithGitHub() {
     if (!this.providers.github?.enabled) return;
-    window.location.href = '/api/auth/github';
+    // GitHub sends people back to /dashboard; keep where they were going for after the code exchange.
+    this.auth.rememberReturnUrl?.(this.queryReturnUrl());
+    this.redirect('/api/auth/github');
   }
 
   loginWithGitLab() {
     if (!this.providers.gitlab?.enabled) return;
-    window.location.href = '/api/auth/gitlab';
+    this.auth.rememberReturnUrl?.(this.queryReturnUrl());
+    this.redirect('/api/auth/gitlab');
+  }
+
+  /** Leaves the app for the provider (a seam for tests). */
+  redirect(url: string) {
+    window.location.href = url;
   }
 }

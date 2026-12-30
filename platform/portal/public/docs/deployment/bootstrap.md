@@ -19,16 +19,15 @@ Full command list: [platformctl CLI](../getting-started/platformctl.md).
 ## High-level phases
 
 1. Apt prerequisites  
-2. Docker CE  
-3. k3s (`--disable traefik`, `resolv-conf` pods can reach) + CoreDNS patch + pod DNS check  
-4. Helm repos  
-5. Namespaces  
-6. ingress-nginx, cert-manager  
-7. Postgres / Mongo / Redis (`databases`)  
-8. MinIO (`storage`)  
-9. ArgoCD, monitoring, oauth2-proxy, Portainer  
-10. Pull GHCR images → deploy Cairn API + Portal  
-11. Seed admin (`ADMIN_PASSWORD` required — printed at end / saved in `/etc/platform/.env`)
+2. k3s (`--disable traefik`, `resolv-conf` pods can reach) + CoreDNS patch + pod DNS check. Docker is not installed; k3s uses its own containerd.  
+3. Helm repos  
+4. Namespaces  
+5. ingress-nginx, cert-manager  
+6. Postgres / Mongo / Redis (`databases`)  
+7. MinIO (`storage`)  
+8. oauth2-proxy; ArgoCD, monitoring and Portainer when the profile includes them  
+9. Pull GHCR images → deploy Cairn API + Portal  
+10. Check the admin login (`platformctl seed`; the API creates the admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD`, saved in `/etc/platform/.env`). If the check fails, provision still finishes and says the password could not be verified.
 
 ## Resume after failure
 

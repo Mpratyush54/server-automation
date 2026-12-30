@@ -34,6 +34,7 @@ export const routes: Routes = [
   { path: 'compare/heroku', loadComponent: () => import('./pages/compare/compare-heroku.component').then(m => m.CompareHerokuComponent), canActivate: [marketingOnlyGuard], title: 'Cairn vs Heroku · Cairn' },
   { path: 'compare/coolify', loadComponent: () => import('./pages/compare/compare-coolify.component').then(m => m.CompareCoolifyComponent), canActivate: [marketingOnlyGuard], title: 'Cairn vs Coolify · Cairn' },
   { path: 'compare/dokku', loadComponent: () => import('./pages/compare/compare-dokku.component').then(m => m.CompareDokkuComponent), canActivate: [marketingOnlyGuard], title: 'Cairn vs Dokku · Cairn' },
+  { path: 'compare/dokploy', loadComponent: () => import('./pages/compare/compare-dokploy.component').then(m => m.CompareDokployComponent), canActivate: [marketingOnlyGuard], title: 'Cairn vs Dokploy · Cairn' },
   { path: 'terms', loadComponent: () => import('./pages/legal/legal-pages.component').then(m => m.TermsComponent), canActivate: [marketingOnlyGuard], title: 'Terms of Service · Cairn' },
   { path: 'privacy', loadComponent: () => import('./pages/legal/legal-pages.component').then(m => m.PrivacyComponent), canActivate: [marketingOnlyGuard], title: 'Privacy Policy · Cairn' },
   { path: 'signup', loadComponent: () => import('./pages/account/signup.component').then(m => m.SignupComponent), canActivate: [marketingOnlyGuard], title: 'Get a free key · Cairn' },
@@ -89,8 +90,11 @@ export const routes: Routes = [
   { path: 'observability', loadComponent: () => import('./pages/observability/obs-fleet.component').then(m => m.ObsFleetComponent), canActivate: [authGuard] }, // #48
   { path: 'errors', pathMatch: 'full', redirectTo: '/observability' },
   { path: 'status/:slug', loadComponent: () => import('./pages/status-page/public-status.component').then(m => m.PublicStatusComponent) }, // #46 public, no auth
-  { path: 'deployments', loadComponent: () => import('./pages/deployments/deployments.component').then(m => m.DeploymentsComponent), canActivate: [authGuard] },
-  { path: 'services', loadComponent: () => import('./pages/services/services.component').then(m => m.ServicesComponent), canActivate: [authGuard] },
+  // The old cross-project /deployments page could not deploy (no environment field); each
+  // project's page has its deployments, so old links go to the project list.
+  { path: 'deployments', pathMatch: 'full', redirectTo: '/projects' },
+  // The old /services page was always empty (services register through the SDK); apps live under Projects.
+  { path: 'services', pathMatch: 'full', redirectTo: '/projects' },
   // The old /metrics page never showed data; per-project resources live on the Monitoring tab.
   { path: 'metrics', pathMatch: 'full', redirectTo: '/observability' },
   { path: 'alerts', loadComponent: () => import('./pages/alerts/alerts.component').then(m => m.AlertsComponent), canActivate: [authGuard] },

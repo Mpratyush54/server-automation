@@ -34,6 +34,8 @@ export class ProjectSettingsSectionComponent {
 
   // SDK tokens
   @Input() tokens: any[] = [];
+  /** Same rule as GET /projects/:id/tokens (project role devops or owner, or global admin/devops). */
+  @Input() canListSdkTokens = false;
   @Input() canCreateSdkTokens = false;
   @Input() canRevokeSdkTokens = false;
   @Input() newKeyName = '';
@@ -45,6 +47,9 @@ export class ProjectSettingsSectionComponent {
   @Output() createToken = new EventEmitter<void>();
   @Output() revokeToken = new EventEmitter<string>();
   @Output() clearGeneratedToken = new EventEmitter<void>();
+
+  /** Environment secrets and deploy folders panels (their own API rules). */
+  @Input() canManageProjectConfig = false;
 
   // Delete project
   @Input() canDeleteProject = false;

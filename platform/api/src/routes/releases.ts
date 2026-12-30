@@ -15,8 +15,15 @@ router.get('/projects/:projectId/releases', expressAuthenticate, async (req, res
   try {
     const access = await requireProjectAccess(req as AuthenticatedRequest, req.params.projectId);
     if (access.ok === false) return res.status(access.status).json({ error: access.error });
-    const rows = await (await getDb()).getRepository(Deployment).find({ where: { projectId: req.params.projectId }, order: { createdAt: 'DESC' }, take: 200 });
-    return res.json(rows.filter(d => d.deployedAt).map(d => ({ ...d, release: releaseVersion(d), markerAt: d.deployedAt })));
+    const ds = await getDb();
+    const rows = await ds.getRepository(Deployment).find({ where: { projectId: req.params.projectId }, order: { createdAt: 'DESC' }, take: 200 });
+    // Environment names so the portal can show the selected environment's deploy markers only.
+    const envs = await ds.getRepository(Environment).find({ where: { projectId: req.params.projectId }, select: { id: true, name: true } });
+    const envName: Record<string, string> = Object.fromEntries(envs.map(e => [e.id, String(e.name)]));
+    return res.json(rows.filter(d => d.deployedAt).map(d => ({
+      ...d, release: releaseVersion(d), markerAt: d.deployedAt,
+      environmentId: d.environmentId ?? null, environmentName: (d.environmentId && envName[d.environmentId]) || null,
+    })));
   } catch { return res.status(503).json({ error: 'Release history unavailable' }); }
 });
 router.get('/projects/:projectId/releases/:id/comparison', expressAuthenticate, async (req, res) => {

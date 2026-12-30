@@ -3,7 +3,7 @@ import { Build } from '../entities/Build';
 import { Deployment, DeploymentStatus } from '../entities/Deployment';
 import { Project } from '../entities/Project';
 import { generatePreviewUrl } from './preview';
-import { deployK8sPreview, previewNamespace, previewResourceName } from './k8s';
+import { deployK8sPreview, previewNamespace, previewResourceName, terminateK8sPreview } from './k8s';
 import { recordIgnoredPush } from './push-decision';
 
 /**
@@ -70,6 +70,49 @@ export interface PreviewPushResult {
   message: string;
   previewUrl?: string;
   reason?: string;
+  /** The newest row of this preview already has the commit; nothing was deployed again. */
+  duplicate?: boolean;
+}
+
+/** The address of a branch preview, with its scheme (stored as-is and used as a link). */
+export function previewAddress(projectId: string, branch: string): string {
+  return `https://${generatePreviewUrl(branch, undefined, undefined, projectId)}`;
+}
+
+/** Statuses of a preview that may still have a workload. */
+const LIVE_PREVIEW: DeploymentStatus[] = [DeploymentStatus.PENDING, DeploymentStatus.BUILDING, DeploymentStatus.DEPLOYING, DeploymentStatus.DEPLOYED];
+
+const createdTime = (d: Pick<Deployment, 'createdAt'>) => (d.createdAt ? new Date(d.createdAt).getTime() : 0);
+
+/** Every deployment row of a branch preview (webhook or portal), newest first. */
+export async function previewRows(projectId: string, branch: string): Promise<Deployment[]> {
+  const resourceName = previewResourceName(projectId, branch);
+  const rows: Deployment[] = await (await getDb()).getRepository(Deployment).find({ where: { projectId, branch } }) || [];
+  return rows.filter(r => r.metadata?.previewResourceName === resourceName).sort((a, b) => createdTime(b) - createdTime(a));
+}
+
+/**
+ * Removes a branch preview when its pull or merge request closes (merged or not): the workload
+ * once, and every row of the preview is marked terminated (not only the newest).
+ */
+export async function teardownPreview(projectId: string, branch: string, options: { merged?: boolean } = {}): Promise<{ terminated: number }> {
+  const rows = await previewRows(projectId, branch);
+  // Skipped rows never ran; rows already terminated or expired have no workload left.
+  const remaining = rows.filter(r => r.metadata?.neverRan !== true && r.status !== DeploymentStatus.TERMINATED && r.status !== DeploymentStatus.EXPIRED);
+  if (!remaining.length) return { terminated: 0 };
+  const namespace = remaining.map(r => r.metadata?.previewNamespace).find((n): n is string => typeof n === 'string');
+  if (!await terminateK8sPreview(branch, projectId, previewResourceName(projectId, branch), namespace)) throw new Error('Preview termination failed');
+  const repo = (await getDb()).getRepository(Deployment);
+  const now = new Date();
+  let terminated = 0;
+  for (const row of remaining.filter(r => LIVE_PREVIEW.includes(r.status))) {
+    row.status = DeploymentStatus.TERMINATED;
+    row.terminatedAt = now;
+    row.metadata = { ...(row.metadata || {}), ...(options.merged ? { merged: true } : {}), terminatedReason: options.merged ? 'Merged' : 'Closed' };
+    await repo.save(row);
+    terminated++;
+  }
+  return { terminated };
 }
 
 export async function deployPreviewPush(project: Project, input: PreviewPushInput): Promise<PreviewPushResult> {
@@ -79,7 +122,17 @@ export async function deployPreviewPush(project: Project, input: PreviewPushInpu
   const version = input.version || `preview-${Date.now()}`;
   const metadata = { ...(input.metadata || {}), previewResourceName: resourceName, provider: input.provider };
 
+  // A push and the pull request update for the same commit both arrive: deploy (or skip) once.
+  const newest = (await previewRows(project.id, input.branch))[0];
+  const sameCommit = !!newest && newest.commitSha === input.commitSha;
+  if (sameCommit && LIVE_PREVIEW.includes(newest.status)) {
+    return { success: true, deployed: false, duplicate: true, ...(newest.previewUrl ? { previewUrl: newest.previewUrl } : {}), message: 'Preview already runs this commit' };
+  }
+
   const built = await lastBuiltPreviewImage(project.id, input.branch);
+  if (!built && sameCommit && newest.metadata?.skipped === true) {
+    return { success: true, deployed: false, duplicate: true, message: 'Preview already skipped for this commit' };
+  }
   if (!built) {
     const reason = previewSkipReason(input.buildsEnabled, input.branch);
     await recordIgnoredPush(project, input.provider, input.branch, input.commitSha, `preview not deployed: ${reason}`);
@@ -94,7 +147,7 @@ export async function deployPreviewPush(project: Project, input: PreviewPushInpu
     return { success: true, deployed: false, reason, message: `Push received, preview not deployed: ${reason}` };
   }
 
-  const previewUrl = generatePreviewUrl(input.branch, undefined, undefined, project.id);
+  const previewUrl = previewAddress(project.id, input.branch);
   const deployment = repo.create({
     projectId: project.id, branch: input.branch, commitSha: input.commitSha, version,
     imageTag: built.image, status: DeploymentStatus.DEPLOYING, previewUrl,
@@ -119,5 +172,10 @@ export async function deployPreviewPush(project: Project, input: PreviewPushInpu
   deployment.status = DeploymentStatus.DEPLOYED;
   deployment.deployedAt = new Date();
   await repo.save(deployment);
+  // The same workload now runs the new commit: earlier rows of this preview are history.
+  for (const older of (await previewRows(project.id, input.branch)).filter(r => r.id !== deployment.id && r.status === DeploymentStatus.DEPLOYED)) {
+    older.status = DeploymentStatus.SUPERSEDED;
+    await repo.save(older);
+  }
   return { success: true, deployed: true, previewUrl, message: 'Preview deploy triggered' };
 }
