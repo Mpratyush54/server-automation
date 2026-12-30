@@ -1,15 +1,16 @@
 name: API migrations
 
 # Fails when an entity in platform/api/src/entities changes without a matching
-# migration in platform/api/src/migrations (issue #17).
+# migration in platform/api/src/migrations (issue #17), and runs every
+# *.db.test.ts suite against a real Postgres.
 on:
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
     paths:
       - "platform/api/**"
       - ".github/workflows/api-migrations.yml"
   push:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
     paths:
       - "platform/api/**"
       - ".github/workflows/api-migrations.yml"
@@ -78,10 +79,12 @@ jobs:
             exit 1
           fi
 
-      - name: Migration tests against Postgres
+      # Every *.db.test.ts suite skips itself without MIGRATION_TEST_PG_HOST, so
+      # this is the only place they run. Each one works in its own schema.
+      - name: Real-Postgres suites (*.db.test.ts) and migration unit tests
         env:
           MIGRATION_TEST_PG_HOST: 127.0.0.1
           MIGRATION_TEST_PG_PORT: "5432"
           MIGRATION_TEST_PG_USER: postgres
           MIGRATION_TEST_PG_PASSWORD: postgres
-        run: npx jest --forceExit tests/integration/migrations.db.test.ts tests/unit/lib/migrations.test.ts
+        run: npx jest --forceExit --runInBand '\.db\.test\.ts$' 'tests/unit/lib/migrations\.test\.ts$'

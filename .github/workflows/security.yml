@@ -2,9 +2,9 @@ name: Security and Tests
 
 on:
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
   push:
-    branches: [ "master" ]
+    branches: [ "master", "integration/**" ]
   workflow_dispatch:
 
 # Deny by default; each job asks for what it needs.
@@ -242,3 +242,74 @@ jobs:
       - name: Run tests
         if: steps.changes.outputs.run == 'true'
         run: npm test
+
+  portal-test:
+    name: Portal specs (Karma, headless Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: platform/portal
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # The quarantine list may only shrink; this fails if a spec was added to it.
+      - name: Quarantine guard
+        run: npm run test:quarantine
+
+      - name: Run every spec (minus karma-quarantine.txt)
+        run: |
+          CHROME_BIN="$(which google-chrome)"
+          export CHROME_BIN
+          npm run test:ci
+
+  banned-patterns:
+    name: Banned code patterns
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # No dependencies: the linter and its tests use only Node built-ins.
+      - name: Linter tests
+        run: node --test scripts/tests/lint-banned-patterns.test.mjs
+
+      # On pull requests the baseline must not grow compared with the target branch.
+      - name: Check against the baseline
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$RUNNER_TEMP/base-baseline.json"
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            git show "$BASE_SHA:scripts/lint-banned-patterns.baseline.json" > "$base" 2>/dev/null || : > "$base"
+            args+=("--base=$base")
+          fi
+          node scripts/lint-banned-patterns.mjs "${args[@]}"

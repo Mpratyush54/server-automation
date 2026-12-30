@@ -1,0 +1,4 @@
+# Portal specs excluded from `npm run test:ci` (karma.ci.cjs).
+# One path per line, relative to platform/portal. Lines starting with # are comments.
+# This list may only shrink: scripts/karma-quarantine.test.mjs fails if it grows past its baseline.
+# Fix a spec, delete its line, and lower the baseline in the same change.

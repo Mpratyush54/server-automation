@@ -43,3 +43,4 @@ Thumbs.db
 
 # Lighthouse CI reports (public-site-quality workflow)
 /.lighthouseci
+/tsconfig.ci-spec.generated.json
