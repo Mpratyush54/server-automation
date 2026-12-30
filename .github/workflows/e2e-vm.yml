@@ -218,7 +218,9 @@ jobs:
       E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       E2E_IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
       E2E_STACK: ${{ needs.plan.outputs.stack }}
-      E2E_INSTANCE_TYPE: ${{ vars.E2E_INSTANCE_TYPE || 't3.xlarge' }}
+      # Non-burstable: t3 CPU credits ran out during provision. Spot first,
+      # on-demand fallback (aws-vm.sh); override with the repository variable.
+      E2E_INSTANCE_TYPE: ${{ vars.E2E_INSTANCE_TYPE || 'm7i.2xlarge' }}
       E2E_SUBNET_ID: ${{ vars.E2E_SUBNET_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -278,9 +280,11 @@ jobs:
           bash scripts/e2e/aws-vm.sh keys
           bash scripts/e2e/aws-vm.sh launch
 
+      # Retries once on infrastructure failures (dropped SSH, registry rate
+      # limit, spot interruption); see scripts/e2e/provision.sh.
       - name: Provision
         id: provision
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: bash scripts/e2e/provision.sh
 
       - name: Checks
@@ -293,17 +297,19 @@ jobs:
         timeout-minutes: 6
         run: bash scripts/e2e/collect.sh
 
+      # Terminates and returns; the janitor deletes the security group.
       - name: Teardown
         if: always() && steps.aws.outcome == 'success'
-        timeout-minutes: 10
+        timeout-minutes: 3
         run: bash scripts/e2e/aws-vm.sh teardown
 
       - name: Job summary
         if: always()
         run: |
           market=$(sed -n 's/^MARKET=//p' "$E2E_WORK/state.env" 2>/dev/null | tail -n 1)
+          itype=$(sed -n 's/^INSTANCE_TYPE=//p' "$E2E_WORK/state.env" 2>/dev/null | tail -n 1)
           if [ -n "$market" ]; then
-            jq --arg m "$market" '.market = $m' "$E2E_ARTIFACTS/meta.json" > "$E2E_ARTIFACTS/meta.json.tmp" && mv "$E2E_ARTIFACTS/meta.json.tmp" "$E2E_ARTIFACTS/meta.json"
+            jq --arg m "$market" --arg t "${itype:-$E2E_INSTANCE_TYPE}" '.market = $m | .instance_type = $t' "$E2E_ARTIFACTS/meta.json" > "$E2E_ARTIFACTS/meta.json.tmp" && mv "$E2E_ARTIFACTS/meta.json.tmp" "$E2E_ARTIFACTS/meta.json"
           fi
           node scripts/e2e/summary.mjs
 
@@ -321,7 +327,19 @@ jobs:
     if: >-
       needs.plan.outputs.enabled == 'true' && needs.plan.outputs.mode == 'release' &&
       ((github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'workflow_dispatch')
-    name: upgrade (minimal)
+    # Two sources in parallel: the previous release (including rc tags) and the
+    # latest stable release most installs run. The stable job skips itself
+    # when both are the same release. promote needs both (a matrix job
+    # succeeds only when every leg does).
+    name: upgrade (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - source: previous
+            name: minimal
+          - source: stable
+            name: from latest stable
     runs-on: ubuntu-24.04
     # Hard cap. The step caps below add up to less, so teardown always runs
     # inside the job; the VM's own TTL and the janitor cover the rest.
@@ -335,11 +353,13 @@ jobs:
     env:
       AWS_REGION: ${{ vars.E2E_AWS_REGION }}
       E2E_PROFILE: minimal
-      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-upgrade
+      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-upgrade-${{ matrix.source }}
       UPGRADE_TO: ${{ needs.plan.outputs.release_tag }}
       GH_TOKEN: ${{ github.token }}
       E2E_STACK: ${{ needs.plan.outputs.stack }}
-      E2E_INSTANCE_TYPE: ${{ vars.E2E_INSTANCE_TYPE || 't3.xlarge' }}
+      # Non-burstable: t3 CPU credits ran out during provision. Spot first,
+      # on-demand fallback (aws-vm.sh); override with the repository variable.
+      E2E_INSTANCE_TYPE: ${{ vars.E2E_INSTANCE_TYPE || 'm7i.2xlarge' }}
       E2E_SUBNET_ID: ${{ vars.E2E_SUBNET_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -373,6 +393,7 @@ jobs:
         id: source
         env:
           IN_UPGRADE_FROM: ${{ inputs.upgrade_from }}
+          UPGRADE_SOURCE: ${{ matrix.source }}
         run: node scripts/e2e/upgrade-plan.mjs
 
       - name: Download source and check upgrade support
@@ -398,7 +419,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.E2E_AWS_ROLE_ARN }}
           aws-region: ${{ vars.E2E_AWS_REGION }}
-          role-session-name: platform-e2e-${{ github.run_id }}-minimal
+          role-session-name: platform-e2e-${{ github.run_id }}-upgrade-${{ matrix.source }}
           role-duration-seconds: 7200
           mask-aws-account-id: true
 
@@ -413,7 +434,7 @@ jobs:
       - name: Provision
         id: provision
         if: steps.support.outputs.supported == 'true'
-        timeout-minutes: 20
+        timeout-minutes: 25
         env:
           E2E_IMAGE_TAG: ${{ steps.source.outputs.upgrade_from }}
         run: E2E_IMAGE_TAG="${E2E_IMAGE_TAG#v}" bash scripts/e2e/provision.sh
@@ -446,7 +467,7 @@ jobs:
 
       - name: Teardown
         if: always()
-        timeout-minutes: 8
+        timeout-minutes: 3
         run: |
           if [ -d "${E2E_WORK:-}" ] && [ "${{ steps.aws.outcome }}" = success ]; then
             bash scripts/e2e/aws-vm.sh teardown
@@ -456,8 +477,9 @@ jobs:
         if: always() && steps.support.outputs.supported == 'true'
         run: |
           market=$(sed -n 's/^MARKET=//p' "$E2E_WORK/state.env" 2>/dev/null | tail -n 1) || true
+          itype=$(sed -n 's/^INSTANCE_TYPE=//p' "$E2E_WORK/state.env" 2>/dev/null | tail -n 1) || true
           if [ -n "$market" ]; then
-            jq --arg m "$market" '.market = $m' "$E2E_ARTIFACTS/meta.json" > "$E2E_ARTIFACTS/meta.json.tmp" && mv "$E2E_ARTIFACTS/meta.json.tmp" "$E2E_ARTIFACTS/meta.json"
+            jq --arg m "$market" --arg t "${itype:-$E2E_INSTANCE_TYPE}" '.market = $m | .instance_type = $t' "$E2E_ARTIFACTS/meta.json" > "$E2E_ARTIFACTS/meta.json.tmp" && mv "$E2E_ARTIFACTS/meta.json.tmp" "$E2E_ARTIFACTS/meta.json"
           fi
           node scripts/e2e/summary.mjs
 
@@ -465,13 +487,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-upgrade-${{ github.run_id }}-${{ github.run_attempt }}
+          name: e2e-upgrade-${{ matrix.source }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/e2e-artifacts
           retention-days: 14
           if-no-files-found: warn
 
   # Release gate: GoReleaser publishes every tag as a pre-release; only a
-  # passing run on both profiles makes a stable tag the Latest release (what
+  # passing run on both profiles and both upgrade sources (previous and latest
+  # stable) makes a stable tag the Latest release (what
   # install.sh and releases/latest resolve) and moves the GHCR "latest" copy.
   promote:
     needs: [plan, e2e, upgrade]

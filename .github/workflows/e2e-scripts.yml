@@ -1,8 +1,9 @@
 name: e2e scripts
 
-# Fast checks for the e2e VM tooling (no cloud access): syntax, shellcheck and
-# unit tests of the planning, AWS launch/teardown/janitor (fake aws CLI),
-# redaction and summary logic.
+# Fast checks for the e2e VM and release tooling (no cloud access): syntax,
+# shellcheck and unit tests of the planning, AWS launch/teardown/janitor (fake
+# aws CLI), infrastructure retry, redaction and summary logic, the bundle image
+# cache and the prebuilt kubectl image tag.
 on:
   push:
     branches: [master]
@@ -10,11 +11,24 @@ on:
       - "scripts/e2e/**"
       - "scripts/tests/e2e-*.test.mjs"
       - ".github/workflows/e2e-*.yml"
+      - "scripts/build-bundle.sh"
+      - "scripts/bundle-image-cache.sh"
+      - "scripts/kubectl-image-key.sh"
+      - "scripts/tests/bundle-image-cache.test.mjs"
+      - "scripts/tests/kubectl-image-key.test.mjs"
+      - "platform/api/Dockerfile"
   pull_request:
     paths:
       - "scripts/e2e/**"
       - "scripts/tests/e2e-*.test.mjs"
       - ".github/workflows/e2e-*.yml"
+      - "scripts/build-bundle.sh"
+      - "scripts/bundle-image-cache.sh"
+      - "scripts/kubectl-image-key.sh"
+      - "scripts/tests/bundle-image-cache.test.mjs"
+      - "scripts/tests/kubectl-image-key.test.mjs"
+      - "platform/api/Dockerfile"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,10 +47,10 @@ jobs:
       - name: Syntax
         run: |
           set -euo pipefail
-          for f in scripts/e2e/*.sh scripts/e2e/remote/*.sh; do bash -n "$f"; done
+          for f in scripts/e2e/*.sh scripts/e2e/remote/*.sh scripts/build-bundle.sh scripts/bundle-image-cache.sh scripts/kubectl-image-key.sh; do bash -n "$f"; done
           python3 -m py_compile scripts/e2e/redact.py
           for f in scripts/e2e/*.mjs scripts/e2e/checks/*.mjs; do node --check "$f"; done
       - name: shellcheck
-        run: shellcheck -x -S warning scripts/e2e/*.sh scripts/e2e/remote/*.sh
+        run: shellcheck -x -S warning scripts/e2e/*.sh scripts/e2e/remote/*.sh scripts/build-bundle.sh scripts/bundle-image-cache.sh scripts/kubectl-image-key.sh
       - name: Unit tests
-        run: node --test scripts/tests/e2e-*.test.mjs
+        run: node --test scripts/tests/e2e-*.test.mjs scripts/tests/bundle-image-cache.test.mjs scripts/tests/kubectl-image-key.test.mjs

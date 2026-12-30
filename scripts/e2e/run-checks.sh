@@ -56,6 +56,13 @@ skip() {
   printf 'SKIP %-28s (%s)\n' "$1" "$2"
   printf '{"name":"%s","status":"skip","seconds":0,"reason":"%s"}\n' "$1" "$2" >> "$E2E_ARTIFACTS/results.jsonl"
 }
+# check_bg NAME CMD...: run a check in the background; wait_bg waits for all of
+# them. Only for checks that share no state with what runs meanwhile. Their
+# result lines are single short appends, and the exit status is taken from
+# results.jsonl at the end (a background check cannot set $failed).
+bg_pids=()
+check_bg() { check "$@" & bg_pids+=($!); }
+wait_bg() { local p; for p in "${bg_pids[@]}"; do wait "$p" || true; done; bg_pids=(); }
 full_only() { # full_only NAME CMD...
   if [[ "$E2E_PROFILE" == full ]]; then check "$@"; else skip "$1" "not installed by the $E2E_PROFILE profile"; fi
 }
@@ -89,18 +96,24 @@ for engine in postgres mongo redis; do
     check "db-$engine" false
   fi
 done
+# tenant-isolation runs alongside sdk-apps-deploy: it creates and deletes only
+# its own baseline-e2e-* namespaces (with a python probe image) and reads no
+# platform API state, while sdk-apps-deploy works in sdk-demo-apps-development
+# through the platform API. Both mostly wait on pods (~150 s and ~5 min).
+check_bg tenant-isolation   bash -c 'cd "$1/platform/api" && node scripts/test-namespace-isolation.mjs' _ "$E2E_ROOT"
 check sdk-apps-deploy       bash "$HERE/deploy-sdk-apps.sh"
+wait_bg
 check sso-oidc-discovery    "${N[@]}" "$HERE/checks/sso.mjs" discovery
 full_only sso-grafana       "${N[@]}" "$HERE/checks/sso.mjs" grafana
 full_only sso-argocd        "${N[@]}" "$HERE/checks/sso.mjs" argocd
 full_only sso-portainer     "${N[@]}" "$HERE/checks/sso.mjs" portainer
 full_only argocd-sync       bash "$HERE/argocd-sync.sh"
 full_only observability-scoping "${N[@]}" "$HERE/checks/observability.mjs" scoping
-check tenant-isolation      bash -c 'cd "$1/platform/api" && node scripts/test-namespace-isolation.mjs' _ "$E2E_ROOT"
 check backup-restore        bash -c 'source "$1/lib.sh" && vm_ssh "sudo bash -s" < "$1/remote/backup-smoke.sh"' _ "$HERE"
 
 npass=$(grep -c "\"status\":\"pass\"" "$E2E_ARTIFACTS/results.jsonl" || true)
 nfail=$(grep -c "\"status\":\"fail\"" "$E2E_ARTIFACTS/results.jsonl" || true)
 nskip=$(grep -c "\"status\":\"skip\"" "$E2E_ARTIFACTS/results.jsonl" || true)
 echo "== $npass passed, $nfail failed, $nskip skipped"
+[[ "${nfail:-0}" -eq 0 ]] || failed=1
 exit $failed

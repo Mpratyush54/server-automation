@@ -38,6 +38,13 @@ invalid version tags and the target itself. If no prior release exists, or its
 checksum-verified binary's command list lacks `upgrade`, the job emits a clear
 skip notice and allocates no VM. Download/checksum/API failures fail the job.
 
+A second job, `upgrade (from latest stable)`, runs in parallel and upgrades
+from the newest **non-prerelease** below the target (the Latest release most
+installs run; `scripts/e2e/upgrade-plan.mjs`, `UPGRADE_SOURCE=stable`). Only
+releases whose platform images were published qualify. It skips itself with a
+notice when that release is also the previous release, when there is none, or
+when `upgrade_from` was given.
+
 It reuses `aws-vm.sh`, `provision.sh`, `run-checks.sh`, `collect.sh`, `summary.mjs`
 and `lib.sh`. The source release's binary provisions the source image tag.
 It logs in as admin and seeds a project, project secret and MinIO object via
@@ -45,7 +52,7 @@ the API, then runs `platformctl upgrade --to <target> --yes` using the installed
 source CLI. Standard checks run after upgrade, followed by verification of the
 same project/secret IDs, object bytes, a fresh login and the original JWT.
 Private seed state is never uploaded. Upgrade console output goes through the
-existing redaction/collection path. The `e2e-upgrade-<run>-<attempt>` artifact
+existing redaction/collection path. The `e2e-upgrade-<previous|stable>-<run>-<attempt>` artifact
 contains logs and the job summary; teardown always runs, including after a
 partially failed launch. The existing TTL and janitor also apply.
 
@@ -60,8 +67,11 @@ low-disk and unreachable-backup refusals. See [upgrade operations](upgrades.md).
 
 1. **Launch** (`scripts/e2e/aws-vm.sh launch`): a per-run security group (SSH
    from the runner's public IPv4 only, 80 and 443 from anywhere), then a
-   `t3.xlarge` instance from Canonical's Ubuntu 24.04 SSM parameter with a 100 GB
-   gp3 disk, spot first and on-demand if spot capacity is unavailable. The SSH
+   `m7i.2xlarge` instance (non-burstable; `t3.xlarge` ran out of CPU credits
+   during provision) from Canonical's Ubuntu 24.04 SSM parameter with a 100 GB
+   gp3 disk, spot first and on-demand if spot capacity is unavailable. If the
+   role may not launch that type, it falls back to `t3.xlarge` with a warning
+   (re-run the setup script to allow it). The SSH
    client key and the VM's **host** key are generated in the job; cloud-init
    installs both, so the first connection is verified rather than trusted.
    Every resource is tagged `purpose=platform-e2e-ci`, `run-id`, `profile`,
@@ -73,10 +83,17 @@ low-disk and unreachable-backup refusals. See [upgrade operations](upgrades.md).
    generated admin password. Settings travel over SSH stdin into a root-only
    file, never on a command line. The console output (which contains the admin
    password) stays in the runner's private work directory; only a redacted copy
-   is uploaded.
+   is uploaded. Infrastructure failures get one more attempt: a dropped SSH
+   session or a registry rate limit re-runs provision (it resumes from its
+   saved progress), a spot interruption replaces the VM with an on-demand one
+   and provisions it from scratch. Any other failure fails at once. Meanwhile
+   the runner builds the `examples/sdk-apps` images for the checks
+   (`scripts/e2e/build-sdk-images.sh`, three builds in parallel).
 3. **Checks** (`scripts/e2e/run-checks.sh`), one `PASS`/`FAIL`/`SKIP` line
    each. HTTP checks use the public domain like a user would; cluster checks
    use `kubectl` through an SSH tunnel; host checks run over SSH.
+   `tenant-isolation` runs alongside `sdk-apps-deploy`: it uses only its own
+   `baseline-e2e-*` namespaces and no platform API state.
 
    | Check | What it proves |
    |---|---|
@@ -103,8 +120,10 @@ low-disk and unreachable-backup refusals. See [upgrade operations](upgrades.md).
    (values from the server's `/etc/platform/.env`, the admin password, issued
    database credentials, and generic token shapes) before upload.
    `/etc/platform` itself is never collected.
-5. **Teardown** (always, `aws-vm.sh teardown`): terminates the instance and
-   deletes the security group, found both from the run's state and by tags.
+5. **Teardown** (always, `aws-vm.sh teardown`): terminates the run's
+   instances, found both from the run's state and by tags, and returns without
+   waiting. The security group is deleted at once if it is already free;
+   otherwise the janitor deletes it (it stays in use until the instance is gone).
 6. **Summary**: the job summary shows the phases, every check with its
    duration, and provision step timings (slowest first). The artifact
    `e2e-<profile>-<run>-<attempt>` (kept 14 days) has the logs and
@@ -118,7 +137,8 @@ GoReleaser publishes **every** tag as a GitHub pre-release
 (`platformctl/.goreleaser.yaml`: `prerelease: "true"`, `make_latest: "false"`).
 For a stable tag `vX.Y.Z`, the `promote` job of `e2e-vm.yml` runs only when
 both profiles passed with the release binary and the release's own images, and
-the `upgrade` job succeeded or was skipped. A failing upgrade blocks promotion. It
+both `upgrade` jobs (previous release and latest stable) succeeded or were
+skipped. A failing upgrade blocks promotion. It
 waits for `release-platformctl.yml` to finish successfully, then:
 
 - `gh release edit vX.Y.Z --prerelease=false --latest`
@@ -164,7 +184,8 @@ The workflows authenticate with GitHub OIDC; no AWS keys are stored in GitHub.
    Ubuntu AMI parameter; creating tagged security groups and adding rules to or
    deleting groups tagged `purpose=platform-e2e-ci`; `RunInstances` only for
    tagged instances of the allowed types (`--instance-types`, default
-   `t3.xlarge,t3a.xlarge`) with tagged volumes up to 200 GB and a tagged
+   `m7i.2xlarge,c7i.2xlarge,t3.xlarge,t3a.xlarge`; re-running the script
+   updates an existing role's policy) with tagged volumes up to 200 GB and a tagged
    security group; creating tags only during those create calls; terminating
    only tagged instances.
 2. In the repository settings create the environment **`e2e-aws`** and limit
@@ -177,9 +198,10 @@ The workflows authenticate with GitHub OIDC; no AWS keys are stored in GitHub.
    |---|---|---|
    | `E2E_AWS_ROLE_ARN` | yes | the role ARN printed by the setup script |
    | `E2E_AWS_REGION` | yes | the region used above |
-   | `E2E_INSTANCE_TYPE` | no | default `t3.xlarge` (must be allowed by the role) |
+   | `E2E_INSTANCE_TYPE` | no | default `m7i.2xlarge` (must be allowed by the role; falls back to `t3.xlarge`) |
    | `E2E_SUBNET_ID` | no | a public subnet; default: the default VPC |
    | `E2E_MAX_AGE_MINUTES` | no | janitor threshold, default `120` |
+   | `E2E_SG_MAX_AGE_MINUTES` | no | janitor threshold for security groups, default `30` |
 
 Without `E2E_AWS_ROLE_ARN` and `E2E_AWS_REGION` the workflows skip with a
 notice, so forks stay green.
@@ -193,10 +215,11 @@ notice, so forks stay green.
 - The VM powers itself off (and terminates) 150 minutes after launch.
 - `.github/workflows/e2e-janitor.yml` runs hourly and terminates instances and
   deletes security groups tagged `purpose=platform-e2e-ci` older than 120
-  minutes (or past `expires-at`). With the hourly schedule nothing survives
+  minutes (or past `expires-at`; security groups after 30 minutes, since a
+  group still in use cannot be deleted). With the hourly schedule nothing survives
   3 hours. Run it by hand with `dry_run` to see what it would remove.
 
-A nightly run (two `t3.xlarge` VMs for about 20-30 minutes each, spot) costs
+A nightly run (two `m7i.2xlarge` VMs for about 20-30 minutes each, spot) costs
 a few cents per profile plus EBS for the same time.
 
 ## Running it by hand

@@ -68,3 +68,42 @@ admin_password() { cat "$E2E_WORK/admin-password"; }
 
 # The VM's address and domain must not be echoed into public logs.
 mask() { if [[ -n "${GITHUB_ACTIONS:-}" && -n "$1" ]]; then echo "::add-mask::$1"; fi; }
+
+# wait_ssh [TRIES]: wait until the VM answers over SSH (5 s between tries).
+wait_ssh() {
+  local i tries="${1:-60}"
+  for ((i = 1; i <= tries; i++)); do
+    if vm_ssh true 2>/dev/null; then return 0; fi
+    sleep 5
+  done
+  return 1
+}
+
+# infra_failure RC LOG [INSTANCE_STATE]: classify a failed remote step. Prints
+# the kind and returns 0 for failures of the CI infrastructure rather than of
+# the code under test, which are worth one more attempt:
+#   spot-reclaim   the instance is no longer running (spot interruption)
+#   ssh            the SSH connection dropped (ssh exits 255)
+#   rate-limit     a registry throttled image pulls (ECR Public "toomanyrequests")
+# Anything else (a real provision failure) returns 1.
+infra_failure() {
+  local rc="$1" log="$2" state="${3:-}"
+  [[ "$rc" -ne 0 ]] || return 1
+  if [[ -n "$state" && "$state" != running ]]; then echo spot-reclaim; return 0; fi
+  if [[ "$rc" -eq 255 ]] && grep -qiE 'closed by remote host|connection reset by peer|broken pipe|connection timed out|port 22: connection refused|client_loop: send disconnect' "$log" 2>/dev/null; then
+    echo ssh; return 0
+  fi
+  if grep -qiE 'toomanyrequests|data limit exceeded|rate exceeded' "$log" 2>/dev/null; then echo rate-limit; return 0; fi
+  return 1
+}
+
+# with_ssh_retry TRIES CMD...: run CMD, retrying after an SSH drop (exit 255).
+with_ssh_retry() {
+  local tries="$1" i rc; shift
+  for ((i = 1; ; i++)); do
+    rc=0; "$@" || rc=$?
+    if [[ $rc -ne 255 || $i -ge $tries ]]; then return "$rc"; fi
+    log "SSH connection failed (attempt $i/$tries); waiting for the VM"
+    wait_ssh 24 || true
+  done
+}

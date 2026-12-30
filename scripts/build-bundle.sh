@@ -28,7 +28,8 @@
 #   IMAGES_TXT    image list (default platformctl/internal/images/images.txt)
 #   PLATFORMCTL   prebuilt platformctl binary used for `charts --json`
 #   CHARTS_JSON   path to a pre-generated `charts --json` file
-#   ZSTD_LEVEL    compression level for the image tarball (default 10)
+#   ZSTD_LEVEL    compression level for the image tarballs (default 4: level 10
+#                 took about 5 minutes per architecture for a ~10% smaller file)
 #   IMAGE_GROUPS  split the images into N tarballs (default 1), so they can be
 #                 downloaded and imported in parallel (scripts/build-stack.sh)
 #   STAGE_ONLY    copy the staged files to this directory instead of packaging
@@ -38,6 +39,13 @@
 #   PLATFORM_IMAGE_REGISTRY  registry of the Cairn images (default ghcr.io/mpratyush54)
 #   PLATFORM_IMAGES_TAG      their tag (default: <version> without a leading "v")
 #   PLATFORM_IMAGES_WAIT     seconds to wait for them to be published (default 0)
+#   PULL_PARALLEL            third-party images pulled at once (default 4)
+#   IMAGES_PREBUILT_DIR      use the third-party image tarballs in this directory
+#                            (scripts/bundle-image-cache.sh restore) instead of
+#                            pulling and saving the images
+#   IMAGES_EXPORT_DIR        after pulling and saving, also place the third-party
+#                            image tarballs and images.list here
+#                            (scripts/bundle-image-cache.sh save)
 set -euo pipefail
 
 die() { echo "build-bundle: error: $*" >&2; exit 1; }
@@ -55,7 +63,8 @@ esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 IMAGES_TXT="${IMAGES_TXT:-$ROOT/platformctl/internal/images/images.txt}"
-ZSTD_LEVEL="${ZSTD_LEVEL:-10}"
+# Keep the default in step with scripts/bundle-image-cache.sh (part of its key).
+ZSTD_LEVEL="${ZSTD_LEVEL:-4}"
 BUNDLE="platform-bundle-${VERSION}-${ARCH}.tar.zst"
 
 for tool in curl jq helm docker zstd tar sha256sum; do
@@ -242,18 +251,38 @@ docker_save() { docker save "$@"; }
 # exceeded"), which used to fail whole release builds. A pull that fails with a
 # rate limit or a transient network error is retried with growing waits; any
 # other failure (e.g. no image for this architecture) fails at once.
+# ECR Public's anonymous "Data limit exceeded" quota is per address and does
+# not recover within a run: Docker official images (.../docker/library/<name>)
+# are then pulled from Docker Hub, which serves the same images, and tagged
+# under the listed name.
 PULL_ATTEMPTS="${PULL_ATTEMPTS:-6}"
 PULL_RETRY_DELAY="${PULL_RETRY_DELAY:-15}"
+PULL_PARALLEL="${PULL_PARALLEL:-4}"
 [[ "$PULL_ATTEMPTS" =~ ^[1-9][0-9]?$ ]] || die "PULL_ATTEMPTS must be 1-99"
 [[ "$PULL_RETRY_DELAY" =~ ^[0-9]+$ ]] || die "PULL_RETRY_DELAY must be a number of seconds"
+[[ "$PULL_PARALLEL" =~ ^([1-9]|1[0-6])$ ]] || die "PULL_PARALLEL must be 1-16"
+retryable_pull_error() { grep -qiE 'toomanyrequests|rate exceeded|rate limit|429|50[234]|timeout|timed out|connection reset|tls handshake|eof' <<<"$1"; }
+alternate_ref() { # alternate_ref REF: the same image from another registry, if any
+  case "$1" in
+    ecr-public.aws.com/docker/library/*) echo "docker.io/library/${1#ecr-public.aws.com/docker/library/}" ;;
+    public.ecr.aws/docker/library/*) echo "docker.io/library/${1#public.ecr.aws/docker/library/}" ;;
+  esac
+}
 pull_with_retry() {
-  local ref="$1" attempt=1 delay="$PULL_RETRY_DELAY" err
+  local ref="$1" attempt=1 delay="$PULL_RETRY_DELAY" err alt
   while :; do
     if err="$(docker pull --quiet --platform "linux/$ARCH" "$ref" 2>&1 >/dev/null)"; then
       return 0
     fi
-    if ((attempt >= PULL_ATTEMPTS)) ||
-      ! grep -qiE 'toomanyrequests|rate exceeded|rate limit|429|50[234]|timeout|timed out|connection reset|tls handshake|eof' <<<"$err"; then
+    alt="$(alternate_ref "$ref")"
+    if [[ -n "$alt" ]] && grep -qiE 'toomanyrequests|data limit|rate exceeded' <<<"$err"; then
+      log "pull $ref failed (${err##*$'\n'}); pulling the same image from $alt"
+      if pull_with_retry "$alt"; then
+        docker tag "$alt" "$ref"
+        return 0
+      fi
+    fi
+    if ((attempt >= PULL_ATTEMPTS)) || ! retryable_pull_error "$err"; then
       [[ -n "$err" ]] && printf '%s\n' "$err" >&2
       return 1
     fi
@@ -263,48 +292,85 @@ pull_with_retry() {
     delay=$((delay * 2))
   done
 }
-available=()
-save_refs=()
-for img in "${IMAGES[@]}"; do
-  log "docker pull --platform linux/$ARCH $img"
-  got_arch=""
-  if pull_with_retry "$img"; then
-    got_arch="$(docker_inspect_arch "$img")"
-  fi
-  if [[ "$got_arch" == "$ARCH" ]]; then
-    available+=("$img")
-    if [[ "$img" == *@* ]]; then
-      name="${img%@*}"
-      [[ "${name##*/}" == *:* ]] || die "$img is pinned by digest without a tag; the bundle cannot name it"
-      docker tag "$img" "$name"
-      save_refs+=("$name")
-    else
-      save_refs+=("$img")
-    fi
-  elif [[ "${ALLOW_MISSING_ARCH:-}" == 1 ]]; then
-    # Stack builds: such an image is pulled at install time instead.
-    log "WARN: $img has no linux/$ARCH image; leaving it out"
-  else
-    die "$img resolved to '${got_arch:-nothing}', want $ARCH"
-  fi
-done
-IMAGES=("${available[@]}")
-IMAGE_GROUPS="${IMAGE_GROUPS:-1}"
-[[ "$IMAGE_GROUPS" =~ ^[1-9][0-9]?$ ]] || die "IMAGE_GROUPS must be 1-99"
-if [[ "$IMAGE_GROUPS" == 1 ]]; then
-  IMG_FILE="platform-images-${ARCH}.tar.zst"
-  log "docker save ${#save_refs[@]} images -> $IMG_FILE"
-  docker_save "${save_refs[@]}" | zstd -q -f -T0 "-$ZSTD_LEVEL" -o "$STAGE/images/$IMG_FILE"
-else
-  # Round-robin over the sorted list keeps the groups similar in size.
-  for ((g = 0; g < IMAGE_GROUPS; g++)); do
-    group=()
-    for ((i = g; i < ${#save_refs[@]}; i += IMAGE_GROUPS)); do group+=("${save_refs[$i]}"); done
-    [[ ${#group[@]} -gt 0 ]] || continue
-    IMG_FILE="platform-images-${ARCH}-$((g + 1)).tar.zst"
-    log "docker save ${#group[@]} images -> $IMG_FILE"
-    docker_save "${group[@]}" | zstd -q -f -T0 "-$ZSTD_LEVEL" -o "$STAGE/images/$IMG_FILE"
+# pull_one INDEX REF: pull, then record the image's architecture (empty when
+# the pull failed) in $WORK/pulled/INDEX; runs in the background.
+pull_one() {
+  local got=""
+  log "docker pull --platform linux/$ARCH $2"
+  if pull_with_retry "$2"; then got="$(docker_inspect_arch "$2")"; fi
+  printf '%s\n' "$got" > "$WORK/pulled/$1"
+}
+
+if [[ -n "${IMAGES_PREBUILT_DIR:-}" ]]; then
+  # Cached tarballs (scripts/bundle-image-cache.sh restore verified their
+  # checksums; its key covers the image list, arch, zstd level and groups).
+  [[ -s "$IMAGES_PREBUILT_DIR/images.list" ]] || die "$IMAGES_PREBUILT_DIR has no images.list"
+  mapfile -t IMAGES < "$IMAGES_PREBUILT_DIR/images.list"
+  shopt -s nullglob
+  prebuilt=("$IMAGES_PREBUILT_DIR/platform-images-$ARCH"*.tar.zst)
+  shopt -u nullglob
+  [[ ${#prebuilt[@]} -gt 0 ]] || die "$IMAGES_PREBUILT_DIR has no platform-images-$ARCH tarball"
+  for f in "${prebuilt[@]}"; do
+    # Hard link when on the same filesystem: the tarball is several GiB.
+    ln -f "$f" "$STAGE/images/" 2>/dev/null || cp "$f" "$STAGE/images/"
   done
+  log "using ${#prebuilt[@]} cached image tarball(s) with ${#IMAGES[@]} images from $IMAGES_PREBUILT_DIR"
+else
+  mkdir -p "$WORK/pulled"
+  for i in "${!IMAGES[@]}"; do
+    while (($(jobs -rp | wc -l) >= PULL_PARALLEL)); do wait -n || true; done
+    pull_one "$i" "${IMAGES[$i]}" &
+  done
+  wait
+  available=()
+  save_refs=()
+  for i in "${!IMAGES[@]}"; do
+    img="${IMAGES[$i]}"
+    got_arch="$(cat "$WORK/pulled/$i" 2>/dev/null || true)"
+    if [[ "$got_arch" == "$ARCH" ]]; then
+      available+=("$img")
+      if [[ "$img" == *@* ]]; then
+        name="${img%@*}"
+        [[ "${name##*/}" == *:* ]] || die "$img is pinned by digest without a tag; the bundle cannot name it"
+        docker tag "$img" "$name"
+        save_refs+=("$name")
+      else
+        save_refs+=("$img")
+      fi
+    elif [[ "${ALLOW_MISSING_ARCH:-}" == 1 ]]; then
+      # Stack builds: such an image is pulled at install time instead.
+      log "WARN: $img has no linux/$ARCH image; leaving it out"
+    else
+      die "$img resolved to '${got_arch:-nothing}', want $ARCH"
+    fi
+  done
+  IMAGES=("${available[@]}")
+  IMAGE_GROUPS="${IMAGE_GROUPS:-1}"
+  [[ "$IMAGE_GROUPS" =~ ^[1-9][0-9]?$ ]] || die "IMAGE_GROUPS must be 1-99"
+  if [[ "$IMAGE_GROUPS" == 1 ]]; then
+    IMG_FILE="platform-images-${ARCH}.tar.zst"
+    log "docker save ${#save_refs[@]} images -> $IMG_FILE"
+    docker_save "${save_refs[@]}" | zstd -q -f -T0 "-$ZSTD_LEVEL" -o "$STAGE/images/$IMG_FILE"
+  else
+    # Round-robin over the sorted list keeps the groups similar in size.
+    for ((g = 0; g < IMAGE_GROUPS; g++)); do
+      group=()
+      for ((i = g; i < ${#save_refs[@]}; i += IMAGE_GROUPS)); do group+=("${save_refs[$i]}"); done
+      [[ ${#group[@]} -gt 0 ]] || continue
+      IMG_FILE="platform-images-${ARCH}-$((g + 1)).tar.zst"
+      log "docker save ${#group[@]} images -> $IMG_FILE"
+      docker_save "${group[@]}" | zstd -q -f -T0 "-$ZSTD_LEVEL" -o "$STAGE/images/$IMG_FILE"
+    done
+  fi
+  if [[ -n "${IMAGES_EXPORT_DIR:-}" ]]; then
+    mkdir -p "$IMAGES_EXPORT_DIR"
+    rm -f "$IMAGES_EXPORT_DIR"/platform-images-*.tar.zst
+    for f in "$STAGE/images/platform-images-$ARCH"*.tar.zst; do
+      ln -f "$f" "$IMAGES_EXPORT_DIR/" 2>/dev/null || cp "$f" "$IMAGES_EXPORT_DIR/"
+    done
+    printf '%s\n' "${IMAGES[@]}" > "$IMAGES_EXPORT_DIR/images.list"
+    log "exported the image tarball(s) to $IMAGES_EXPORT_DIR"
+  fi
 fi
 
 # --- Cairn images ----------------------------------------------------------
