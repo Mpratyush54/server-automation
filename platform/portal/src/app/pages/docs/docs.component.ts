@@ -11,6 +11,7 @@ import { of, Subscription } from 'rxjs';
 import { prepareDocsHtml } from './docs-html.mjs';
 import { DocsSearchComponent } from './docs-search.component';
 import { sanitizeDocsHtml } from './docs-sanitize.mjs';
+import { docDescription, docHeading } from './docs-meta.mjs';
 import { DOC_ALIASES, DOC_GROUPS, DocGroup, DocPage, docUrl, flattenPages } from './docs-nav';
 import { SiteHeaderComponent } from '../../shared/site/site-header.component';
 
@@ -335,9 +336,11 @@ export class DocsComponent implements OnInit, OnDestroy, AfterViewChecked {
         if (text) {
           try {
             this.rawMarkdown = text;
-            const heading = text.match(/^#\s+(.+)$/m)?.[1].replace(/[*`]/g, '').trim() || 'Documentation';
+            // Same heading and description as the prerendered page, so they
+            // stay put when Angular boots (crawlers that run JS see these).
+            const heading = docHeading(text);
             const title = `${heading} | Cairn Docs`;
-            const description = `Read ${heading} in the Platform documentation. Guides and reference for the self-hosted Platform control plane.`;
+            const description = docDescription(text) || `${heading}, in the Cairn documentation.`;
             const canonical = 'https://cairnpaas.dev' + (path === '/docs/index.md' ? '/docs' : path.replace(/\.md$/, ''));
             this.updateMetadata(title, description, canonical);
             let html = prepareDocsHtml(await marked.parse(text), path, window.location.origin);

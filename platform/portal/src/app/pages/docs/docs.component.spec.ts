@@ -39,6 +39,9 @@ describe('DocsComponent', () => {
     await fixture.whenStable();
     expect(get).toHaveBeenCalledWith('/docs/api-reference/configuration/environment-variables.md', { responseType: 'text' });
     expect(document.title).toBe('Environment Variables Reference | Cairn Docs');
+    // Same description as the prerendered page, not a generic template.
+    expect(document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content)
+      .toBe('Environment Variables Reference. API configuration.');
     expect(document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href)
       .toBe('https://cairnpaas.dev/docs/api-reference/configuration/environment-variables');
   });
