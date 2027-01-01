@@ -1,5 +1,7 @@
 # Secrets Architecture
 
+How Cairn stores secrets: AES-256-GCM encryption at rest in PostgreSQL, version history with rollback, an audit log, and project or environment scope.
+
 ## Encryption at Rest — AES-256-GCM
 
 ```mermaid
