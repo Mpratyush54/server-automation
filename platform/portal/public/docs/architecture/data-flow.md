@@ -1,5 +1,7 @@
 # Data Flow — Request Lifecycle
 
+How a request moves through Cairn: TLS at the Nginx ingress, subpath routing, then the API's calls to PostgreSQL, MongoDB, Redis, ArgoCD and MinIO.
+
 ## Complete Request Sequence
 
 ```mermaid

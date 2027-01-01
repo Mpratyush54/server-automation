@@ -1,5 +1,7 @@
 # Architecture Overview
 
+How Cairn's parts fit together: the API, portal, PostgreSQL, MongoDB, Redis and MinIO, the four SDKs inside your apps, and the key design decisions.
+
 ## System Architecture
 
 ```mermaid

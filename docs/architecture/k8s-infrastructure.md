@@ -1,5 +1,7 @@
 # Kubernetes Infrastructure
 
+The k3s cluster Cairn runs on: its namespaces, Helm chart versions, ingress routes, resource limits, storage classes, and the deployment and service templates.
+
 ## Cluster Architecture
 
 ```mermaid
