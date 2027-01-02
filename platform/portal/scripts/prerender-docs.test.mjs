@@ -52,6 +52,10 @@ test('prerendered docs get their own title, description, canonical, social tags 
     const jsonLd = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1]));
     const breadcrumbs = jsonLd.find(item => item['@type'] === 'BreadcrumbList');
     assert.deepEqual(breadcrumbs.itemListElement.map(item => item.name), ['Cairn', 'Documentation', 'Guides', 'Back up "data"']);
+    const article = jsonLd.find(item => item['@type'] === 'TechArticle');
+    assert.equal(article.publisher.name, 'Neural Nexus');
+    assert.equal(article.publisher['@id'], 'https://cairnpaas.dev/#organization');
+    assert.equal(article.author['@id'], 'https://cairnpaas.dev/#organization');
     assert.match(html, /<nav aria-label="Breadcrumb"><a href="\/">Cairn<\/a> \/ <a href="\/docs">Documentation<\/a> \/ <a href="\/docs\/guides">Guides<\/a><\/nav>/);
     const sitemap = await readFile(join(outputDir, 'sitemap.xml'), 'utf8');
     assert.match(sitemap, /<loc>https:\/\/cairnpaas\.dev\/about<\/loc>/);

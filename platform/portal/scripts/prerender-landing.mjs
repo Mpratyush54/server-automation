@@ -4,7 +4,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyHead, origin } from './prerender-head.mjs';
+import { applyHead, ORGANIZATION, origin } from './prerender-head.mjs';
+
+export { ORGANIZATION };
 import { assertNoAngularSyntax, loadTypeScriptModule, renderComponent } from './prerender-template.mjs';
 
 const portal = fileURLToPath(new URL('../', import.meta.url));
@@ -22,22 +24,6 @@ export const LANDING_INITIAL_STATE = {
   visible: true,
   installCopied: false,
   lazyClips: false,
-};
-
-/** The publisher, referenced from every page's structured data. */
-export const ORGANIZATION = {
-  '@type': 'Organization',
-  '@id': `${origin}/#organization`,
-  name: 'Neural Nexus',
-  brand: { '@type': 'Brand', name: 'Cairn' },
-  url: `${origin}/`,
-  logo: `${origin}/apple-touch-icon.png`,
-  email: 'legal@cairnpaas.dev',
-  sameAs: ['https://github.com/Mpratyush54/server-automation'],
-  contactPoint: [
-    { '@type': 'ContactPoint', contactType: 'sales', url: `${origin}/pricing#enterprise` },
-    { '@type': 'ContactPoint', contactType: 'customer support', url: 'https://github.com/Mpratyush54/server-automation/issues' },
-  ],
 };
 
 /** A WebPage node for pages whose only structured data is the page itself. */
