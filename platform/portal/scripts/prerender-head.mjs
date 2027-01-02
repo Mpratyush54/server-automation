@@ -4,6 +4,22 @@ export const origin = 'https://cairnpaas.dev';
 /** Public pages other than docs, in sitemap order. */
 export const PUBLIC_PAGES = ['/', '/about', '/pricing', '/compare/heroku', '/compare/coolify', '/compare/dokku', '/compare/dokploy', '/terms', '/privacy'];
 
+/** The publisher, referenced from every page's structured data. */
+export const ORGANIZATION = {
+  '@type': 'Organization',
+  '@id': `${origin}/#organization`,
+  name: 'Neural Nexus',
+  brand: { '@type': 'Brand', name: 'Cairn' },
+  url: `${origin}/`,
+  logo: `${origin}/apple-touch-icon.png`,
+  email: 'legal@cairnpaas.dev',
+  sameAs: ['https://github.com/Mpratyush54/server-automation'],
+  contactPoint: [
+    { '@type': 'ContactPoint', contactType: 'sales', url: `${origin}/pricing#enterprise` },
+    { '@type': 'ContactPoint', contactType: 'customer support', url: 'https://github.com/Mpratyush54/server-automation/issues' },
+  ],
+};
+
 export const escapeHtml = value => String(value)
   .replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 

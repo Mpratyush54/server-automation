@@ -7,7 +7,7 @@ import { JSDOM } from 'jsdom';
 import { prepareDocsHtml } from '../src/app/pages/docs/docs-html.mjs';
 import { sanitizeDocsHtml } from '../src/app/pages/docs/docs-sanitize.mjs';
 import { docDescription, docHeading } from '../src/app/pages/docs/docs-meta.mjs';
-import { applyHead, escapeHtml as escape, origin, PUBLIC_PAGES } from './prerender-head.mjs';
+import { applyHead, escapeHtml as escape, ORGANIZATION, origin, PUBLIC_PAGES } from './prerender-head.mjs';
 
 export { docDescription, docHeading };
 
@@ -58,6 +58,7 @@ const pathFor = file => file === 'index.md' ? '/docs' : `/docs/${file.slice(0, -
 export async function prerenderDocs({ docsDir = join(portal, 'public/docs'), outputDir = join(portal, 'dist/portal/browser'), sitemapOnly = false } = {}) {
   const files = await markdownFiles(docsDir);
   const pages = files.map(file => origin + pathFor(file));
+  const dates = await docDates(files);
   if (!sitemapOnly) {
     const shell = await readFile(join(outputDir, 'index.html'), 'utf8');
     const { window } = new JSDOM('');
@@ -99,7 +100,10 @@ export async function prerenderDocs({ docsDir = join(portal, 'public/docs'), out
           headline: doc.heading,
           description,
           url: origin + doc.path,
+          ...(dates.has(origin + doc.path) ? { dateModified: dates.get(origin + doc.path) } : {}),
           isPartOf: { '@type': 'WebSite', '@id': `${origin}/#website`, name: 'Cairn', url: `${origin}/` },
+          author: { '@type': 'Organization', '@id': ORGANIZATION['@id'], name: ORGANIZATION.name, url: ORGANIZATION.url },
+          publisher: ORGANIZATION,
         },
       ];
 
@@ -125,7 +129,6 @@ export async function prerenderDocs({ docsDir = join(portal, 'public/docs'), out
   // List the canonical HTML pages, omitting raw Markdown duplicates. Docs
   // pages carry the date their source last changed in git; no date is made up
   // for the others. Regenerate whenever the docs change.
-  const dates = await docDates(files);
   const entry = url => dates.has(url)
     ? `  <url><loc>${escape(url)}</loc><lastmod>${dates.get(url)}</lastmod></url>`
     : `  <url><loc>${escape(url)}</loc></url>`;
